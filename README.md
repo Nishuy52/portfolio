@@ -23,11 +23,11 @@ content/                 MDX content with frontmatter
   projects/*.mdx         case studies, one per pitch (P1–P5)
   trips/*.mdx            basecamp guidebooks
 src/app/                 routes (App Router)
-  page.tsx               the climb: ordered segment shells + altimeter + 3D backdrop
+  page.tsx               the climb: ordered segment shells + 3D backdrop
   basecamp/              gear wall, /basecamp/[item], /basecamp/trips/[place]
   projects/[slug]/       case studies (unknown slugs 404)
   globals.css            design tokens + time-of-day CSS variables
-src/components/          Nav, Altimeter, SmoothScroll (Lenis + ScrollTrigger),
+src/components/          Nav, SmoothScroll (Lenis + ScrollTrigger),
                          TimeOfDayController, scene/ (R3F canvas, client-only)
 src/lib/
   timeOfDay.ts           0..1 time-of-day store, palette stops, CSS variable writer

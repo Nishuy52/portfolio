@@ -1,5 +1,4 @@
 import Link from "next/link";
-import { Altimeter } from "@/components/Altimeter";
 import { SceneBackdrop } from "@/components/scene/SceneBackdrop";
 import styles from "./page.module.css";
 
@@ -13,17 +12,16 @@ const SEGMENTS = [
   { id: "p4", label: "P4", title: "Pitch 4" },
   { id: "p5", label: "P5", title: "Pitch 5" },
   { id: "on-lead", label: "On lead", title: "Leadership" },
-  { id: "summit", label: "Summit · 5,749 m", title: "Summit" },
+  { id: "summit", label: "Summit", title: "Summit" },
 ] as const;
 
 export default function Home() {
   return (
     <div className={styles.climb} data-tod-home>
       <SceneBackdrop />
-      <Altimeter />
 
       <section id="approach" className={`${styles.segment} ${styles.hero}`} aria-labelledby="approach-title">
-        <p className={`${styles.label} mono`}>Approach · 0 m</p>
+        <p className={`${styles.label} mono`}>Approach</p>
         <h1 id="approach-title">Jason Chen</h1>
         <p className={styles.headline}>Robotics &amp; embedded engineer</p>
       </section>
