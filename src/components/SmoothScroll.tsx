@@ -24,7 +24,13 @@ function LenisOnGsapTicker() {
     }
     gsap.ticker.add(update);
     gsap.ticker.lagSmoothing(0);
-    return () => gsap.ticker.remove(update);
+    return () => {
+      gsap.ticker.remove(update);
+      // Restore GSAP's default (500ms threshold, 33ms adjusted lag) so
+      // unmounting, e.g. reduced motion toggled on mid-session, leaves the
+      // global ticker as we found it.
+      gsap.ticker.lagSmoothing(500, 33);
+    };
   }, []);
 
   return (

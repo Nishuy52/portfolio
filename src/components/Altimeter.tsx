@@ -28,7 +28,7 @@ export function Altimeter() {
 
   return (
     <div className={styles.altimeter} aria-hidden="true">
-      <span className={styles.label}>Tserko Peak · {fmt.format(SUMMIT_M)} m</span>
+      <span className={styles.label}>Tserko Peak · Langtang · 18 May 2026</span>
       <span ref={valueRef} className={styles.value}>
         0 m
       </span>

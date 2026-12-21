@@ -9,6 +9,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import matter from "gray-matter";
+import { assertUniqueSlugs, validateProject, validateTrip } from "./contentSchema";
 
 const CONTENT_DIR = path.join(process.cwd(), "content");
 
@@ -73,28 +74,27 @@ function readEntry(file: string): { data: Record<string, unknown>; body: string 
   return { data, body: content };
 }
 
-function requireFields(file: string, data: Record<string, unknown>, fields: string[]): void {
-  const missing = fields.filter((f) => data[f] === undefined || data[f] === null);
-  if (missing.length) {
-    throw new Error(`[content] ${path.relative(process.cwd(), file)} is missing frontmatter: ${missing.join(", ")}`);
-  }
+/** Load and validate every MDX file in `dir`. Throws (failing the build) on
+ *  the first invalid file, naming the file and field. */
+function loadAll<T extends { slug: string }>(
+  dir: string,
+  validate: (file: string, data: Record<string, unknown>, expectedSlug: string) => T,
+): ContentEntry<T>[] {
+  const entries = listMdx(dir).map((file) => {
+    const rel = path.relative(process.cwd(), file).split(path.sep).join("/");
+    const { data, body } = readEntry(file);
+    const frontmatter = validate(rel, data, path.basename(file, ".mdx"));
+    return { rel, entry: { frontmatter, body } };
+  });
+  assertUniqueSlugs(entries.map((e) => ({ file: e.rel, slug: e.entry.frontmatter.slug })));
+  return entries.map((e) => e.entry);
 }
 
 /* ---------- projects ---------- */
 
-const PROJECT_FIELDS = ["slug", "title", "pitch", "period", "role", "team", "stack", "summary"];
-
-function loadProject(file: string): ContentEntry<ProjectFrontmatter> {
-  const { data, body } = readEntry(file);
-  requireFields(file, data, PROJECT_FIELDS);
-  return { frontmatter: data as unknown as ProjectFrontmatter, body };
-}
-
 /** All projects, ordered by pitch. */
 export function getAllProjects(): ContentEntry<ProjectFrontmatter>[] {
-  return listMdx("projects")
-    .map(loadProject)
-    .sort((a, b) => a.frontmatter.pitch - b.frontmatter.pitch);
+  return loadAll("projects", validateProject).sort((a, b) => a.frontmatter.pitch - b.frontmatter.pitch);
 }
 
 export function getProjectSlugs(): string[] {
@@ -107,16 +107,8 @@ export function getProject(slug: string): ContentEntry<ProjectFrontmatter> | nul
 
 /* ---------- trips ---------- */
 
-const TRIP_FIELDS = ["slug", "place", "dates", "type", "routes"];
-
-function loadTrip(file: string): ContentEntry<TripFrontmatter> {
-  const { data, body } = readEntry(file);
-  requireFields(file, data, TRIP_FIELDS);
-  return { frontmatter: data as unknown as TripFrontmatter, body };
-}
-
 export function getAllTrips(): ContentEntry<TripFrontmatter>[] {
-  return listMdx("trips").map(loadTrip);
+  return loadAll("trips", validateTrip);
 }
 
 export function getTrip(slug: string): ContentEntry<TripFrontmatter> | null {

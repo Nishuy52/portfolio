@@ -6,12 +6,15 @@
  * to `--tod` on <html> along with derived surface/text/accent colours, and is
  * exposed to React (and later the 3D scene) through a tiny external store.
  *
- * Text and accent colours are not blindly interpolated: they are picked per
- * frame from a light or a dark candidate by contrast against the current
- * surface, so the copy stays readable through the dark-to-light crossover.
+ * Surfaces never sit in the mid-luminance band: they are dark below
+ * TOD_CROSSOVER and light above it, and text / muted / accent swap to their
+ * light-background variants at exactly that point (see TOD_CROSSOVER).
  */
 
 import { useSyncExternalStore } from "react";
+import { TOD_STORAGE_KEY } from "./todRestore";
+
+export { TOD_STORAGE_KEY };
 
 /* ---------- store ---------- */
 
@@ -57,20 +60,54 @@ interface Stop {
   surface: string;
 }
 
-// Spec §3 palette, tuned per stop.
-export const TOD_STOPS: readonly Stop[] = [
+/**
+ * Scroll position at which the page flips from its dark regime (night,
+ * alpenglow) to its light regime (day, summit glare).
+ *
+ * Why a flip and not a continuous blend: interpolating a dark surface into a
+ * light one has to pass through mid-grey, and no text, muted or accent colour
+ * holds 4.5:1 against mid-grey. So surfaces stay clearly dark below the
+ * crossover and clearly light above it, and every foreground role swaps to
+ * its light-background variant at exactly the same tod. The visual
+ * "crossfade" is a short time-based CSS transition on the colour variables
+ * (see globals.css), not a band of mid-luminance scroll positions.
+ */
+export const TOD_CROSSOVER = 0.45;
+
+// Spec §3 palette. Four named stops plus the two edges of the crossover.
+// Dark regime: surfaces stay at luminance <= ~0.08.
+const DARK_STOPS: readonly Stop[] = [
   { at: 0.0, sky: "#0F1B2D", surface: "#16233A" }, // night (blue hour)
   { at: 0.28, sky: "#4A3550", surface: "#2A3A52" }, // alpenglow (around P1)
-  { at: 0.62, sky: "#9CC3DB", surface: "#F3EDE1" }, // full day, guidebook paper
+  { at: TOD_CROSSOVER, sky: "#4E3852", surface: "#2F3D57" }, // last light before sunrise
+];
+// Light regime: surfaces stay at luminance >= ~0.5.
+const LIGHT_STOPS: readonly Stop[] = [
+  { at: TOD_CROSSOVER, sky: "#E8C9B8", surface: "#EFE5D6" }, // sunrise, warm paper
+  { at: 0.62, sky: "#A9CBE0", surface: "#F3EDE1" }, // full day, guidebook paper
   { at: 1.0, sky: "#EAF4F8", surface: "#FBF8F2" }, // summit glare
 ];
 
+/** The four named stops, for reference and tests. */
+export const TOD_STOPS = {
+  night: 0.0,
+  alpenglow: 0.28,
+  day: 0.62,
+  summitGlare: 1.0,
+} as const;
+
 const INK = "#1E2328";
+const INK_MUTED = "#43474B";
 const PAPER = "#F3EDE1";
 const ICE = "#CFE3EC";
-const ACCENT_LIGHT_A = "#F2B33D"; // headlamp
-const ACCENT_LIGHT_B = "#E2683C"; // alpenglow
-const ACCENT_DARK = "#A3431B"; // alpenglow darkened for paper (>4.5:1)
+const ICE_MUTED = "#A7B9C3";
+const DUSK_MUTED = "#C4B6B4";
+// Accent has one variant per regime: the spec's headlamp -> alpenglow pair,
+// lifted slightly so it holds 4.5:1 on the alpenglow sky, and a deep
+// alpenglow "route ink" for paper.
+const ACCENT_HEADLAMP = "#F2B33D";
+const ACCENT_ALPENGLOW = "#F7A57B";
+const ACCENT_ON_PAPER = "#8A3312";
 
 function hexToRgb(hex: string): RGB {
   const n = parseInt(hex.slice(1), 16);
@@ -86,7 +123,8 @@ function rgbToHex([r, g, b]: RGB): string {
   );
 }
 
-function mix(a: string, b: string, t: number): string {
+/** Linear sRGB-space mix, matching CSS `color-mix(in srgb, ...)`. */
+export function mixHex(a: string, b: string, t: number): string {
   const ra = hexToRgb(a);
   const rb = hexToRgb(b);
   return rgbToHex([
@@ -96,7 +134,8 @@ function mix(a: string, b: string, t: number): string {
   ]);
 }
 
-function luminance(hex: string): number {
+/** WCAG relative luminance. */
+export function luminance(hex: string): number {
   const [r, g, b] = hexToRgb(hex).map((c) => {
     const s = c / 255;
     return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
@@ -104,29 +143,25 @@ function luminance(hex: string): number {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
 
-function contrast(a: string, b: string): number {
+/** WCAG contrast ratio between two colours. */
+export function contrastRatio(a: string, b: string): number {
   const la = luminance(a);
   const lb = luminance(b);
   return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
 }
 
-function pickReadable(surface: string, light: string, dark: string): string {
-  return contrast(surface, light) >= contrast(surface, dark) ? light : dark;
-}
-
-function sample(tod: number, key: "sky" | "surface"): string {
-  const t = Math.min(1, Math.max(0, tod));
-  for (let i = 0; i < TOD_STOPS.length - 1; i++) {
-    const a = TOD_STOPS[i];
-    const b = TOD_STOPS[i + 1];
+function sample(stops: readonly Stop[], t: number, key: "sky" | "surface"): string {
+  for (let i = 0; i < stops.length - 1; i++) {
+    const a = stops[i];
+    const b = stops[i + 1];
     if (t <= b.at) {
-      const local = (t - a.at) / (b.at - a.at);
+      const local = Math.max(0, (t - a.at) / (b.at - a.at));
       // smoothstep so each stop "settles" rather than passing linearly
       const eased = local * local * (3 - 2 * local);
-      return mix(a[key], b[key], eased);
+      return mixHex(a[key], b[key], eased);
     }
   }
-  return TOD_STOPS[TOD_STOPS.length - 1][key];
+  return stops[stops.length - 1][key];
 }
 
 export interface TodPalette {
@@ -137,19 +172,34 @@ export interface TodPalette {
   accent: string;
 }
 
+function clamp01(v: number): number {
+  return Math.min(1, Math.max(0, v));
+}
+
 export function paletteAt(tod: number): TodPalette {
-  const sky = sample(tod, "sky");
-  const surface = sample(tod, "surface");
-  const lightText = mix(ICE, PAPER, Math.min(1, tod / 0.4));
-  const text = pickReadable(surface, lightText, INK);
-  const lightAccent = mix(ACCENT_LIGHT_A, ACCENT_LIGHT_B, Math.min(1, tod / 0.4));
-  const accent = pickReadable(surface, lightAccent, ACCENT_DARK);
-  return { sky, surface, text, textMuted: mix(text, surface, 0.25), accent };
+  const t = clamp01(tod);
+  if (t < TOD_CROSSOVER) {
+    const warm = clamp01(t / TOD_STOPS.alpenglow);
+    return {
+      sky: sample(DARK_STOPS, t, "sky"),
+      surface: sample(DARK_STOPS, t, "surface"),
+      text: mixHex(ICE, PAPER, warm),
+      textMuted: mixHex(ICE_MUTED, DUSK_MUTED, warm),
+      accent: mixHex(ACCENT_HEADLAMP, ACCENT_ALPENGLOW, warm),
+    };
+  }
+  return {
+    sky: sample(LIGHT_STOPS, t, "sky"),
+    surface: sample(LIGHT_STOPS, t, "surface"),
+    text: INK,
+    textMuted: INK_MUTED,
+    accent: ACCENT_ON_PAPER,
+  };
 }
 
 /** Sky colour only — what the 3D scene clears to. */
 export function skyColorAt(tod: number): string {
-  return sample(tod, "sky");
+  return paletteAt(tod).sky;
 }
 
 const VARS = [
@@ -174,4 +224,16 @@ export function applyTodToDocument(tod: number, root: HTMLElement): void {
 /** Remove inline overrides so the stylesheet's fixed day state applies. */
 export function clearTodFromDocument(root: HTMLElement): void {
   VARS.forEach((v) => root.style.removeProperty(v));
+}
+
+/* ---------- first paint on reload ---------- */
+
+/** Current inline time-of-day variables on `root`, for saving on pagehide. */
+export function readTodVars(root: HTMLElement): Record<string, string> {
+  const out: Record<string, string> = {};
+  VARS.forEach((v) => {
+    const value = root.style.getPropertyValue(v);
+    if (value) out[v] = value;
+  });
+  return out;
 }

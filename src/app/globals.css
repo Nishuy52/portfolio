@@ -45,14 +45,58 @@
      non-home route. The home page starts at night (see :has() rule below)
      and TimeOfDayController overrides these inline while scrolling. */
   --tod: 0.62;
-  --sky: #9cc3db;
+  --sky: #a9cbe0;
   --surface: var(--c-paper);
   --text: var(--c-ink);
-  --text-muted: #4b4c4c;
-  --accent: #a3431b;
+  --text-muted: #43474b;
+  --accent: #8a3312;
 }
 
-/* Home page first paint = night, before JS takes over (no flash). */
+/* Registered so they can transition (see [data-tod-live] below). Values must
+   stay in sync with paletteAt() in src/lib/timeOfDay.ts (tested). */
+@property --sky {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #a9cbe0;
+}
+@property --surface {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #f3ede1;
+}
+@property --text {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #1e2328;
+}
+@property --text-muted {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #43474b;
+}
+@property --accent {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #8a3312;
+}
+
+/* Home page, once TimeOfDayController is live: surfaces flip from dark to
+   light at a single scroll position (TOD_CROSSOVER), so this short
+   time-based crossfade is what the eye sees instead of a hard cut. It is
+   enabled only after the first synchronous apply so reloads don't fade in
+   from night, and reduced motion collapses it (see Accessibility). */
+:root[data-tod-live] {
+  transition:
+    --sky 220ms ease-out,
+    --surface 220ms ease-out,
+    --text 220ms ease-out,
+    --text-muted 220ms ease-out,
+    --accent 220ms ease-out;
+}
+
+/* Home page first paint = night (paletteAt(0)), before JS takes over. On a
+   reload mid-page the inline script in the root layout restores the last
+   state instead. */
 :root:has([data-tod-home]) {
   --tod: 0;
   --sky: var(--c-sky);

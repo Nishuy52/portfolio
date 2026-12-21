@@ -13,12 +13,15 @@
   color: var(--text);
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
+  max-width: calc(100vw - 2 * var(--space-4));
   pointer-events: none;
 }
 
 .label {
-  font-size: var(--step--2);
-  letter-spacing: 0.06em;
+  /* never below 12px: this is the longest line in the readout */
+  font-size: max(var(--step--2), 0.75rem);
+  letter-spacing: 0.04em;
+  text-align: right;
   text-transform: uppercase;
   color: var(--text-muted);
 }
