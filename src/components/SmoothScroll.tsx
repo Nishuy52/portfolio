@@ -1,0 +1,43 @@
+"use client";
+
+import { useEffect, useRef } from "react";
+import gsap from "gsap";
+import { ScrollTrigger } from "gsap/ScrollTrigger";
+import { useGSAP } from "@gsap/react";
+import { type LenisRef, ReactLenis, useLenis } from "lenis/react";
+import { usePrefersReducedMotion } from "@/lib/useReducedMotion";
+
+gsap.registerPlugin(ScrollTrigger, useGSAP);
+
+function ScrollTriggerSync() {
+  useLenis(ScrollTrigger.update);
+  return null;
+}
+
+function LenisOnGsapTicker() {
+  const lenisRef = useRef<LenisRef>(null);
+
+  useEffect(() => {
+    // Drive Lenis from GSAP's ticker so ScrollTrigger and Lenis share a frame.
+    function update(time: number) {
+      lenisRef.current?.lenis?.raf(time * 1000);
+    }
+    gsap.ticker.add(update);
+    gsap.ticker.lagSmoothing(0);
+    return () => gsap.ticker.remove(update);
+  }, []);
+
+  return (
+    <ReactLenis root options={{ autoRaf: false }} ref={lenisRef}>
+      <ScrollTriggerSync />
+    </ReactLenis>
+  );
+}
+
+/** Lenis smooth scrolling wired to GSAP ScrollTrigger. Not mounted at all
+ *  when the user prefers reduced motion (native scrolling instead). */
+export function SmoothScroll() {
+  const reduced = usePrefersReducedMotion();
+  if (reduced) return null;
+  return <LenisOnGsapTicker />;
+}

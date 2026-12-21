@@ -1,0 +1,43 @@
+.climb {
+  position: relative;
+}
+
+.segment {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: var(--space-10) var(--space-5);
+  max-width: 72rem;
+  margin: 0 auto;
+}
+
+.hero {
+  min-height: 100svh;
+}
+
+.headline {
+  font-size: var(--step-2);
+  color: var(--text-muted);
+}
+
+.panel {
+  max-width: 40rem;
+  padding: var(--space-6);
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--surface) 82%, transparent);
+  color: var(--text);
+  backdrop-filter: blur(6px);
+}
+
+.label {
+  font-size: var(--step--1);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--accent);
+  margin-bottom: var(--space-2);
+}
+
+.placeholder {
+  color: var(--text-muted);
+}

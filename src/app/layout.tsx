@@ -1,0 +1,63 @@
+import type { Metadata } from "next";
+import { Fraunces, IBM_Plex_Mono, IBM_Plex_Sans } from "next/font/google";
+import { Analytics } from "@vercel/analytics/next";
+import { Nav } from "@/components/Nav";
+import { SmoothScroll } from "@/components/SmoothScroll";
+import { TimeOfDayController } from "@/components/TimeOfDayController";
+import "lenis/dist/lenis.css";
+import "./globals.css";
+
+const fraunces = Fraunces({
+  variable: "--font-display",
+  subsets: ["latin"],
+  display: "swap",
+});
+
+const plexSans = IBM_Plex_Sans({
+  variable: "--font-sans",
+  subsets: ["latin"],
+  display: "swap",
+});
+
+const plexMono = IBM_Plex_Mono({
+  variable: "--font-mono",
+  subsets: ["latin"],
+  weight: ["400", "500"],
+  display: "swap",
+});
+
+const SITE_TITLE = "Jason Chen — Robotics & embedded engineer";
+
+export const metadata: Metadata = {
+  // TODO(deploy): replace with the real Vercel URL / custom domain.
+  metadataBase: new URL("https://portfolio.vercel.app"),
+  title: {
+    default: SITE_TITLE,
+    template: "%s · Jason Chen",
+  },
+  description:
+    "Jason Chen — robotics and embedded engineer. Computer Engineering at NUS College. Projects in ROS 2, autonomous robots, embedded systems and FPGA.",
+  // OG image arrives in phase 8.
+};
+
+export default function RootLayout({ children }: LayoutProps<"/">) {
+  return (
+    <html
+      lang="en"
+      className={`${fraunces.variable} ${plexSans.variable} ${plexMono.variable}`}
+    >
+      <body>
+        <a href="#main" className="skip-link">
+          Skip to content
+        </a>
+        <Nav />
+        <TimeOfDayController />
+        <SmoothScroll />
+        <main id="main" tabIndex={-1}>
+          {children}
+        </main>
+        <Analytics />
+      </body>
+    </html>
+  );
+}
