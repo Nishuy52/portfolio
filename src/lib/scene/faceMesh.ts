@@ -7,8 +7,9 @@
  */
 
 import { type Vec3, clamp01, lerp, lerp3, normalize3, smoothstep } from "./math";
+import type { Surface } from "./mountain";
 import { hash01 } from "./noise";
-import { type Block, CRACK_COUNT, FACE_HALF_WIDTH, FACE_V, type Face, type HornFeature, fromLattice } from "./face";
+import { type Block, CRACK_COUNT, FACE_HALF_WIDTH, FACE_V, type Face, type HornFeature, fromLattice, lobeLip } from "./face";
 import { type StrokeArrays, StrokeBuilder } from "./strokes";
 
 /** Height of one chunk, metres. */
@@ -23,45 +24,59 @@ export interface FaceDetail {
 }
 
 export interface FaceChunk {
-  position: Float32Array;
-  normal: Float32Array;
-  /** snow, ice, hollow: see the wash shader. */
-  cover: Float32Array;
-  index: Uint32Array;
+  surface: Surface;
   strokes: StrokeArrays;
 }
 
 const SEED = 4242;
 /** Strokes stop this far from the centre line; beyond it is never in view
  *  close enough to need them. */
-const INK_HALF_WIDTH = 3.4;
+const INK_HALF_WIDTH = 4.3;
 
 /* ---------- mesh ---------- */
 
-/** u of every mesh column at height v. Between cracks columns are even; at
- *  each crack one pair of columns straddles each edge. */
-function columnsAt(face: Face, v: number, step: number): number[] {
+/** Cracks narrower than this are only a line. */
+const MIN_OPEN = 0.004;
+
+interface Column {
+  u: number;
+  /** Set for columns inside a crack. The first one is just under the lip,
+   *  so the dark starts right at the edge, not part-way down the wall. */
+  inside?: "lip" | "wall";
+}
+
+/** Every mesh column at height v. Between cracks columns are even; each
+ *  crack edge gets its own columns, so cracks have two real walls. */
+function columnsAt(face: Face, v: number, step: number): Column[] {
   const near = Math.max(3, Math.round(0.14 / step));
   const between = Math.max(6, Math.round(0.66 / step));
-  const outer = Math.round(1.1 / step);
-  const us: number[] = [];
+  const outer = Math.round(1.6 / step);
+  const out: Column[] = [];
   const fill = (a: number, b: number, n: number, bend = 1) => {
-    for (let i = 0; i < n; i++) us.push(lerp(a, b, bend === 1 ? i / n : bend > 1 ? Math.pow(i / n, bend) : 1 - Math.pow(1 - i / n, 1 / bend)));
+    for (let i = 0; i < n; i++) out.push({ u: lerp(a, b, Math.pow(i / n, bend)) });
   };
-  const cracks = Array.from({ length: CRACK_COUNT }, (_, k) => face.crackAt(k, v));
   let prev = -FACE_HALF_WIDTH;
-  cracks.forEach((c, k) => {
+  for (let k = 0; k < CRACK_COUNT; k++) {
+    const c = face.crackAt(k, v);
+    const open = c.width > MIN_OPEN;
     const h = Math.max(c.width / 2, 0.0015);
     const m = h + 0.14;
-    fill(prev, c.u - m, k === 0 ? outer : between, k === 0 ? 0.55 : 1);
-    fill(c.u - m, c.u - h - 0.002, near);
-    us.push(c.u - h - 0.002, c.u - h + 0.001, c.u, c.u + h - 0.001);
-    fill(c.u + h + 0.002, c.u + m, near);
+    fill(prev, c.u - m, k === 0 ? outer : between, k === 0 ? 0.6 : 1);
+    fill(c.u - m, c.u - h - 0.001, near);
+    out.push(
+      { u: c.u - h - 0.001 },
+      { u: c.u - h, inside: open ? "lip" : undefined },
+      { u: c.u - h + 0.001, inside: open ? "wall" : undefined },
+      { u: c.u, inside: open ? "wall" : undefined },
+      { u: c.u + h - 0.001, inside: open ? "wall" : undefined },
+      { u: c.u + h, inside: open ? "lip" : undefined },
+    );
+    fill(c.u + h + 0.001, c.u + m, near);
     prev = c.u + m;
-  });
-  fill(prev, FACE_HALF_WIDTH, outer, 1.8);
-  us.push(FACE_HALF_WIDTH);
-  return us;
+  }
+  fill(prev, FACE_HALF_WIDTH, outer, 1.7);
+  out.push({ u: FACE_HALF_WIDTH });
+  return out;
 }
 
 /** A tapering, slightly crooked spike of rock standing off the wall. */
@@ -99,16 +114,18 @@ function buildMesh(face: Face, from: number, to: number, detail: FaceDetail) {
   const dv = (to - from) / rows;
   // One extra row each side so normals match across chunks.
   const all: Vec3[][] = [];
+  const columns: Column[][] = [];
   for (let r = -1; r <= rows + 1; r++) {
     const v = from + r * dv;
-    all.push(columnsAt(face, v, detail.step).map((u) => [u, v, face.heightAt(u, v)] as Vec3));
+    const cols = columnsAt(face, v, detail.step);
+    columns.push(cols);
+    all.push(cols.map(({ u, inside }) => [u, v, inside === "lip" ? face.hullHeightAt(u, v) - 0.008 : face.heightAt(u, v)] as Vec3));
   }
   const nu = all[0].length;
   const out = { position: [] as number[], normal: [] as number[], cover: [] as number[], index: [] as number[] };
   for (let r = 0; r <= rows; r++) {
     const row = all[r + 1];
     const v = from + r * dv;
-    const cracks = Array.from({ length: CRACK_COUNT }, (_, k) => face.crackAt(k, v));
     for (let c = 0; c < nu; c++) {
       const p = row[c];
       const [l, rr] = [row[Math.max(0, c - 1)], row[Math.min(nu - 1, c + 1)]];
@@ -118,9 +135,7 @@ function buildMesh(face: Face, from: number, to: number, detail: FaceDetail) {
       const n = normalize3([ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx]);
       out.position.push(...p);
       out.normal.push(...n);
-      let hollow = 0;
-      for (const k of cracks) if (k.width > 0.004 && Math.abs(p[0] - k.u) < k.width / 2) hollow = 1;
-      out.cover.push(face.snowAt(p[0], v), smoothstep(0.02, 0.2, face.iceThicknessAt(p[0], v)), hollow);
+      out.cover.push(face.snowAt(p[0], v), smoothstep(0.02, 0.2, face.iceThicknessAt(p[0], v)), columns[r + 1][c].inside ? 1 : 0);
       if (r < rows && c < nu - 1) {
         const i = r * nu + c;
         out.index.push(i, i + 1, i + nu, i + nu, i + 1, i + nu + 1);
@@ -177,6 +192,14 @@ export function blockOutline(face: Face, q: Block): Edge[] {
     .filter((e) => e.other);
 }
 
+function inCrack(face: Face, u: number, v: number): boolean {
+  for (let k = 0; k < CRACK_COUNT; k++) {
+    const c = face.crackAt(k, v);
+    if (Math.abs(u - c.u) < c.width / 2) return true;
+  }
+  return false;
+}
+
 /** Draws a line on the wall between two (u, v) points, lifting the pen over
  *  snow, ice, blank rock and cracks. */
 function wallLine(
@@ -185,11 +208,11 @@ function wallLine(
   from: [number, number],
   to: [number, number],
   normal: Vec3,
-  style: { width: number; rank?: number; alpha?: number; wobble?: number; iceOk?: boolean },
+  style: { width: number; rank?: number; alpha?: number; wobble?: number; crest?: boolean },
   id: number,
 ): void {
   const len = Math.hypot(to[0] - from[0], to[1] - from[1]);
-  const n = Math.max(2, Math.ceil(len / 0.08));
+  const n = Math.max(2, Math.ceil(len / 0.05));
   const [du, dv] = [(to[0] - from[0]) / len, (to[1] - from[1]) / len];
   let run: Vec3[] = [];
   const flush = () => {
@@ -201,12 +224,18 @@ function wallLine(
     const off = (hash01(id, i, SEED) - 0.5) * (style.wobble ?? 0.006);
     const u = lerp(from[0], to[0], t) - dv * off;
     const v = lerp(from[1], to[1], t) + du * off;
-    const bare = Math.abs(u) < INK_HALF_WIDTH && face.snowAt(u, v) < -0.03 && face.blankAt(u, v) < 0.5 && (style.iceOk || face.iceThicknessAt(u, v) < 0.07);
+    const bare = Math.abs(u) < INK_HALF_WIDTH && face.snowAt(u, v) < -0.03 && face.blankAt(u, v) < 0.5 && face.iceThicknessAt(u, v) < 0.07 && !inCrack(face, u, v);
     if (!bare) {
       flush();
       continue;
     }
-    run.push(face.pointAt(u, v, 0.002));
+    const p = face.pointAt(u, v, 0.002);
+    // Along a step, stay on its upper edge instead of flickering between
+    // the two sides.
+    if (style.crest) {
+      for (const side of [-0.016, 0.016]) p[2] = Math.max(p[2], face.hullHeightAt(u - dv * side, v + du * side) + 0.002);
+    }
+    run.push(p);
   }
   flush();
 }
@@ -222,11 +251,13 @@ function addJoints(b: StrokeBuilder, face: Face, blocks: Block[]): void {
       const step = Math.abs(h(q) - h(e.other));
       const len = Math.hypot(e.b[0] - e.a[0], e.b[1] - e.a[1]);
       if (len < 0.05) continue;
+      // Some tight joints are left out, so blocks read as larger masses.
+      if (step < 0.04 && hash01(id, 7, SEED) < 0.4) continue;
       // A confident line that runs slightly past the corner.
       const over = (0.015 + 0.04 * hash01(id, 1, SEED)) / len;
       const a: [number, number] = [lerp(e.a[0], e.b[0], -over), lerp(e.a[1], e.b[1], -over)];
       const z: [number, number] = [lerp(e.a[0], e.b[0], 1 + over), lerp(e.a[1], e.b[1], 1 + over)];
-      wallLine(b, face, a, z, [0, 0, 1], { width: 0.0032 + 0.06 * Math.min(step, 0.14), alpha: 0.95, wobble: 0.009 }, id);
+      wallLine(b, face, a, z, [0, 0, 1], { width: 0.0034 + 0.058 * Math.min(step, 0.15), alpha: 0.95, wobble: 0.009, crest: true }, id);
       // The proud side throws a shadow: a second, broken line beside it.
       if (step > 0.05) {
         const s = h(q) > h(e.other) ? 1 : -1;
@@ -239,10 +270,29 @@ function addJoints(b: StrokeBuilder, face: Face, blocks: Block[]): void {
           [lerp(a[0], z[0], t0) + nx, lerp(a[1], z[1], t0) + ny],
           [lerp(a[0], z[0], t1) + nx, lerp(a[1], z[1], t1) + ny],
           [0, 0, 1],
-          { width: 0.004, alpha: 0.8 },
+          { width: 0.004, alpha: 0.8, crest: true },
           id + 5,
         );
       }
+    }
+  }
+}
+
+/** Hairline fractures that cross part of a block. */
+function addFractures(b: StrokeBuilder, face: Face, q: Block): void {
+  const edges = blockOutline(face, q);
+  const id = (q.i + 64) * 389 + (q.j + 64) * 5051;
+  const n = Math.floor(3 * hash01(id, 1, SEED));
+  for (let k = 0; k < n && edges.length > 2; k++) {
+    const e = edges[Math.floor(edges.length * hash01(id, 2 + k, SEED))];
+    const t = 0.2 + 0.6 * hash01(id, 12 + k, SEED);
+    const a: [number, number] = [lerp(e.a[0], e.b[0], t), lerp(e.a[1], e.b[1], t)];
+    const reach = 0.35 + 0.6 * hash01(id, 22 + k, SEED);
+    const aim: [number, number] = [q.u0 + 0.12 * (hash01(id, 32 + k, SEED) - 0.5), q.v0 + 0.16 * (hash01(id, 42 + k, SEED) - 0.5)];
+    const m: [number, number] = [lerp(a[0], aim[0], reach), lerp(a[1], aim[1], reach)];
+    wallLine(b, face, a, m, [0, 0, 1], { width: 0.0065, alpha: 0.9, wobble: 0.02 }, id + k);
+    if (hash01(id, 52 + k, SEED) > 0.5) {
+      wallLine(b, face, m, [m[0] + 0.1 * (hash01(id, 62 + k, SEED) - 0.5), m[1] - 0.06 - 0.1 * hash01(id, 72 + k, SEED)], [0, 0, 1], { width: 0.005, alpha: 0.85, wobble: 0.015 }, id + k + 9);
     }
   }
 }
@@ -345,61 +395,67 @@ function addLedges(b: StrokeBuilder, face: Face, from: number, to: number): void
   }
 }
 
-/** Ice: long flutes down the grooves between columns, and short scallops
- *  where the surface turns. */
+/** Ice: the lip of every curtain, flow lines running up from it, and a few
+ *  scallops on the open surface. */
 function addIce(b: StrokeBuilder, face: Face, from: number, to: number): void {
-  const w = (u: number, v: number) => face.hullHeightAt(u, v);
-  const isIce = (u: number, v: number) => face.iceThicknessAt(u, v) > 0.08 && face.snowAt(u, v) < 0 && Math.abs(u) < INK_HALF_WIDTH;
-  for (let j = 0, v0 = from; v0 < to; v0 += 0.22, j++) {
-    for (let i = 0, u0 = -3.2; u0 < 3.2; u0 += 0.085, i++) {
-      const id = Math.round((v0 + 10) * 50) * 211 + i;
-      let u = u0 + 0.08 * (hash01(id, 1, SEED) - 0.5);
-      let v = v0 + 0.22 * hash01(id, 2, SEED);
-      if (!isIce(u, v)) continue;
-      const bend = (x: number, y: number) => w(x + 0.05, y) + w(x - 0.05, y) - 2 * w(x, y);
-      const curve = bend(u, v);
-      if (curve > 0.0045) {
-        // In a groove: follow it down.
-        const pts: Vec3[] = [];
-        const widths: number[] = [];
-        for (let s = 0; s < 14; s++) {
-          for (let it = 0; it < 2; it++) u += 0.25 * (w(u - 0.03, v) - w(u + 0.03, v));
-          const c = bend(u, v);
-          if (c < 0.002 || !isIce(u, v)) break;
-          pts.push([u, v, w(u, v) + 0.003]);
-          widths.push(0.0024 + 0.11 * Math.min(c, 0.07));
-          v -= 0.07;
-        }
-        if (pts.length < 4) continue;
-        const n = pts.length - 1;
-        b.add(pts, face.normalAt(pts[0][0], pts[0][1]), { width: widths.map((x, s) => x * Math.min(1, s / 2, (n - s) / 4 + 0.15)), alpha: 0.8 });
-      } else if (hash01(id, 3, SEED) < 0.34) {
-        // On a bulge: a short stroke along the flow, shown where it is shaded.
-        const n = face.normalAt(u, v);
-        const len = 0.08 + 0.2 * hash01(id, 4, SEED);
-        const r = hash01(id, 5, SEED);
-        const pts: Vec3[] = [0, 1, 2, 3].map((s) => {
-          const y = v - (len * s) / 3;
-          const x = u + n[0] * 0.05 * (s / 3) ** 2;
-          return [x, y, w(x, y) + 0.003];
-        });
-        b.add(pts, n, { width: 0.0042, rank: 0.2 + 0.7 * r, alpha: 0.7 });
+  const isIce = (u: number, v: number) => face.iceThicknessAt(u, v) > 0.09 && face.snowAt(u, v) < 0 && Math.abs(u) < INK_HALF_WIDTH;
+  for (const l of face.lobesBetween(from, to)) {
+    if (!isIce(l.u, l.v)) continue;
+    const id = (l.i + 64) * 977 + (l.j + 64) * 7703;
+    const mine = (u: number, v: number) => {
+      const q = face.lobeAt(u, v);
+      return q !== null && q.i === l.i && q.j === l.j && isIce(u, v);
+    };
+    // The rounded lip, where no other curtain hangs over it.
+    let run: Vec3[] = [];
+    let widths: number[] = [];
+    const flush = () => {
+      if (run.length > 2) b.add(run, [0, 0, 1], { width: widths, alpha: 0.95 });
+      run = [];
+      widths = [];
+    };
+    for (let k = -11; k <= 11; k++) {
+      const x = k / 11.5;
+      const u = l.u + x * l.half;
+      const v = lobeLip(l, x) + 0.012;
+      if (!mine(u, v)) {
+        flush();
+        continue;
       }
+      run.push(face.pointAt(u, v, 0.004));
+      widths.push((0.0035 + 0.075 * l.proud) * (1 - 0.75 * x * x) * (0.8 + 0.4 * hash01(id, k + 20, SEED)));
     }
-    // Scallops: shallow smiles across the flow.
-    for (let i = 0; i < 9; i++) {
-      const id = Math.round((v0 + 10) * 50) * 97 + i;
-      const u = -3 + 6 * hash01(id, 7, SEED);
-      const v = v0 + 0.22 * hash01(id, 8, SEED);
-      if (!isIce(u, v) || !isIce(u + 0.1, v)) continue;
-      const len = 0.05 + 0.12 * hash01(id, 9, SEED);
-      const pts: Vec3[] = [-2, -1, 0, 1, 2].map((s) => {
-        const x = u + (len * s) / 2;
-        const y = v - 0.022 * (1 - (s / 2) ** 2);
-        return [x, y, w(x, y) + 0.003];
-      });
-      b.add(pts, face.normalAt(u, v), { width: 0.0045, alpha: 0.65 });
+    flush();
+    // Flow lines up from the lip, closer together towards the sides where
+    // the curtain turns away.
+    const lines = 7;
+    for (let k = 0; k < lines; k++) {
+      const s = (k + 0.5 + 0.5 * (hash01(id, k, SEED) - 0.5)) / lines;
+      const x = Math.sin((s - 0.5) * Math.PI) * 0.93;
+      const edge = Math.abs(x);
+      const len = l.height * (0.12 + 0.5 * hash01(id, k + 40, SEED) * (0.5 + edge));
+      const v0 = lobeLip(l, x) + 0.02 + 0.05 * hash01(id, k + 50, SEED);
+      const pts: Vec3[] = [];
+      for (let q = 0; q <= 6; q++) {
+        const v = v0 + (len * q) / 6;
+        const u = l.u + x * l.half * (1 - 0.12 * (q / 6)) + 0.006 * (hash01(id + k, q, SEED) - 0.5);
+        if (!mine(u, v)) break;
+        pts.push(face.pointAt(u, v, 0.003));
+      }
+      if (pts.length < 3) continue;
+      const n = normalize3([x * 0.9, -0.15, 1]);
+      b.add(pts.reverse(), n, { width: 0.0045 + 0.003 * edge, rank: 0.1 + 0.75 * hash01(id, k + 60, SEED) - 0.25 * edge, alpha: 0.85 });
     }
+  }
+  // Dinner-plates and pocks: short arcs on the open ice.
+  for (let k = 0; k < (to - from) * 9; k++) {
+    const id = Math.round(from * 10) * 31 + k;
+    const u = -3 + 6 * hash01(id, 7, SEED);
+    const v = lerp(from, to, hash01(id, 8, SEED));
+    const len = 0.03 + 0.07 * hash01(id, 9, SEED);
+    if (!isIce(u, v) || !isIce(u + len, v)) continue;
+    const pts: Vec3[] = [-2, -1, 0, 1, 2].map((s) => face.pointAt(u + (len * s) / 2, v - 0.3 * len * (1 - (s / 2) ** 2), 0.003));
+    b.add(pts, [0, 0, 1], { width: 0.0045, alpha: 0.6 });
   }
 }
 
@@ -409,7 +465,10 @@ function drawInk(face: Face, from: number, to: number, detail: FaceDetail): Stro
   for (let v = from; v < to; v += 0.2) for (let u = -INK_HALF_WIDTH - 0.3; u < INK_HALF_WIDTH + 0.3; u += 0.15) blocks.set(face.blockAt(u, v), true);
   // A block belongs to the chunk its site is in.
   const own = [...blocks.keys()].filter((q) => q.v0 >= from && q.v0 < to);
-  for (const q of own) addBlockHatching(b, face, q, detail.hatch);
+  for (const q of own) {
+    addBlockHatching(b, face, q, detail.hatch);
+    addFractures(b, face, q);
+  }
   addJoints(b, face, own);
   addLedges(b, face, from, to);
   addIce(b, face, from, to);
@@ -432,10 +491,12 @@ export function buildFaceChunk(face: Face, chunk: number, detail: FaceDetail): F
   const to = from + CHUNK_HEIGHT;
   const mesh = buildMesh(face, from, to, detail);
   return {
-    position: Float32Array.from(mesh.position),
-    normal: Float32Array.from(mesh.normal),
-    cover: Float32Array.from(mesh.cover),
-    index: Uint32Array.from(mesh.index),
+    surface: {
+      position: Float32Array.from(mesh.position),
+      normal: Float32Array.from(mesh.normal),
+      cover: Float32Array.from(mesh.cover),
+      index: Uint32Array.from(mesh.index),
+    },
     strokes: drawInk(face, from, to, detail),
   };
 }

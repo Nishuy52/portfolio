@@ -35,15 +35,15 @@ type Waypoint = { key?: KeyWaypoint; x: number } & ({ z: number } | { altitude: 
 
 /** Legs between keys; unkeyed points are switchbacks within a leg. */
 const WAYPOINTS: readonly Waypoint[] = [
-  { key: "valley", x: 6, z: 268 },
-  { x: 40, z: 240 },
-  { x: 44, z: 212 },
-  { x: 16, z: 190 },
-  { x: 2, z: 172 },
-  { key: "foot", x: 4, altitude: 0.16 },
-  { x: 10, altitude: 0.22 },
-  { x: 3, altitude: 0.3 },
-  { x: 9, altitude: 0.37 },
+  { key: "valley", x: 0, z: 236 },
+  { x: 34, z: 216 },
+  { x: 38, z: 198 },
+  { x: 14, z: 184 },
+  { x: 3, z: 170 },
+  { x: 6, altitude: 0.17 },
+  { x: 12, altitude: 0.24 },
+  { key: "foot", x: 6, altitude: 0.31 },
+  { x: 9, altitude: 0.38 },
   { key: "glacier-in", x: 6, altitude: 0.45 },
   { x: 20, altitude: 0.475 },
   { key: "glacier-out", x: 36, altitude: 0.495 },
@@ -70,15 +70,22 @@ export interface Trail {
 }
 
 /** z of the ground seen from the south at (x, altitude): the first place,
- *  coming in from the valley, that is at least that high. */
+ *  coming in from the valley, that is at least that high. Where the ground
+ *  never gets that high, the crest: the trail then follows the skyline. */
 function frontZ(terrain: Terrain, x: number, altitude: number): number {
   const target = altitude * PEAK_HEIGHT;
   let outer = 230;
   let inner = outer;
-  while (inner > 0 && terrain.heightAt(x, inner) < target) {
+  let crest = outer;
+  let highest = -Infinity;
+  while (inner > 0) {
+    const h = terrain.heightAt(x, inner);
+    if (h >= target) break;
+    if (h > highest) [highest, crest] = [h, inner];
     outer = inner;
-    inner -= 1;
+    inner -= 0.5;
   }
+  if (inner <= 0 && terrain.heightAt(x, 0) < target) return terrain.heightAt(x, 0) > highest ? 0 : crest;
   for (let i = 0; i < 16; i++) {
     const mid = (outer + inner) / 2;
     if (terrain.heightAt(x, mid) >= target) inner = mid;
@@ -95,7 +102,19 @@ function curve(p0: number, p1: number, p2: number, p3: number, t: number): numbe
 /** Spacing of the dense samples along the trail (world units). */
 const STEP = 0.8;
 
+/** The trail as plain data, so it can be traced in the drawing worker. */
+export interface TrailTrace {
+  /** Dense samples on the ground, valley to summit. */
+  ground: Vec3[];
+  /** Index in `ground` of every KEY_WAYPOINT. */
+  keyIndex: number[];
+}
+
 export function createTrail(terrain: Terrain): Trail {
+  return trailFrom(traceTrail(terrain));
+}
+
+export function traceTrail(terrain: Terrain): TrailTrace {
   // Both coordinates a leg could need, so any two waypoints can be joined.
   const corners = WAYPOINTS.map((w) => {
     const z = "z" in w ? w.z : frontZ(terrain, w.x, w.altitude);
@@ -124,6 +143,10 @@ export function createTrail(terrain: Terrain): Trail {
     }
     if (c.key) keyIndex.push(ground.length - 1);
   });
+  return { ground, keyIndex };
+}
+
+export function trailFrom({ ground, keyIndex }: TrailTrace): Trail {
   // Length as drawn: stepping back from one rib to the next behind it does
   // not count, or the climber would dawdle there.
   const cumulative = [0];

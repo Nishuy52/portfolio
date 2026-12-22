@@ -78,8 +78,8 @@ export const TOD_CROSSOVER = 0.45;
 // Dark regime: surfaces stay at luminance <= ~0.08.
 const DARK_STOPS: readonly Stop[] = [
   { at: 0.0, sky: "#0F1B2D", surface: "#16233A" }, // night (blue hour)
-  { at: 0.28, sky: "#4A3550", surface: "#2A3A52" }, // alpenglow (around P1)
-  { at: TOD_CROSSOVER, sky: "#4E3852", surface: "#2F3D57" }, // last light before sunrise
+  { at: 0.28, sky: "#4A3550", surface: "#263650" }, // alpenglow (around P1)
+  { at: TOD_CROSSOVER, sky: "#4E3852", surface: "#273750" }, // last light before sunrise; dark enough for text over pale scene ink
 ];
 // Light regime: surfaces stay at luminance >= ~0.5.
 const LIGHT_STOPS: readonly Stop[] = [
@@ -204,18 +204,20 @@ export function skyColorAt(tod: number): string {
 
 /**
  * Opacity (0..1) of the --surface backplate behind the hero text, which sits
- * on the open 3D scene with no panel. Zero while the scene holds its night
- * palette (tod <= 0.2), so on ordinary screens the hero has scrolled away
- * before it appears; it rises with the alpenglow and is near-solid in the
- * light regime, for very tall viewports where the hero is still in view.
+ * on the open 3D scene with no panel. The scene is a line drawing, pale lines
+ * on dark at night, so the plate is always there: it knocks the linework
+ * back behind the letters. At night --surface is close to the scene's own
+ * tones, so it reads as clear paper rather than as a box. It thickens with
+ * the alpenglow, where the lines are brighter, for tall viewports where the
+ * hero is still in view.
  * A function of tod only, so the guarantee holds at any viewport size:
  * scenePalette.test.ts checks every text role over the whole scene envelope
  * composited under this opacity at every tod.
  */
 const HERO_SCRIM_STOPS: readonly (readonly [number, number])[] = [
-  [0.2, 0],
-  [0.28, 0.45],
-  [TOD_CROSSOVER, 0.6],
+  [0.1, 0.8],
+  [0.2, 0.92],
+  [TOD_CROSSOVER, 0.92],
 ];
 const HERO_SCRIM_LIGHT = 0.85;
 

@@ -1,11 +1,11 @@
 "use client";
 
-import { useEffect, useMemo } from "react";
+import { type RefObject, useEffect, useMemo } from "react";
 import { useFrame } from "@react-three/fiber";
-import { BufferAttribute, BufferGeometry, Vector3 } from "three";
+import { BufferAttribute, BufferGeometry, type Camera, type ShaderMaterial, Vector3 } from "three";
 import { getJourney } from "@/lib/scene/climbView";
 import { FIGURE_LIMBS, climbPose, walkPose } from "@/lib/scene/figure";
-import { FACE_SCALE, dissolveAt } from "@/lib/scene/journey";
+import { FACE_SCALE } from "@/lib/scene/journey";
 import type { Trail } from "@/lib/scene/trail";
 import { type SceneUniforms, createFigureMaterial } from "./materials";
 
@@ -18,6 +18,33 @@ const MAP_SIZE = 0.0175;
  *  read while scrolling. */
 const STRIDE = 5.5;
 const REACH = 3.4;
+
+/** Puts the figure on the trail in this frame's pose. */
+function poseFigure(material: ShaderMaterial, camera: Camera, trail: Trail, opacity: number): void {
+  const j = getJourney();
+  const u = material.uniforms;
+  u.uOpacity.value = opacity;
+  if (opacity <= 0) return;
+
+  here.set(...trail.at(j.trail));
+  ahead.set(...trail.at(j.trail + 0.02)).sub(here);
+  right.setFromMatrixColumn(camera.matrixWorld, 0);
+  const distance = camera.position.distanceTo(here);
+  u.uSize.value = Math.max(REAL_SIZE, distance * MAP_SIZE);
+  u.uOrigin.value.copy(here);
+  u.uUp.value.set(0, 1, 0);
+  // The figure faces the way it is going.
+  u.uRight.value.copy(right).setY(0).normalize();
+  if (j.gait === "walk" && ahead.dot(right) < 0) u.uRight.value.negate();
+
+  const covered = trail.distanceAt(j.trail);
+  const pose = j.gait === "walk" ? walkPose(covered / STRIDE) : climbPose(covered / REACH);
+  pose.forEach((l, i) => {
+    u.uLimbs.value[i].set(...l.from, ...l.to);
+    u.uStyle.value[i].set(...l.radius, l.lamp ? 1 : 0, 0);
+  });
+  u.uLampOn.value = u.uNegative.value;
+}
 
 /** One quad per limb, twice: a paper halo under everything, then the ink. */
 function limbGeometry(): BufferGeometry {
@@ -43,38 +70,23 @@ const right = new Vector3();
 const here = new Vector3();
 const ahead = new Vector3();
 
-export function ClimberFigure({ trail, uniforms }: { trail: Trail; uniforms: SceneUniforms }) {
+export function ClimberFigure({
+  trail,
+  uniforms,
+  opacity,
+}: {
+  trail: Trail;
+  uniforms: SceneUniforms;
+  /** Written by the scene each frame, before this component's useFrame. */
+  opacity: RefObject<number>;
+}) {
   const made = useMemo(
     () => ({ geometry: limbGeometry(), material: createFigureMaterial(uniforms, FIGURE_LIMBS) }),
     [uniforms],
   );
   useEffect(() => () => Object.values(made).forEach((x) => x.dispose()), [made]);
 
-  useFrame(({ camera }) => {
-    const j = getJourney();
-    const u = made.material.uniforms;
-    u.uOpacity.value = dissolveAt(j.firstPerson).figure;
-    if (u.uOpacity.value <= 0) return;
-
-    here.set(...trail.at(j.trail));
-    ahead.set(...trail.at(j.trail + 0.02)).sub(here);
-    right.setFromMatrixColumn(camera.matrixWorld, 0);
-    const distance = camera.position.distanceTo(here);
-    u.uSize.value = Math.max(REAL_SIZE, distance * MAP_SIZE);
-    u.uOrigin.value.copy(here);
-    u.uUp.value.set(0, 1, 0);
-    // The figure faces the way it is going.
-    u.uRight.value.copy(right).setY(0).normalize();
-    if (j.gait === "walk" && ahead.dot(right) < 0) u.uRight.value.negate();
-
-    const covered = trail.distanceAt(j.trail);
-    const pose = j.gait === "walk" ? walkPose(covered / STRIDE) : climbPose(covered / REACH);
-    pose.forEach((l, i) => {
-      u.uLimbs.value[i].set(...l.from, ...l.to);
-      u.uStyle.value[i].set(...l.radius, l.lamp ? 1 : 0, 0);
-    });
-    u.uLampOn.value = uniforms.uNegative.value;
-  });
+  useFrame(({ camera }) => poseFigure(made.material, camera, trail, opacity.current));
 
   return <mesh name="climber" geometry={made.geometry} material={made.material} frustumCulled={false} renderOrder={5} />;
 }

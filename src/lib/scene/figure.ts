@@ -63,36 +63,37 @@ export function walkPose(phase: number): Limb[] {
   ];
 }
 
-/** Seen from behind, on the wall: hands and feet move in turn. */
+/** Seen from behind, on the wall: one hand and the opposite foot high, then
+ *  the other pair. Hips stay close to the line, a pack on the back. */
 export function climbPose(phase: number): Limb[] {
   const s = Math.sin(phase * Math.PI * 2);
   const up = (k: number) => 0.5 + 0.5 * k * s;
-  const hip: P = [0.02 * s, 0.42];
-  const neck: P = [0.03 * s, 0.7];
-  const head: P = [0.035 * s, 0.83];
-  const handL: P = [-0.2, lerp(0.84, 1.08, up(1))];
-  const handR: P = [0.21, lerp(0.84, 1.1, up(-1))];
-  const footL: P = [-0.17, lerp(-0.02, 0.17, up(-1))];
-  const footR: P = [0.18, lerp(-0.02, 0.17, up(1))];
-  const shoulderL: P = [neck[0] - 0.075, neck[1] - 0.01];
-  const shoulderR: P = [neck[0] + 0.075, neck[1] - 0.01];
-  const eL = joint(shoulderL, handL, 0.07);
-  const eR = joint(shoulderR, handR, -0.07);
-  const kL = joint(hip, footL, -0.1);
-  const kR = joint(hip, footR, 0.1);
+  const hip: P = [0.035 * s, 0.43 + 0.02 * Math.abs(s)];
+  const neck: P = [0.02 * s, 0.74];
+  const head: P = [0.045 * s, 0.86];
+  const handL: P = [-0.13, lerp(0.8, 1.12, up(1))];
+  const handR: P = [0.15, lerp(0.8, 1.14, up(-1))];
+  const footL: P = [-0.12, lerp(-0.03, 0.2, up(-1))];
+  const footR: P = [0.13, lerp(-0.03, 0.2, up(1))];
+  const shoulderL: P = [neck[0] - 0.07, neck[1] - 0.02];
+  const shoulderR: P = [neck[0] + 0.07, neck[1] - 0.02];
+  const eL = joint(shoulderL, handL, 0.085 - 0.05 * up(1));
+  const eR = joint(shoulderR, handR, -0.085 + 0.05 * up(-1));
+  const kL = joint(hip, footL, -0.035 - 0.1 * up(-1));
+  const kR = joint(hip, footR, 0.035 + 0.1 * up(1));
   return [
-    { from: [neck[0], neck[1] - 0.03], to: [hip[0], hip[1] + 0.1], radius: [0.095, 0.08] },
-    { from: shoulderL, to: shoulderR, radius: [0.045, 0.045] },
-    { from: hip, to: kL, radius: [0.048, 0.04] },
-    { from: kL, to: footL, radius: [0.038, 0.03] },
-    { from: footL, to: [footL[0] - 0.045, footL[1] + 0.012], radius: [0.03, 0.024] },
-    { from: hip, to: kR, radius: [0.048, 0.04] },
-    { from: kR, to: footR, radius: [0.038, 0.03] },
-    { from: footR, to: [footR[0] + 0.045, footR[1] + 0.012], radius: [0.03, 0.024] },
-    { from: shoulderL, to: eL, radius: [0.036, 0.03] },
-    { from: eL, to: handL, radius: [0.03, 0.026] },
-    { from: shoulderR, to: eR, radius: [0.036, 0.03] },
-    { from: eR, to: handR, radius: [0.03, 0.026] },
-    { from: head, to: [head[0], head[1] + 0.015], radius: [0.08, 0.08] },
+    { from: hip, to: kL, radius: [0.05, 0.038] },
+    { from: kL, to: footL, radius: [0.036, 0.026] },
+    { from: footL, to: [footL[0] - 0.03, footL[1] - 0.012], radius: [0.028, 0.022] },
+    { from: hip, to: kR, radius: [0.05, 0.038] },
+    { from: kR, to: footR, radius: [0.036, 0.026] },
+    { from: footR, to: [footR[0] + 0.03, footR[1] - 0.012], radius: [0.028, 0.022] },
+    { from: shoulderL, to: eL, radius: [0.035, 0.028] },
+    { from: eL, to: handL, radius: [0.027, 0.022] },
+    { from: shoulderR, to: eR, radius: [0.035, 0.028] },
+    { from: eR, to: handR, radius: [0.027, 0.022] },
+    { from: [neck[0], neck[1] - 0.02], to: hip, radius: [0.08, 0.06] },
+    { from: [neck[0], neck[1] - 0.04], to: [lerp(neck[0], hip[0], 0.6), lerp(neck[1], hip[1], 0.62)], radius: [0.1, 0.085] },
+    { from: head, to: [head[0], head[1] + 0.02], radius: [0.066, 0.068] },
   ];
 }

@@ -5,11 +5,12 @@ import { TOD_CROSSOVER, contrastRatio, heroScrimAt, luminance, mixHex, paletteAt
 import { isLightRegime, sceneColorsAt, scenePaletteAt } from "./scenePalette";
 
 /**
- * Contrast over the 3D backdrop. The scene is no longer a flat --sky: the
- * panels, the nav and the hero sit over terrain, snow and haze. Every pixel
+ * Contrast over the 3D backdrop. The scene is a drawing, not a flat --sky:
+ * the panels, the nav and the hero sit over washes and, crossing them
+ * anywhere, ink lines (pale ones on dark paper in the dark regime). Every pixel
  * the shaders write is a blend of the colours in sceneColorsAt(tod) (the
- * shaders mix them in linear light, then encode to sRGB; both steps are
- * monotonic per channel). So each channel of any scene pixel lies between the
+ * shaders mix washes in linear light, then encode to sRGB, and blend pen
+ * strokes over them in sRGB; every step is monotonic per channel). So each channel of any scene pixel lies between the
  * per-channel minimum and maximum of that list, and so does its luminance:
  * the "darkest" and "brightest" bound colours below are a strict envelope,
  * not a sample. Panels are composited over both ends of that envelope.
@@ -97,12 +98,27 @@ function worstAgainstRange(fg: string, a: string, b: string): number {
 }
 
 describe("scene palette", () => {
-  it("is dark below the crossover and light above it, like the CSS surfaces", () => {
+  const WASHES = ["horizon", "glow", "rockShade", "rockLit", "snowShade", "snowLit", "ice"] as const;
+
+  it("washes are dark below the crossover and light above it, like the CSS surfaces", () => {
     for (let i = 0; i <= STEPS; i++) {
       const tod = i / STEPS;
-      const { darkest, brightest } = envelopeAt(tod);
-      if (isLightRegime(tod)) expect(luminance(darkest), `darkest at ${tod}`).toBeGreaterThan(0.01);
-      else expect(luminance(brightest), `brightest at ${tod}`).toBeLessThan(0.15);
+      const p = scenePaletteAt(tod);
+      for (const k of WASHES) {
+        if (isLightRegime(tod)) expect(luminance(p[k]), `${k} at ${tod}`).toBeGreaterThan(0.35);
+        else expect(luminance(p[k]), `${k} at ${tod}`).toBeLessThan(0.15);
+      }
+    }
+  });
+
+  it("the ink always stands out from every wash it is drawn on (>= 3:1)", () => {
+    // The linework carries the drawing, so it must never fade into the paper:
+    // dark ink by day, a pale negative at night.
+    for (let i = 0; i <= STEPS; i++) {
+      const tod = i / STEPS;
+      const p = scenePaletteAt(tod);
+      for (const k of WASHES) expect(contrastRatio(p.ink, p[k]), `${k} at ${tod}`).toBeGreaterThanOrEqual(3);
+      expect(p.negative).toBe(isLightRegime(tod) ? 0 : 1);
     }
   });
 
@@ -130,9 +146,7 @@ describe("contrast over the 3D backdrop", () => {
     expect(HERO_PLATE).toMatch(/opacity:\s*var\(--hero-scrim,\s*0\);/);
   });
 
-  it("keeps the hero open (no backplate) while the scene holds its night palette", () => {
-    for (let i = 0; i <= STEPS * 0.2; i++) expect(heroScrimAt(i / STEPS)).toBe(0);
-    // Rises monotonically within each regime.
+  it("never thins the hero backplate as the scene brightens within a regime", () => {
     for (let i = 1; i <= STEPS; i++) {
       const [a, b] = [(i - 1) / STEPS, i / STEPS];
       if (b !== TOD_CROSSOVER) expect(heroScrimAt(b)).toBeGreaterThanOrEqual(heroScrimAt(a));

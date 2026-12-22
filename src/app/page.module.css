@@ -27,6 +27,8 @@
   isolation: isolate;
   display: flex;
   flex-direction: column;
+  /* Only as wide as the text, so the plate leaves the mountain alone. */
+  max-width: 34rem;
 }
 
 .heroText::before {

@@ -120,13 +120,18 @@ function addRidges(b: StrokeBuilder, s: Survey, threshold: number): void {
 function fallLine(at: ReturnType<typeof surveySampler>, x: number, z: number, step: number, n: number, skew: number): Vec3[] {
   const pts: Vec3[] = [[x, at.height(x, z) + LIFT, z]];
   const [c, sn] = [Math.cos(skew), Math.sin(skew)];
+  let [px, pz] = [0, 0];
   for (let i = 0; i < n; i++) {
     const g = at.normal(x, z);
     const l = Math.hypot(g[0], g[2]) || 1;
     // Horizontal advance shrinks on steep ground so strokes keep one length.
     const d = (step * g[1] + step * 0.12) / l;
-    x += (g[0] * c - g[2] * sn) * d;
-    z += (g[0] * sn + g[2] * c) * d;
+    const [dx, dz] = [(g[0] * c - g[2] * sn) * d, (g[0] * sn + g[2] * c) * d];
+    // Stop at the bottom of a hollow instead of zigzagging across it.
+    if (dx * px + dz * pz < 0) break;
+    [px, pz] = [dx, dz];
+    x += dx;
+    z += dz;
     pts.push([x, at.height(x, z) + LIFT, z]);
   }
   return pts;

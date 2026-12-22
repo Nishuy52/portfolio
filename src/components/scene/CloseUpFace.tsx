@@ -2,37 +2,45 @@
 
 import { type RefObject, useEffect, useMemo, useRef } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
-import { BufferAttribute, BufferGeometry, Group, Mesh, MeshBasicMaterial, PlaneGeometry } from "three";
-import { getFace, getJourney } from "@/lib/scene/climbView";
-import { CHUNK_COUNT, CHUNK_HEIGHT, type FaceDetail, buildFaceChunk } from "@/lib/scene/faceMesh";
+import { type BufferGeometry, Group, Mesh, MeshBasicMaterial, type Object3D, PlaneGeometry } from "three";
+import { getJourney } from "@/lib/scene/climbView";
+import { CHUNK_COUNT, CHUNK_HEIGHT, type FaceDetail } from "@/lib/scene/faceMesh";
+import type { Draftsman } from "@/lib/scene/draftsman";
 import { FACE_V } from "@/lib/scene/face";
 import {
   type SceneUniforms,
   createOutlineMaterial,
   createStrokeGeometry,
   createStrokeMaterial,
+  createSurfaceGeometry,
   createWashMaterial,
 } from "./materials";
 
 /** Chunks further than this from the eye (metres) are not drawn. */
-const VIEW_RANGE = 3.4;
+const VIEW_RANGE = 4.6;
 
-/** Safari has no requestIdleCallback. */
-const whenIdle = (f: () => void): (() => void) => {
-  if (typeof window.requestIdleCallback === "function") {
-    const id = window.requestIdleCallback(f, { timeout: 250 });
-    return () => window.cancelIdleCallback(id);
-  }
-  const id = window.setTimeout(f, 30);
-  return () => window.clearTimeout(id);
-};
+/** Only the chunks around the climber are drawn. */
+function showNear(chunks: Object3D[]): void {
+  const v = getJourney().eyeV;
+  for (const c of chunks) c.visible = Math.abs(c.userData.v - v) < VIEW_RANGE;
+}
 
 /**
- * The wall in first person. Lives in the stage group, in face metres. Built
- * chunk by chunk in idle time after the first frame, nearest to the climber
- * first, so it never delays the page.
+ * The wall in first person. Lives in the stage group, in face metres. Drawn
+ * chunk by chunk in the drawing worker after the mountain, nearest to the
+ * climber first.
  */
-export function CloseUpFace({ detail, uniforms, outlinePx }: { detail: FaceDetail; uniforms: SceneUniforms; outlinePx: number }) {
+export function CloseUpFace({
+  detail,
+  draftsman,
+  uniforms,
+  outlinePx,
+}: {
+  detail: FaceDetail;
+  draftsman: Draftsman;
+  uniforms: SceneUniforms;
+  outlinePx: number;
+}) {
   const invalidate = useThree((s) => s.invalidate);
   const group = useRef<Group>(null);
   const materials = useMemo(
@@ -50,19 +58,15 @@ export function CloseUpFace({ detail, uniforms, outlinePx }: { detail: FaceDetai
     const made: { dispose(): void }[] = [];
     const left = Array.from({ length: CHUNK_COUNT }, (_, i) => i);
     const middle = (i: number) => FACE_V.from + (i + 0.5) * CHUNK_HEIGHT;
-    let cancel = () => {};
-    const buildNext = () => {
-      const v = getJourney().eyeV;
-      left.sort((a, b) => Math.abs(middle(a) - v) - Math.abs(middle(b) - v));
+    let live = true;
+    const drawNext = async () => {
+      const eye = getJourney().eyeV;
+      left.sort((a, b) => Math.abs(middle(a) - eye) - Math.abs(middle(b) - eye));
       const i = left.shift();
       if (i === undefined) return;
-      const c = buildFaceChunk(getFace(), i, detail);
-      const surface = new BufferGeometry();
-      surface.setAttribute("position", new BufferAttribute(c.position, 3));
-      surface.setAttribute("normal", new BufferAttribute(c.normal, 3));
-      surface.setAttribute("aCover", new BufferAttribute(c.cover, 3));
-      surface.setIndex(new BufferAttribute(c.index, 1));
-      surface.computeBoundingSphere();
+      const c = await draftsman.request("chunk", { chunk: i, detail });
+      if (!live) return;
+      const surface = createSurfaceGeometry(c.surface);
       const ink = createStrokeGeometry(c.strokes);
       made.push(surface, ink);
       const chunk = new Group();
@@ -75,23 +79,20 @@ export function CloseUpFace({ detail, uniforms, outlinePx }: { detail: FaceDetai
       add(surface, materials.wash, 11);
       add(surface, materials.outline, 12);
       add(ink, materials.strokes, 13);
-      chunk.visible = Math.abs(chunk.userData.v - v) < VIEW_RANGE;
+      showNear([chunk]);
       root.add(chunk);
       if (chunk.visible) invalidate();
-      cancel = whenIdle(buildNext);
+      void drawNext();
     };
-    cancel = whenIdle(buildNext);
+    void drawNext();
     return () => {
-      cancel();
+      live = false;
       root.clear();
       made.forEach((g) => g.dispose());
     };
-  }, [detail, materials, invalidate]);
+  }, [detail, draftsman, materials, invalidate]);
 
-  useFrame(() => {
-    const v = getJourney().eyeV;
-    for (const c of group.current!.children) c.visible = Math.abs(c.userData.v - v) < VIEW_RANGE;
-  });
+  useFrame(() => showNear(group.current!.children));
 
   return <group ref={group} name="close-up-face" />;
 }

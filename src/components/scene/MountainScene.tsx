@@ -24,8 +24,9 @@ import {
 } from "@/lib/scene/scenePalette";
 import { type SceneConfig, createFrameMonitor, lowerDpr } from "@/lib/scene/sceneMode";
 import { RESTORE_TIMEOUT_MS, createContextLossTracker } from "@/lib/scene/contextLoss";
-import { createTerrain } from "@/lib/scene/terrain";
-import { createTrail } from "@/lib/scene/trail";
+import { type Draftsman, createDraftsman } from "@/lib/scene/draftsman";
+import type { MountainDrawing } from "@/lib/scene/mountain";
+import { trailFrom } from "@/lib/scene/trail";
 import { ClimberFigure } from "./ClimberFigure";
 import { CloseUpFace, DepthBreak } from "./CloseUpFace";
 import { WideMountain } from "./WideMountain";
@@ -123,15 +124,40 @@ function useContextLossGuard(onContextLost: () => void) {
   }, [gl, invalidate]);
 }
 
-function ClimbScene({ config, onReady, onSlow, onContextLost, stage, rig }: SceneProps) {
+/** Waits for the worker to draw the mountain; the CSS backdrop is on screen
+ *  until the first frame of it (onReady). */
+function ClimbScene({ onContextLost, ...props }: SceneProps) {
   useContextLossGuard(onContextLost);
+  const { detail } = props.config;
+  const [drawn, setDrawn] = useState<{ draftsman: Draftsman; drawing: MountainDrawing } | null>(null);
+  useEffect(() => {
+    const draftsman = createDraftsman();
+    void draftsman
+      .request("mountain", { terrainStep: detail.terrainStep, ink: detail.mountain })
+      .then((drawing) => setDrawn({ draftsman, drawing }));
+    return () => {
+      draftsman.dispose();
+      setDrawn(null);
+    };
+  }, [detail]);
+  return drawn && <Journey {...props} {...drawn} />;
+}
+
+function Journey({
+  config,
+  onReady,
+  onSlow,
+  stage,
+  rig,
+  draftsman,
+  drawing,
+}: Omit<SceneProps, "onContextLost"> & { draftsman: Draftsman; drawing: MountainDrawing }) {
   const invalidate = useThree((s) => s.invalidate);
   const setFrameloop = useThree((s) => s.setFrameloop);
   const { motion, detail } = config;
   const outlinePx = config.quality === "full" ? 1.5 : 1.1;
 
-  const terrain = useMemo(() => createTerrain(), []);
-  const trail = useMemo(() => createTrail(terrain), [terrain]);
+  const trail = useMemo(() => trailFrom(drawing.trace), [drawing]);
   const uniforms = useMemo(() => createSceneUniforms(), []);
   const sky = useMemo(
     () => ({ geometry: new SphereGeometry(1500, 32, 16), material: createSkyMaterial(uniforms) }),
@@ -144,6 +170,7 @@ function ClimbScene({ config, onReady, onSlow, onContextLost, stage, rig }: Scen
   const stageRef = useRef<Group>(null);
   const rigRef = useRef<Group>(null);
   const depthBreakRef = useRef<Mesh>(null);
+  const figureOpacity = useRef(1);
   // Mutable per-frame state, never React state.
   const state = useRef({
     layout: DEFAULT_LAYOUT,
@@ -247,6 +274,7 @@ function ClimbScene({ config, onReady, onSlow, onContextLost, stage, rig }: Scen
     // The two drawings, and the cross-dissolve between them.
     const placement = stageAt(journey, trail);
     const dissolve = dissolveAt(journey.firstPerson);
+    figureOpacity.current = dissolve.figure;
     const stageGroup = stageRef.current!;
     stageGroup.position.set(...placement.origin);
     stageGroup.visible = dissolve.patchRadius > 0;
@@ -296,19 +324,17 @@ function ClimbScene({ config, onReady, onSlow, onContextLost, stage, rig }: Scen
       <mesh ref={skyRef} geometry={sky.geometry} material={sky.material} frustumCulled={false} renderOrder={-1} />
       <WideMountain
         groupRef={wideRef}
-        terrain={terrain}
-        trail={trail}
-        detail={detail}
+        drawing={drawing}
         uniforms={uniforms}
         outlinePx={outlinePx}
       />
-      <ClimberFigure trail={trail} uniforms={uniforms} />
+      <ClimberFigure trail={trail} uniforms={uniforms} opacity={figureOpacity} />
       <DepthBreak meshRef={depthBreakRef} />
       {/* The close-up face in its own metres: x = u, y = v, z = out of the
           wall (lib/scene/face). `stage` is fixed to the wall; `rig` travels
           with the climber: origin at the eye, -z towards the wall. */}
       <group ref={stageRef} name="face-stage" scale={FACE_SCALE} visible={false}>
-        {motion !== "static" && <CloseUpFace detail={detail.face} uniforms={uniforms} outlinePx={outlinePx} />}
+        {motion !== "static" && <CloseUpFace detail={detail.face} draftsman={draftsman} uniforms={uniforms} outlinePx={outlinePx} />}
         {stage}
         <group ref={rigRef} name="first-person-rig">
           {rig}

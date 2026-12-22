@@ -1,19 +1,14 @@
 import { describe, expect, it } from "vitest";
-import {
-  PEAK_HEIGHT,
-  SUMMIT_PATCH_HALF,
-  TERRAIN_SIZE,
-  TERRAIN_ZONES,
-  ZONE_BOUNDARIES,
-  createTerrain,
-  faceRadiusAt,
-  gridCoordinate,
-  zoneAt,
-} from "./terrain";
+import { drawMountainInk } from "./mountainInk";
+import { selectSceneConfig } from "./sceneMode";
+import { surveyTerrain } from "./survey";
+import { PEAK_HEIGHT, SHELF, TERRAIN_SIZE, createTerrain, shelf } from "./terrain";
+
+const terrain = createTerrain();
+/** Coarse, for speed; snow is judged on the grid the full scene uses. */
+const survey = surveyTerrain(terrain, 4);
 
 describe("generated peak", () => {
-  const terrain = createTerrain();
-
   it("is deterministic for a seed and differs between seeds", () => {
     const again = createTerrain();
     const other = createTerrain(1);
@@ -23,76 +18,86 @@ describe("generated peak", () => {
     expect(other.heightAt(40, 70)).not.toBe(terrain.heightAt(40, 70));
   });
 
-  it("has its summit at PEAK_HEIGHT and nothing on the mesh much higher", () => {
+  it("has its summit at PEAK_HEIGHT and nothing much higher", () => {
     expect(terrain.heightAt(0, 0)).toBeCloseTo(PEAK_HEIGHT, 6);
     let max = -Infinity;
-    for (let u = -1; u <= 1; u += 0.02) {
-      for (let v = -1; v <= 1; v += 0.02) {
-        const h = terrain.heightAt(gridCoordinate(u), gridCoordinate(v));
-        expect(Number.isFinite(h)).toBe(true);
-        max = Math.max(max, h);
-      }
+    for (const h of survey.height) {
+      expect(Number.isFinite(h)).toBe(true);
+      max = Math.max(max, h);
     }
     expect(max).toBeLessThan(PEAK_HEIGHT * 1.06);
   });
 
-  it("climbs from the valley to the summit along the south face", () => {
-    // Coarse samples: noise may wobble locally but the face rises overall.
-    const samples = [180, 140, 100, 60, 20, 0].map((z) => terrain.heightAt(0, z));
-    for (let i = 1; i < samples.length; i++) expect(samples[i]).toBeGreaterThan(samples[i - 1]);
-    expect(samples[0]).toBeLessThan(PEAK_HEIGHT * 0.25);
-  });
-
-  it("has a grid that covers the mesh and is densest at the summit", () => {
-    expect(gridCoordinate(1)).toBeCloseTo(TERRAIN_SIZE / 2);
-    expect(gridCoordinate(-1)).toBeCloseTo(-TERRAIN_SIZE / 2);
-    const step = 0.01;
-    expect(gridCoordinate(step) - gridCoordinate(0)).toBeLessThan(gridCoordinate(1) - gridCoordinate(1 - step));
-  });
-
-  it("adds fine detail only inside the summit patch, meeting the coarse mesh at its edge", () => {
-    expect(terrain.fineHeightAt(0, 0)).toBeCloseTo(PEAK_HEIGHT, 6);
-    let maxDiff = 0;
-    for (let u = -1.2; u <= 1.2; u += 0.01) {
-      for (const [x, z] of [
-        [u * SUMMIT_PATCH_HALF, SUMMIT_PATCH_HALF],
-        [SUMMIT_PATCH_HALF, u * SUMMIT_PATCH_HALF],
-        [u * 300, -250],
-      ]) {
-        // On the patch edge and outside it the two agree exactly.
-        expect(terrain.fineHeightAt(x, z)).toBe(terrain.heightAt(x, z));
-      }
-      for (let v = -1; v <= 1; v += 0.05) {
-        const [x, z] = [u * SUMMIT_PATCH_HALF, v * SUMMIT_PATCH_HALF];
-        maxDiff = Math.max(maxDiff, Math.abs(terrain.fineHeightAt(x, z) - terrain.heightAt(x, z)));
-      }
+  it("flattens the profile into a glacier bench without ever going downhill", () => {
+    let prev = shelf(0);
+    for (let i = 1; i <= 1000; i++) {
+      const h = shelf(i / 1000);
+      expect(h).toBeGreaterThan(prev);
+      prev = h;
     }
-    // Detail, not a new landform: a few units on a 100-unit peak.
-    expect(maxDiff).toBeGreaterThan(0.5);
-    expect(maxDiff).toBeLessThan(6.5);
-  });
-
-  it("aims the camera at the face: radius shrinks to 0 at the summit", () => {
-    expect(faceRadiusAt(1)).toBe(0);
-    expect(faceRadiusAt(0)).toBeGreaterThan(faceRadiusAt(0.5));
+    const mid = (SHELF.from + SHELF.to) / 2;
+    expect(shelf(mid + 0.005) - shelf(mid - 0.005)).toBeLessThan(0.01 * 0.5);
   });
 });
 
-describe("terrain zones", () => {
-  it("run rock, mixed, glacier, mixed, ice, summit from the bottom up", () => {
-    expect(TERRAIN_ZONES.map((z) => z.id)).toEqual(["rock", "mixed", "glacier", "mixed", "ice", "summit"]);
-    for (let i = 1; i < TERRAIN_ZONES.length; i++) expect(TERRAIN_ZONES[i].from).toBe(TERRAIN_ZONES[i - 1].to);
-    expect(ZONE_BOUNDARIES).toHaveLength(5);
+describe("survey", () => {
+  it("covers the whole mesh, densest where the page looks", () => {
+    expect(survey.xs[0]).toBeCloseTo(-TERRAIN_SIZE / 2);
+    expect(survey.xs[survey.nx - 1]).toBeCloseTo(TERRAIN_SIZE / 2);
+    for (let i = 1; i < survey.nx; i++) expect(survey.xs[i]).toBeGreaterThan(survey.xs[i - 1]);
+    expect(survey.xs[2] - survey.xs[1]).toBeGreaterThan(survey.step * 3);
   });
 
-  it("maps altitude to the zone it falls in", () => {
-    expect(zoneAt(-0.1)).toBe("rock");
-    expect(zoneAt(0.1)).toBe("rock");
-    expect(zoneAt(0.3)).toBe("mixed");
-    expect(zoneAt(0.5)).toBe("glacier");
-    expect(zoneAt(0.6)).toBe("mixed");
-    expect(zoneAt(0.75)).toBe("ice");
-    expect(zoneAt(0.95)).toBe("summit");
-    expect(zoneAt(1.2)).toBe("summit");
+  it("puts snow and rock at every height: cover follows the ground, not altitude bands", () => {
+    // In every tenth of the mountain's height, both occur.
+    const bands = Array.from({ length: 9 }, () => ({ snow: 0, rock: 0 }));
+    survey.height.forEach((h, i) => {
+      const band = bands[Math.floor((h / PEAK_HEIGHT) * 10)];
+      if (band && h > 0) band[survey.snow[i] > 0 ? "snow" : "rock"]++;
+    });
+    bands.slice(1).forEach((b, k) => {
+      expect(b.snow, `snow in band ${k + 1}`).toBeGreaterThan(0);
+      expect(b.rock, `rock in band ${k + 1}`).toBeGreaterThan(0);
+    });
+  });
+
+  it("keeps snow off the steepest ground and on the gentlest", () => {
+    const config = selectSceneConfig({ webgl: true, reducedMotion: false, coarsePointer: false, smallViewport: false, lowPower: false });
+    const step = config.kind === "webgl" ? config.detail.terrainStep : NaN;
+    const s = surveyTerrain(terrain, step);
+    // Steepest first; the side the camera sees, above the valley floor.
+    const classes = [0, 0.5, 0.65, 0.85].map((from) => ({ from, all: 0, snow: 0 }));
+    s.height.forEach((h, i) => {
+      const [x, z] = [s.xs[i % s.nx], s.zs[Math.floor(i / s.nx)]];
+      if (h < 25 || z < 0 || Math.abs(x) > 90) return;
+      const c = classes.findLast((q) => s.normal[i * 3 + 1] >= q.from)!;
+      c.all++;
+      if (s.snow[i] > 0) c.snow++;
+    });
+    const share = classes.map((c) => c.snow / c.all);
+    for (let i = 1; i < share.length; i++) expect(share[i], `slope class ${i}`).toBeGreaterThan(share[i - 1]);
+    expect(share[0]).toBeLessThan(0.45);
+    expect(share[3]).toBeGreaterThan(0.85);
+  });
+});
+
+describe("mountain pen work", () => {
+  const detail = { hatchSpacing: 5, ridgeThreshold: 4 };
+  const ink = drawMountainInk(survey, detail);
+
+  it("is deterministic", () => {
+    const again = drawMountainInk(surveyTerrain(createTerrain(), 4), detail);
+    expect(again.position).toEqual(ink.position);
+    expect(again.info).toEqual(ink.info);
+  });
+
+  it("is well formed: finite, in-range indices, always-drawn lines and hatching", () => {
+    const vertices = ink.position.length / 3;
+    expect(ink.info.length).toBe(vertices * 4);
+    expect(ink.position.every(Number.isFinite)).toBe(true);
+    expect(Math.max(...ink.index)).toBeLessThan(vertices);
+    const ranks = Array.from({ length: vertices }, (_, i) => ink.info[i * 4 + 2]);
+    expect(ranks.some((r) => r <= -0.5)).toBe(true);
+    expect(ranks.some((r) => r > 0)).toBe(true);
   });
 });

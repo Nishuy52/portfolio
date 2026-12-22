@@ -40,6 +40,12 @@ export function cameraMoves({ stops, screen }: RouteLayout) {
   const flyIn: [number, number] = [Math.max(p1.at - screen, s("base").at * 0.35), p1.at - 0.12 * screen];
   const pullBack = around(s("glacier").from, 0.3, 0.3);
   const flyInAgain = around(s("glacier").to, 0.4, 0.15);
+  // On a very tall viewport half a screen spans a whole pitch: never leave
+  // P3 before it is centred, nor reach P4 after.
+  pullBack[0] = Math.max(pullBack[0], s("p3").at);
+  pullBack[1] = Math.min(Math.max(pullBack[1], pullBack[0] + 0.3 * screen), s("glacier").at);
+  flyInAgain[0] = Math.max(flyInAgain[0], s("glacier").at);
+  flyInAgain[1] = Math.min(flyInAgain[1], s("p4").at);
   const last = s("still-climbing").from;
   const pullOut: [number, number] = [last - 0.35 * screen, Math.min(last + 0.3 * screen, lerp(last, 1, 0.8))];
   return { flyIn, pullBack, flyInAgain, pullOut };
@@ -66,7 +72,7 @@ function along(knots: readonly (readonly [number, number])[], p: number): number
 }
 
 /** The climber is already on the way when the page opens. */
-const START = 0.22;
+const START = 0.5;
 
 export function journeyAt(progress: number, layout: RouteLayout): Journey {
   const p = clamp01(progress);
@@ -125,8 +131,8 @@ export interface CameraPose {
 /** World units per metre of the close-up face. */
 export const FACE_SCALE = 0.35;
 /** The climber's eye to the wall, metres. */
-export const EYE_DISTANCE = 1.5;
-export const FIRST_PERSON_FOV = 56;
+export const EYE_DISTANCE = 2.1;
+export const FIRST_PERSON_FOV = 60;
 export const WIDE_FOV = 36;
 
 interface WideFrame {
@@ -167,7 +173,7 @@ export function lensShift(width: number): number {
 export interface StagePlacement {
   /** World position of the face's (0, 0, 0). */
   origin: Vec3;
-  /** Where the climber's eye looks, world. */
+  /** Where the climber's eye looks, world: a point just above it. */
   lookAt: Vec3;
 }
 
@@ -181,7 +187,7 @@ export function stageAt(j: Journey, trail: Trail): StagePlacement {
   const south = 0.9;
   return {
     origin: [x, y - FACE_SCALE * (j.eyeV - 1.5), z + south],
-    lookAt: [x, y + FACE_SCALE * 1.54, z + south + FACE_SCALE * 0.15],
+    lookAt: [x, y + FACE_SCALE * 1.75, z + south + FACE_SCALE * 0.15],
   };
 }
 
@@ -197,13 +203,13 @@ export function cameraPoseAt(j: Journey, trail: Trail, viewport: { width: number
   };
 
   const t = j.firstPerson;
-  const near = { target: stageAt(j, trail).lookAt, distance: FACE_SCALE * (EYE_DISTANCE - 0.15), direction: [0, -0.03, 1] as Vec3 };
+  const near = { target: stageAt(j, trail).lookAt, distance: FACE_SCALE * (EYE_DISTANCE - 0.15), direction: normalize3([0.05, -0.13, 1]) };
   // One continuous move: first find the climber, then close in (distance
   // shrinks evenly in log space, so the approach never seems to rush), and
   // swing in from the side to end square to the wall.
   const target = lerp3(wide.target, near.target, smoothstep(0, 0.55, t));
   const distance = wide.distance * Math.pow(near.distance / wide.distance, t);
-  const swing = Math.sin(Math.PI * t) * 0.42 * (j.frame === "glacier" ? -1 : 1);
+  const swing = Math.sin(Math.PI * t) * 0.34 * (j.frame === "glacier" ? -1 : 1);
   const dir = normalize3([
     lerp(wide.direction[0], near.direction[0], t) + swing,
     lerp(wide.direction[1], near.direction[1], t) + 0.16 * Math.sin(Math.PI * t),
@@ -219,12 +225,17 @@ export function cameraPoseAt(j: Journey, trail: Trail, viewport: { width: number
   };
 }
 
-/** How the two drawings cross-dissolve during a fly-in. */
+/**
+ * How the two drawings cross-dissolve during a fly-in. The wall starts as a
+ * small round vignette at the climber and opens past the frame only once it
+ * is close enough to fill it; the mountain stays behind it until then.
+ */
 export function dissolveAt(firstPerson: number): { wide: number; patchRadius: number; figure: number } {
+  const t = firstPerson;
   return {
-    wide: 1 - smoothstep(0.74, 0.96, firstPerson),
-    // Metres: a small vignette round the climber that opens past the frame.
-    patchRadius: firstPerson < 0.58 ? 0 : 0.2 + 1.5 * smoothstep(0.58, 0.8, firstPerson) + 7 * smoothstep(0.78, 1, firstPerson),
-    figure: 1 - smoothstep(0.7, 0.82, firstPerson),
+    wide: 1 - smoothstep(0.8, 0.95, t),
+    // Metres.
+    patchRadius: t <= 0.54 ? 0 : 4 * smoothstep(0.54, 0.86, t) + 8 * smoothstep(0.84, 0.96, t),
+    figure: 1 - smoothstep(0.6, 0.74, t),
   };
 }

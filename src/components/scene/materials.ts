@@ -27,6 +27,7 @@ import {
   type WebGLRenderer,
 } from "three";
 import type { ScenePalette } from "@/lib/scene/scenePalette";
+import type { Surface } from "@/lib/scene/mountain";
 import type { StrokeArrays } from "@/lib/scene/strokes";
 
 /** Uniforms shared (by reference) by every material in the scene. */
@@ -82,8 +83,9 @@ const PRESENCE = /* glsl */ `
 uniform vec3 uPatch;
 float presence(vec3 p, vec3 world) {
   float d = length((p.xy - uPatch.xy) * vec2(1.0, 0.85));
-  float ragged = (vnoise(p.xy * 3.1) - 0.5) * 0.9 + (vnoise(p.xy * 11.0) - 0.5) * 0.35;
-  return 1.0 - smoothstep(uPatch.z - 0.35, uPatch.z + 0.1, d + ragged);
+  float ragged = (vnoise(p.xy * 1.7) - 0.5) * 1.3 + (vnoise(p.xy * 11.0) - 0.5) * 0.4;
+  float edge = smoothstep(4.5, 4.0, abs(p.x) + ragged * 0.5);
+  return edge * (1.0 - smoothstep(uPatch.z - 0.35, uPatch.z + 0.1, d + ragged));
 }
 #else
 uniform float uWide;
@@ -142,19 +144,19 @@ void main() {
   float ndl = dot(n, normalize(uSunDir));
 #ifdef CLOSE_UP
   vec2 q = vLocal.xy * 9.0;
-  float wobble = (vnoise(q) - 0.5) * 0.5 + (vnoise(q * 3.7) - 0.5) * 0.22;
+  float wobble = (vnoise(q) - 0.5) * 0.24 + (vnoise(q * 3.7) - 0.5) * 0.16;
 #else
   vec2 q = vec2(vWorld.x + vWorld.z * 0.3, vWorld.y) * 0.22;
   float wobble = (vnoise(q) - 0.5) * 0.3 + (vnoise(q * 4.3) - 0.5) * 0.2;
 #endif
   // Brushed wash: two soft-edged tones, edges broken like a loaded brush.
-  float light = 0.55 * smoothstep(-0.06, 0.06, ndl - 0.05 + wobble * 0.5)
-              + 0.45 * smoothstep(-0.08, 0.08, ndl - 0.45 + wobble * 0.5);
+  float light = 0.55 * smoothstep(-TONE_EDGE, TONE_EDGE, ndl - 0.05 + wobble * 0.5)
+              + 0.45 * smoothstep(-TONE_EDGE, TONE_EDGE, ndl - 0.42 + wobble * 0.5);
 
   vec3 rock = mix(uRockShade, uRockLit, light);
   vec3 snow = mix(uSnowShade, uSnowLit, light);
-  snow = mix(snow, uIce, vCover.y * (0.75 - 0.4 * light) * (0.75 + wobble));
-  rock = mix(rock, uIce, vCover.y * (0.7 - 0.3 * light));
+  snow = mix(snow, uIce, vCover.y * (0.85 - 0.6 * light) * (0.8 + wobble));
+  rock = mix(rock, mix(uIce, uSnowLit, light * 0.75), vCover.y);
 
   float s = vCover.x + wobble * SNOW_WOBBLE;
   float sw = fwidth(s) + 1e-4;
@@ -162,7 +164,7 @@ void main() {
   vec3 col = mix(rock, snow, cover);
   // The snow line, inked: heavier on its lower, shaded edge.
   float edge = 1.0 - smoothstep(0.5 * uDpr, 1.3 * uDpr, abs(s) / sw);
-  edge *= SNOW_LINE * smoothstep(0.75, 0.35, sw) * (0.6 + 0.4 * step(0.35, vnoise(q * 1.7 + 9.0)));
+  edge *= smoothstep(0.75, 0.35, sw) * (0.6 + 0.4 * step(0.35, vnoise(q * 1.7 + 9.0)));
   col = mix(col, uInk, edge * (0.95 - 0.35 * light));
 
 #ifndef CLOSE_UP
@@ -253,8 +255,9 @@ void main() {
   float dist = length(toEye);
   vec4 view = viewMatrix * vec4(world.xyz + toEye / dist * min(NUDGE * scale, dist * 0.1), 1.0);
   vec4 clip = projectionMatrix * view;
+  vec4 here = projectionMatrix * viewMatrix * world;
   vec4 ahead = projectionMatrix * viewMatrix * vec4(world.xyz + normalize(mat3(modelMatrix) * aDirection) * dist * 0.004, 1.0);
-  vec2 dir = (ahead.xy / ahead.w - (projectionMatrix * viewMatrix * world).xy / clip.w) * uViewport;
+  vec2 dir = (ahead.xy / ahead.w - here.xy / here.w) * uViewport;
   dir = normalize(dir + vec2(1e-5, 0.0));
 
   // Shade (or, in the night negative, light) falling on the surface.
@@ -279,7 +282,7 @@ void main() {
 const strokeFragment = /* glsl */ `
 uniform vec3 uInk;
 uniform vec3 uSnowLit;
-uniform vec3 uVoid;
+uniform vec3 uSnowShade;
 uniform float uNegative;
 uniform float uDpr;
 varying vec3 vLocal;
@@ -292,11 +295,11 @@ ${PRESENCE}
 void main() {
   float cover = 1.0 - smoothstep(vHalf - 0.6, vHalf + 0.6, abs(vAcross));
   // Paper tooth: the pen skips a little.
-  float tooth = 0.72 + 0.5 * vnoise(gl_FragCoord.xy / (uDpr * 1.6));
+  float tooth = 0.7 + 0.5 * vnoise(gl_FragCoord.xy / (uDpr * 4.3)) * vnoise(gl_FragCoord.yx / (uDpr * 2.1) + 7.0) * 2.0;
   float a = cover * vAlpha * min(1.0, tooth) * presence(vLocal, vWorld);
   if (a < 0.004) discard;
 #ifdef ERASER
-  gl_FragColor = vec4(mix(uSnowLit, uVoid, uNegative), a);
+  gl_FragColor = vec4(mix(uSnowLit, uSnowShade, uNegative), a);
 #else
   gl_FragColor = vec4(uInk, a);
 #endif
@@ -348,7 +351,7 @@ export function createWashMaterial(u: SceneUniforms, subject: Subject): ShaderMa
     defines: {
       ...(closeUp ? { CLOSE_UP: "" } : {}),
       SNOW_WOBBLE: closeUp ? "0.12" : "0.5",
-      SNOW_LINE: "1.0",
+      TONE_EDGE: closeUp ? "0.025" : "0.07",
     },
     transparent: closeUp,
     side: closeUp ? DoubleSide : FrontSide,
@@ -382,8 +385,8 @@ export function createStrokeMaterial(u: SceneUniforms, subject: Subject, eraser 
     defines: {
       ...(closeUp ? { CLOSE_UP: "" } : {}),
       ...(eraser ? { ERASER: "" } : {}),
-      NUDGE: closeUp ? "0.02" : eraser ? "1.0" : "0.6",
-      MAX_PX: closeUp ? "9.0" : eraser ? "10.0" : "4.5",
+      NUDGE: closeUp ? "0.05" : eraser ? "1.0" : "0.6",
+      MAX_PX: closeUp ? "9.0" : eraser ? "9.0" : "3.4",
     },
     transparent: true,
     depthWrite: false,
@@ -400,6 +403,16 @@ export function createSkyMaterial(u: SceneUniforms): ShaderMaterial {
     depthWrite: false,
     depthTest: false,
   });
+}
+
+export function createSurfaceGeometry(s: Surface): BufferGeometry {
+  const geo = new BufferGeometry();
+  geo.setAttribute("position", new BufferAttribute(s.position, 3));
+  geo.setAttribute("normal", new BufferAttribute(s.normal, 3));
+  geo.setAttribute("aCover", new BufferAttribute(s.cover, 3));
+  geo.setIndex(new BufferAttribute(s.index, 1));
+  geo.computeBoundingSphere();
+  return geo;
 }
 
 export function createStrokeGeometry(s: StrokeArrays): BufferGeometry {

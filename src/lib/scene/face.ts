@@ -160,8 +160,8 @@ const BOLT_SITES: readonly { u: number; v: number; clearance: number }[] = [
 ];
 
 /** Block lattice: cell size, shear (joints are not plumb), jitter. */
-const CELL_U = 0.62;
-const CELL_V = 0.86;
+const CELL_U = 0.5;
+const CELL_V = 0.66;
 const SHEAR = 0.28;
 const JITTER = 0.74;
 /** Joints open over this distance, metres. */
@@ -180,6 +180,30 @@ export interface Block {
   offset: number;
   tiltU: number;
   tiltV: number;
+}
+
+/** Ice curtain lattice, and one curtain: it hangs from the ice above, widest
+ *  and proudest just above its rounded lower lip. */
+const LOBE_U = 0.36;
+const LOBE_V = 0.62;
+export interface IceLobe {
+  i: number;
+  j: number;
+  /** Middle of the lower lip. */
+  u: number;
+  v: number;
+  half: number;
+  height: number;
+  /** How far the lip stands out, metres. */
+  proud: number;
+  /** 0 = a rounded curtain, 1 = an icicle coming to a point. */
+  point: number;
+}
+/** v of a curtain's lower lip at x = -1..1 across it. */
+export function lobeLip(l: IceLobe, x: number): number {
+  const round = 0.62 * x * x + 0.55 * x ** 6;
+  const sharp = 2.4 * Math.abs(x) + 0.5 * x * x;
+  return l.v + l.half * lerp(round, sharp, l.point);
 }
 
 function toLattice(u: number, v: number): [number, number] {
@@ -211,6 +235,10 @@ export interface Face {
   /** The block whose face covers (u, v). */
   blockAt(u: number, v: number): Block;
   block(i: number, j: number): Block;
+  /** Ice curtains whose lip is between two heights. */
+  lobesBetween(from: number, to: number): IceLobe[];
+  /** The curtain in front at (u, v), if any. */
+  lobeAt(u: number, v: number): IceLobe | null;
   /** 1 where the rock is blank (bolt sites), fading to 0 outside. */
   blankAt(u: number, v: number): number;
   /** Everything within `radius` metres of (u, v), nearest first. */
@@ -274,7 +302,7 @@ export function createFace(seed: number = FACE_SEED): Face {
     for (let j = cj - 1; j <= cj + 1; j++) {
       for (let i = ci - 1; i <= ci + 1; i++) {
         const q = block(i, j);
-        const d = Math.hypot(q.a - a, q.b - b);
+        const d = (q.a - a) * (q.a - a) + (q.b - b) * (q.b - b);
         if (d < d1) {
           d2 = d1;
           b2 = b1;
@@ -286,14 +314,17 @@ export function createFace(seed: number = FACE_SEED): Face {
         }
       }
     }
-    return [b1, b2, d1, d2];
+    return [b1, b2, Math.hypot(b1.a - a, b1.b - b), Math.hypot(b2.a - a, b2.b - b)];
   };
 
   const plane = (q: Block, u: number, v: number) => q.offset + q.tiltU * (u - q.u0) + q.tiltV * (v - q.v0);
 
   const blankAt = (u: number, v: number): number => {
     let m = 0;
-    for (const s of BOLT_SITES) m = Math.max(m, smoothstep(s.clearance * 1.5, s.clearance * 0.8, Math.hypot(u - s.u, v - s.v)));
+    for (const s of BOLT_SITES) {
+      if (Math.abs(v - s.v) >= s.clearance * 1.5) continue;
+      m = Math.max(m, smoothstep(s.clearance * 1.5, s.clearance * 0.8, Math.hypot(u - s.u, v - s.v)));
+    }
     return m;
   };
 
@@ -306,7 +337,7 @@ export function createFace(seed: number = FACE_SEED): Face {
     let w = 0;
     for (const l of LEDGES) {
       const below = l.v - v;
-      if (below < -0.05 || below > 1.4) continue;
+      if (below < -0.05 || below > 1.4 || u < l.from - 0.12 || u > l.to + 0.12) continue;
       const wander = 0.05 * nRough(u * 2.1, l.v);
       const b = below + wander;
       const along = smoothstep(l.from - 0.12, l.from + 0.12, u) * smoothstep(l.to + 0.12, l.to - 0.12, u);
@@ -328,19 +359,83 @@ export function createFace(seed: number = FACE_SEED): Face {
 
   /** How far into the ice headwall (0 rock, 1 all ice). */
   const iceAmount = (u: number, v: number): number => {
+    if (v <= 12.5) return 0;
     const edge = 26.1 + 0.9 * nIce(u * 0.7, 4.2) + 0.35 * nIce(u * 2.3, 9.1);
     // Smears run down below the edge in streaks.
+    const headwall = smoothstep(edge - 0.5, edge + 0.9, v);
+    if (headwall >= 1) return 1;
     const smear = smoothstep(0.32, 0.62, nIce(u * 1.5 + 0.3 * nIce(u, v * 0.4), v * 0.22)) * smoothstep(12.5, 15, v) * 0.42 * (1 - blankAt(u, v));
-    return Math.max(smoothstep(edge - 0.5, edge + 0.9, v), smear);
+    return Math.max(headwall, smear);
   };
 
-  /** Bulges and organ-pipe columns of water ice. */
+  const lobes = new Map<number, IceLobe>();
+  const lobe = (i: number, j: number): IceLobe => {
+    const key = (i + 512) * 4096 + (j + 512);
+    const hit = lobes.get(key);
+    if (hit) return hit;
+    const r = (k: number) => hash01(i, j, seed + 300 + k);
+    const point = r(6) > 0.58 ? 0.45 + 0.55 * r(7) : 0.12 * r(7);
+    const half = LOBE_U * lerp(0.36 + 0.6 * r(0) * r(0), 0.14 + 0.16 * r(0), point > 0.4 ? 1 : 0);
+    const made: IceLobe = {
+      i,
+      j,
+      // Odd rows are offset, like overlapping tiles.
+      u: (i + (j & 1) * 0.5 + 0.5 * (r(1) - 0.5)) * LOBE_U,
+      v: (j + 0.9 * (r(2) - 0.5)) * LOBE_V,
+      half,
+      height: LOBE_V * (1.3 + 1.6 * r(3)),
+      proud: 0.045 + 0.1 * r(4) * r(4) + 0.03 * r(5) + (point > 0.4 ? 0.03 : 0),
+      point,
+    };
+    lobes.set(key, made);
+    return made;
+  };
+  /** Height of one curtain at (u, v); 0 outside it. */
+  const lobeHeight = (l: IceLobe, u: number, v: number): number => {
+    const x = (u - l.u) / l.half;
+    if (x <= -1 || x >= 1) return 0;
+    const above = v - lobeLip(l, x);
+    if (above <= 0) return 0;
+    const t = above / l.height;
+    if (t >= 1) return 0;
+    const lip = Math.sqrt(clamp01(above / 0.05));
+    return l.proud * Math.sqrt(1 - x * x) * lip * (1 - t) ** 1.4;
+  };
+  const eachLobe = (u: number, v: number, f: (l: IceLobe) => void) => {
+    const cj = Math.round(v / LOBE_V);
+    const ci = Math.round(u / LOBE_U);
+    for (let j = cj - 3; j <= cj + 1; j++) for (let i = ci - 2; i <= ci + 1; i++) f(lobe(i, j));
+  };
+  const lobeAt = (u: number, v: number): IceLobe | null => {
+    let best: IceLobe | null = null;
+    let top = 0.004;
+    eachLobe(u, v, (l) => {
+      const h = lobeHeight(l, u, v);
+      if (h > top) {
+        top = h;
+        best = l;
+      }
+    });
+    return best;
+  };
+  const lobesBetween = (from: number, to: number): IceLobe[] => {
+    const out: IceLobe[] = [];
+    for (let j = Math.floor(from / LOBE_V) - 1; j <= Math.ceil(to / LOBE_V) + 1; j++) {
+      for (let i = -Math.ceil(FACE_HALF_WIDTH / LOBE_U); i <= Math.ceil(FACE_HALF_WIDTH / LOBE_U); i++) {
+        const l = lobe(i, j);
+        if (l.v >= from && l.v < to) out.push(l);
+      }
+    }
+    return out;
+  };
+
+  /** Water ice: curtains hanging over one another on a gently bulging face. */
   const iceRelief = (u: number, v: number): number => {
-    const flow = u + 0.16 * nIce(u * 0.8, v * 0.35);
-    const pipes = Math.abs(nIce(flow * 2.6, v * 0.16 + 3));
-    const bulge = nIce(flow * 1.0 + 7, v * 0.62);
-    const dish = nIce(flow * 5.5, v * 3.2);
-    return 0.17 * Math.sqrt(pipes) + 0.13 * bulge + 0.014 * dish;
+    let drape = 0;
+    eachLobe(u, v, (l) => {
+      drape = Math.max(drape, lobeHeight(l, u, v));
+    });
+    return drape + 0.12 * nIce(u * 0.9 + 7, v * 0.45) + 0.006 * nIce(u * 7, v * 5);
   };
 
   const iceThicknessAt = (u: number, v: number): number => {
@@ -362,9 +457,10 @@ export function createFace(seed: number = FACE_SEED): Face {
       const drift = 0.13 + 0.11 * nSnow(u * 2.2, l.v * 3);
       onLedge = Math.max(onLedge, along * smoothstep(drift + 0.1, drift - 0.1, above) * smoothstep(-0.09, -0.01, above));
     }
-    const patch = fbm(nSnow, u * 0.75, v * 0.95, 3);
+    const patch = fbm(nSnow, u * 0.75 + v * 0.35, v * 1.25, 3);
     const blank = blankAt(u, v);
-    return clamp(-0.62 + 0.34 * amount + 1.5 * onLedge * amount + 1.15 * patch * amount - blank, -1, 1);
+    const ragged = 0.22 * nSnow(u * 3.4 + v, v * 4.1);
+    return clamp(-0.68 + 0.36 * amount + 1.5 * onLedge * amount + (1.05 * patch + ragged) * amount - blank, -1, 1);
   };
 
   const hullHeightAt = (u: number, v: number): number => {
@@ -382,14 +478,22 @@ export function createFace(seed: number = FACE_SEED): Face {
     return w;
   };
 
-  const crackAt = (track: number, v: number) => {
+  const crackOf = (track: number, v: number) => {
     const t = TRACKS[track];
     const u = t.u + 0.2 * fbm(nCrack, track * 17.3, v * 0.42, 2) + 0.035 * nCrack(track * 9.1 + 4, v * 2.3);
     const open = piecewise(t.widths, v);
     // Ice and snow close the crack over.
-    const sealed = smoothstep(0.35, 0.7, iceAmount(u, v));
+    const sealed = Math.max(smoothstep(0.35, 0.7, iceAmount(u, v)), smoothstep(0.02, 0.2, snowAt(u, v)));
     const width = Math.max(0, open * (1 + 0.22 * nCrack(track * 5 + 30, v * 3.1)) * (1 - sealed));
     return { u, width, depth: t.depth * smoothstep(0, 0.015, width) };
+  };
+  // A crack's line depends on the height only, and the mesh asks for the same
+  // height a whole row at a time.
+  const lastCrack = TRACKS.map(() => ({ v: NaN, crack: { u: 0, width: 0, depth: 0 } }));
+  const crackAt = (track: number, v: number) => {
+    const last = lastCrack[track];
+    if (last.v !== v) lastCrack[track] = { v, crack: crackOf(track, v) };
+    return lastCrack[track].crack;
   };
 
   const heightAt = (u: number, v: number): number => {
@@ -501,6 +605,8 @@ export function createFace(seed: number = FACE_SEED): Face {
     blockAt: (u, v) => nearest(u, v)[0],
     block,
     blankAt,
+    lobesBetween,
+    lobeAt,
     featuresNear,
     horns,
     ledges,
