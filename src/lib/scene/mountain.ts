@@ -7,7 +7,8 @@ import type { Vec3 } from "./math";
 import { type InkDetail, drawMountainInk } from "./mountainInk";
 import { type StrokeArrays, StrokeBuilder } from "./strokes";
 import { type Survey, surveyTerrain } from "./survey";
-import { createTerrain } from "./terrain";
+import { WIDE_LIGHT, firstLightAt } from "./sun";
+import { type Terrain, createTerrain } from "./terrain";
 import { type Trail, type TrailTrace, traceTrail, trailFrom } from "./trail";
 
 /** A shaded surface; `cover` is snow, ice, hollow (see the wash shader). */
@@ -15,6 +16,9 @@ export interface Surface {
   position: Float32Array;
   normal: Float32Array;
   cover: Float32Array;
+  /** Height of the sun, radians, when it first reaches each point (sun.ts);
+   *  for ground seen from afar. */
+  firstLight?: Float32Array;
   index: Uint32Array;
 }
 
@@ -33,7 +37,7 @@ export function drawMountain(terrainStep: number, detail: InkDetail): MountainDr
   const trace = traceTrail(terrain);
   const trail = trailFrom(trace);
   return {
-    surface: surveySurface(survey),
+    surface: { ...surveySurface(survey), firstLight: firstLightOn(survey, terrain) },
     ink: drawMountainInk(survey, detail),
     trail: drawTrail(trail, 0.36, 0.95),
     trailBed: drawTrail(trail, 1.15, 0.8),
@@ -66,6 +70,14 @@ function surveySurface(s: Survey): Surface {
     }
   }
   return { position, normal: s.normal, cover, index };
+}
+
+function firstLightOn(s: Survey, terrain: Terrain): Float32Array {
+  const out = new Float32Array(s.nx * s.nz);
+  for (let j = 0, i = 0; j < s.nz; j++) {
+    for (let k = 0; k < s.nx; k++, i++) out[i] = firstLightAt(terrain.heightAt, s.xs[k], s.zs[j], WIDE_LIGHT, { reach: 150, steps: 14, base: 0.12, dip: 0.0024 });
+  }
+  return out;
 }
 
 /** The route: a faint dashed line from the valley to the summit. */

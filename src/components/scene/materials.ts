@@ -29,6 +29,7 @@ import {
 import type { ScenePalette } from "@/lib/scene/scenePalette";
 import type { Surface } from "@/lib/scene/mountain";
 import type { StrokeArrays } from "@/lib/scene/strokes";
+import type { Sun } from "@/lib/scene/sun";
 
 /** Uniforms shared (by reference) by every material in the scene. */
 export function createSceneUniforms() {
@@ -44,7 +45,18 @@ export function createSceneUniforms() {
     uHorizon: { value: new Color() },
     uZenith: { value: new Color() },
     uGlow: { value: new Color() },
+    uFirstLight: { value: new Color() },
+    uSun: { value: new Color() },
     uSunDir: { value: new Vector3(0, 1, 0) },
+    /** Towards the disc; and how clearly it is drawn. */
+    uDisc: { value: new Vector3(0, -1, 0) },
+    uDiscStrength: { value: 0 },
+    /** Its radius, radians: larger than life. */
+    uDiscSize: { value: 0.04 },
+    /** Height of the sun over the horizon, radians. */
+    uSunHeight: { value: 0 },
+    uDawn: { value: 0 },
+    uBlush: { value: 0 },
     uGlowStrength: { value: 0 },
     uFogDensity: { value: 0.002 },
     uLineAlpha: { value: 0.3 },
@@ -110,6 +122,11 @@ float presence(vec3 world) {
 const washVertex = /* glsl */ `
 /** snow (> 0 where it lies), ice 0..1, hollow 0..1 (crack interiors) */
 attribute vec3 aCover;
+#ifndef FIRST_LIGHT
+/** height of the sun, radians, when its light first reaches this point */
+attribute float aFirstLight;
+#endif
+varying float vFirstLight;
 varying vec3 vLocal;
 varying vec3 vWorld;
 varying vec3 vNormal;
@@ -120,6 +137,11 @@ void main() {
   vWorld = world.xyz;
   vNormal = normalize(mat3(modelMatrix) * normal);
   vCover = aCover;
+#ifdef FIRST_LIGHT
+  vFirstLight = FIRST_LIGHT;
+#else
+  vFirstLight = aFirstLight;
+#endif
   gl_Position = projectionMatrix * viewMatrix * world;
 }
 `;
@@ -134,7 +156,12 @@ uniform vec3 uInk;
 uniform vec3 uVoid;
 uniform vec3 uHorizon;
 uniform vec3 uSunDir;
+uniform vec3 uFirstLight;
+uniform float uSunHeight;
+uniform float uDawn;
+uniform float uBlush;
 uniform float uLineAlpha;
+varying float vFirstLight;
 uniform float uDpr;
 varying vec3 vLocal;
 varying vec3 vWorld;
@@ -158,6 +185,10 @@ void main() {
   float light = 0.55 * smoothstep(-TONE_EDGE, TONE_EDGE, ndl - 0.05 + wobble * 0.5)
               + 0.45 * smoothstep(-TONE_EDGE, TONE_EDGE, ndl - 0.42 + wobble * 0.5);
 
+  // Around sunrise only what the sun has reached is lit.
+  float reached = smoothstep(-LIGHT_EDGE, LIGHT_EDGE, uSunHeight - vFirstLight + wobble * LIGHT_EDGE * 1.6);
+  light *= mix(1.0, 0.25 + 0.75 * reached, uDawn);
+
   vec3 rock = mix(uRockShade, uRockLit, light);
   vec3 snow = mix(uSnowShade, uSnowLit, light);
   snow = mix(snow, uIce, vCover.y * (0.85 - 0.6 * light) * (0.8 + wobble));
@@ -167,6 +198,11 @@ void main() {
   float sw = fwidth(s) + 1e-4;
   float cover = smoothstep(-0.5 * sw, 0.5 * sw, s);
   vec3 col = mix(rock, snow, cover);
+  // First light: on slopes turned towards it, a broad glow rather than a
+  // beam, stronger on snow than on rock.
+  vec3 low = normalize(vec3(uSunDir.x, 0.3, uSunDir.z));
+  float faces = smoothstep(GLOW_FROM + wobble * 0.12, GLOW_FROM + 0.9 + wobble * 0.12, dot(n, low));
+  col = mix(col, uFirstLight, uBlush * reached * faces * mix(0.62, 0.92, max(cover, vCover.y)));
   // The snow line, inked: heavier on its lower, shaded edge.
   float edge = 1.0 - smoothstep(0.5 * uDpr, 1.3 * uDpr, abs(s) / sw);
   edge *= smoothstep(0.75, 0.35, sw) * (0.6 + 0.4 * step(0.35, vnoise(q * 1.7 + 9.0)));
@@ -331,10 +367,16 @@ const skyFragment = /* glsl */ `
 uniform vec3 uZenith;
 uniform vec3 uHorizon;
 uniform vec3 uGlow;
+uniform vec3 uInk;
+uniform vec3 uSun;
 uniform vec3 uSunDir;
+uniform vec3 uDisc;
+uniform float uDiscStrength;
 uniform float uGlowStrength;
 varying vec3 vDir;
 ${NOISE}
+/** Half the width of the drawn disc, radians. */
+uniform float uDiscSize;
 void main() {
   vec3 d = normalize(vDir);
   // A graded wash: tint at the top of the sheet running down into paper.
@@ -343,6 +385,33 @@ void main() {
   float s = max(dot(d, normalize(uSunDir)), 0.0);
   float g = pow(s, mix(28.0, 3.0, uGlowStrength)) * uGlowStrength * (1.0 - 0.6 * t);
   col = mix(col, uGlow, clamp(g, 0.0, 1.0));
+
+  if (uDiscStrength > 0.0 && dot(d, uDisc) > 0.7) {
+    // Across and up from the middle of the disc, in disc radii.
+    vec3 across = normalize(vec3(-uDisc.z, 0.0, uDisc.x));
+    vec2 p = vec2(dot(d, across), dot(d, cross(across, uDisc))) / uDiscSize;
+    float r = length(p);
+    float px = fwidth(r) + 1e-4;
+    float turn = atan(p.y, p.x);
+    float hand = (vnoise(vec2(cos(turn), sin(turn)) * 2.2 + 9.0) - 0.5) * 0.07;
+    // Warm wash around it, then haze bands, drawn with the brush.
+    col = mix(col, uSun, uDiscStrength * 0.34 * exp(-max(0.0, r - 1.0) * 0.42));
+    float level = p.y * 0.62 + vnoise(vec2(p.x * 0.16, 3.0)) * 0.9;
+    float lane = abs(fract(level) - 0.5) / (fwidth(level) + 1e-4);
+    float band = (1.0 - smoothstep(0.6, 1.8, lane)) * smoothstep(0.42, 0.62, vnoise(vec2(p.x * 0.35, floor(level) * 7.3)));
+    band *= exp(-abs(p.x) * 0.14) * smoothstep(7.0, 2.0, abs(p.y)) * step(1.0, r);
+    col = mix(col, uSun, band * 0.5 * uDiscStrength);
+    // A few fine rays of uneven length.
+    float spoke = turn / 6.2832 * 26.0;
+    float id = floor(spoke + 0.5);
+    float off = abs(spoke - id) / 26.0 * 6.2832 * r / px;
+    float reach = 1.7 + 1.6 * hash21(vec2(mod(id, 26.0), 4.0));
+    float ray = (1.0 - smoothstep(0.5, 1.5, off)) * smoothstep(1.28, 1.42, r) * smoothstep(reach, reach - 0.5, r);
+    col = mix(col, uSun, ray * 0.7 * uDiscStrength * smoothstep(0.055, 0.1, uDisc.y));
+    col = mix(col, uSun, (1.0 - smoothstep(1.0 - px, 1.0 + px, r + hand)) * uDiscStrength);
+    float rim = 1.0 - smoothstep(0.7, 1.7, abs(r + hand * 1.6 - 1.02) / px);
+    col = mix(col, uInk, rim * 0.45 * uDiscStrength);
+  }
   gl_FragColor = vec4(col, 1.0);
   #include <colorspace_fragment>
 }
@@ -355,10 +424,10 @@ export type Subject = "wide" | "wall" | "ground" | "scenery";
 
 /** First-person groups are scaled: haze distances below are world units. */
 const LOOK = {
-  wide: { SNOW_WOBBLE: "0.5", ICE_LIT: "0.3", TONE_EDGE: "0.07", PRESS_SCALE: "0.12", NUDGE: "0.6", MAX_PX: "3.4" },
-  wall: { STAGE: "", FADE: "uWall", HAZE_FROM: "0", GRAIN: "9.0", SNOW_WOBBLE: "0.12", ICE_LIT: "0.75", TONE_EDGE: "0.025", PRESS_SCALE: "2.2", NUDGE: "0.05", MAX_PX: "9.0" },
-  ground: { STAGE: "", FADE: "uStage", HAZE_FROM: "620", GRAIN: "1.6", SNOW_WOBBLE: "0.3", ICE_LIT: "0.5", TONE_EDGE: "0.05", PRESS_SCALE: "0.9", NUDGE: "0.1", MAX_PX: "9.0" },
-  scenery: { STAGE: "", FADE: "uStage", HAZE_FROM: "760", GRAIN: "0.012", SNOW_WOBBLE: "0.5", ICE_LIT: "0.3", TONE_EDGE: "0.08", PRESS_SCALE: "0.1", NUDGE: "14.0", MAX_PX: "2.6" },
+  wide: { SNOW_WOBBLE: "0.5", ICE_LIT: "0.3", TONE_EDGE: "0.07", PRESS_SCALE: "0.12", NUDGE: "0.6", MAX_PX: "3.4", LIGHT_EDGE: "0.03", GLOW_FROM: "-0.45" },
+  wall: { STAGE: "", FADE: "uWall", HAZE_FROM: "0", GRAIN: "9.0", SNOW_WOBBLE: "0.12", ICE_LIT: "0.75", TONE_EDGE: "0.025", PRESS_SCALE: "2.2", FIRST_LIGHT: "0.19 - 0.0095 * position.y", LIGHT_EDGE: "0.014", GLOW_FROM: "-0.1", NUDGE: "0.05", MAX_PX: "9.0" },
+  ground: { STAGE: "", FADE: "uStage", HAZE_FROM: "620", GRAIN: "1.6", SNOW_WOBBLE: "0.3", ICE_LIT: "0.5", TONE_EDGE: "0.05", PRESS_SCALE: "0.9", FIRST_LIGHT: "0.19 - 0.0095 * position.y", LIGHT_EDGE: "0.014", GLOW_FROM: "-0.1", NUDGE: "0.1", MAX_PX: "9.0" },
+  scenery: { STAGE: "", FADE: "uStage", HAZE_FROM: "760", GRAIN: "0.012", SNOW_WOBBLE: "0.5", ICE_LIT: "0.3", TONE_EDGE: "0.08", PRESS_SCALE: "0.1", NUDGE: "14.0", MAX_PX: "2.6", LIGHT_EDGE: "0.02", GLOW_FROM: "-0.25" },
 } as const satisfies Record<Subject, Record<string, string>>;
 
 export function createWashMaterial(u: SceneUniforms, subject: Subject): ShaderMaterial {
@@ -414,6 +483,7 @@ export function createSurfaceGeometry(s: Surface): BufferGeometry {
   geo.setAttribute("position", new BufferAttribute(s.position, 3));
   geo.setAttribute("normal", new BufferAttribute(s.normal, 3));
   geo.setAttribute("aCover", new BufferAttribute(s.cover, 3));
+  if (s.firstLight) geo.setAttribute("aFirstLight", new BufferAttribute(s.firstLight, 1));
   geo.setIndex(new BufferAttribute(s.index, 1));
   geo.computeBoundingSphere();
   return geo;
@@ -430,8 +500,8 @@ export function createStrokeGeometry(s: StrokeArrays): BufferGeometry {
   return geo;
 }
 
-/** Write a palette (and the live CSS sky) into the shared uniforms. */
-export function applyPalette(u: SceneUniforms, p: ScenePalette, zenith: string): void {
+/** Write a palette, the live CSS sky and the sun into the shared uniforms. */
+export function applyPalette(u: SceneUniforms, p: ScenePalette, zenith: string, sun: Sun): void {
   u.uRockShade.value.set(p.rockShade);
   u.uRockLit.value.set(p.rockLit);
   u.uSnowShade.value.set(p.snowShade);
@@ -443,7 +513,14 @@ export function applyPalette(u: SceneUniforms, p: ScenePalette, zenith: string):
   u.uHorizon.value.set(p.horizon);
   u.uZenith.value.set(zenith);
   u.uGlow.value.set(p.glow);
-  u.uSunDir.value.set(...p.sun);
+  u.uFirstLight.value.set(p.firstLight);
+  u.uSun.value.set(p.sun);
+  u.uSunDir.value.set(...sun.direction);
+  u.uDisc.value.set(...sun.disc);
+  u.uDiscStrength.value = sun.discStrength;
+  u.uSunHeight.value = sun.elevation;
+  u.uDawn.value = p.dawn;
+  u.uBlush.value = p.blush;
   u.uGlowStrength.value = p.glowStrength;
   u.uFogDensity.value = p.fogDensity;
   u.uLineAlpha.value = p.lineAlpha;

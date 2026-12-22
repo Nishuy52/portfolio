@@ -14,6 +14,7 @@ import {
   getLead,
   getStillClimbing,
 } from "@/lib/content";
+import { CARD_SIDE } from "@/lib/scene/journey";
 import styles from "./page.module.css";
 
 /**
@@ -34,7 +35,7 @@ const PITCHES_BEFORE_GLACIER = 3;
 
 function Pitch({ project }: { project: ContentEntry<ProjectFrontmatter> }) {
   const fm = project.frontmatter;
-  const id = `p${fm.pitch}`;
+  const id = `p${fm.pitch}` as "p1" | "p2" | "p3" | "p4" | "p5";
   const gear = PITCH_GEAR[fm.pitch];
   return (
     <section
@@ -44,6 +45,7 @@ function Pitch({ project }: { project: ContentEntry<ProjectFrontmatter> }) {
       data-segment="pitch"
       data-pitch={fm.pitch}
       data-terrain={gear.terrain}
+      data-side={CARD_SIDE[id]}
     >
       <div className={styles.panel} data-card>
         <Topo seed={id} />
@@ -206,7 +208,7 @@ export default function Home() {
           <Pitch key={p.frontmatter.slug} project={p} />
         ))}
 
-        <section id="on-lead" className={styles.segment} aria-labelledby="on-lead-title" data-segment="on-lead">
+        <section id="on-lead" className={styles.segment} aria-labelledby="on-lead-title" data-segment="on-lead" data-side={CARD_SIDE["on-lead"]}>
           <div className={styles.panel} data-card>
             <Topo seed="on-lead" />
             <div className={styles.panelBody}>

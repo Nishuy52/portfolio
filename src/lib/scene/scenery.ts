@@ -13,13 +13,14 @@ import type { Surface } from "./mountain";
 import { fbm, hash01, makeNoise2D, ridged } from "./noise";
 import { type MeshLists, addGrid, emptyMesh, toSurface } from "./solids";
 import { type StrokeArrays, StrokeBuilder } from "./strokes";
+import { VALLEY_SUNRISE, firstLightAt } from "./sun";
 
 const SEED = 6161;
 const n1 = makeNoise2D(SEED);
 const n2 = makeNoise2D(SEED + 1);
 
 /** The part of the ring any camera can turn to, radians left of -z. */
-export const SCENERY_ARC = { from: (-75 * Math.PI) / 180, to: (140 * Math.PI) / 180 } as const;
+export const SCENERY_ARC = { from: (-140 * Math.PI) / 180, to: (140 * Math.PI) / 180 } as const;
 const NEAR = 220;
 const FAR = 9500;
 
@@ -29,7 +30,7 @@ export function viewerHeight(climbed: number): number {
 }
 
 /** The valley runs off to the left of the wall, a little away from it. */
-const AXIS = (97 * Math.PI) / 180;
+const AXIS = (96 * Math.PI) / 180;
 const [AX, AZ] = [-Math.sin(AXIS), -Math.cos(AXIS)];
 
 /** Distance from the valley's river line; + is the far (south) side. */
@@ -41,14 +42,15 @@ function across(x: number, z: number): [number, number] {
 
 /** Ground height over the valley floor. */
 export function sceneryHeight(x: number, z: number): number {
-  const [, off] = across(x, z);
+  const [along, off] = across(x, z);
   const r = Math.hypot(x, z);
-  const side = smoothstep(260, 2100, Math.abs(off));
+  // Far away the valley closes: the sun comes up over a low col there.
+  const side = Math.max(smoothstep(260, 2100, Math.abs(off)), 0.62 * smoothstep(4200, 7600, Math.abs(along)));
   // Spurs come down to the river from both sides, and the ranges stand up
   // in ridges behind them, higher with distance.
   const range = ridged(n1, x * 0.00055 + 3.1, z * 0.00055 - 1.7, 4);
   const spurs = ridged(n2, x * 0.0016, z * 0.0016, 3);
-  const big = 420 + 900 * range * range + 260 * smoothstep(2500, 7000, r);
+  const big = 420 + 900 * range * range + 620 * smoothstep(2500, 7500, r);
   return side * (big + 330 * (spurs - 0.45)) + 26 * fbm(n2, x * 0.004, z * 0.004, 3) + 14;
 }
 
@@ -74,7 +76,7 @@ export interface Drawing {
 export function drawScenery(detail: number): Drawing {
   const mesh: MeshLists = emptyMesh();
   const arc = SCENERY_ARC.to - SCENERY_ARC.from;
-  const nx = Math.round(430 / detail);
+  const nx = Math.round(540 / detail);
   const nz = Math.round(135 / detail);
   const ringAt = (t: number) => NEAR * (FAR / NEAR) ** t;
   const place = (a: number, r: number): [number, number] => [-Math.sin(a) * r, -Math.cos(a) * r];
@@ -94,7 +96,7 @@ export function drawScenery(detail: number): Drawing {
   const lift = (x: number, z: number, r: number): Vec3 => [x, sceneryHeight(x, z) + r * 0.0012, z];
   // Hatching down the slopes, even on the page: seeds spread in angle and in
   // log distance, strokes as long as they are far.
-  const count = Math.round(15000 / (detail * detail));
+  const count = Math.round(19000 / (detail * detail));
   for (let i = 0; i < count; i++) {
     const r = ringAt(0.02 + 0.93 * hash01(i, 2, SEED));
     const [x, z] = place(SCENERY_ARC.from + arc * hash01(i, 1, SEED), r);
@@ -114,7 +116,7 @@ export function drawScenery(detail: number): Drawing {
   for (const [off, width] of [[0, 1], [70, 0.5], [-90, 0.5], [170, 0.35]] as const) {
     let run: Vec3[] = [];
     let widths: number[] = [];
-    for (let s = -600; s < 8000; s += 45) {
+    for (let s = -8000; s < 8000; s += 45) {
       // Solve for the point at that offset from the river line.
       let q = off;
       for (let k = 0; k < 6; k++) q += off - across(s * AX - q * AZ, s * AZ + q * AX)[1];
@@ -131,5 +133,10 @@ export function drawScenery(detail: number): Drawing {
     }
     b.add(run, [0, 1, 0], { width: widths, alpha: 0.8 });
   }
-  return { surface: toSurface(mesh), strokes: b.build() };
+  const surface = toSurface(mesh);
+  const n = surface.position.length / 3;
+  surface.firstLight = Float32Array.from({ length: n }, (_, i) =>
+    firstLightAt(sceneryHeight, surface.position[i * 3], surface.position[i * 3 + 2], VALLEY_SUNRISE, { reach: 5200, steps: 9, base: 0.075, dip: 0.0001 }),
+  );
+  return { surface, strokes: b.build() };
 }

@@ -1,10 +1,10 @@
-/* Bottom right, in the open part of the page: the cards are left-aligned.
-   Narrower windows have no open part, so there it sits in the page itself,
-   under the nav on the first screen, and never covers a card. */
+/* Beside the nav, in the band at the top that cards already pass under.
+   Narrower windows have no room there, so it sits in the page itself, under
+   the nav on the first screen, and never covers a card. */
 .toggle {
   position: fixed;
+  top: var(--space-3);
   right: var(--space-4);
-  bottom: var(--space-4);
   z-index: 9;
   display: flex;
   margin: 0;
@@ -41,7 +41,7 @@
   justify-content: center;
   width: 100%;
   min-height: 2.75rem;
-  padding: 0 var(--space-4);
+  padding: 0 var(--space-3);
   border-radius: 1.4rem;
   white-space: nowrap;
 }
@@ -61,18 +61,10 @@
   outline-offset: 2px;
 }
 
-@media (max-width: 1240px) {
-  .toggle {
-    flex-direction: column;
-  }
-}
-
-@media (max-width: 1020px) {
+@media (max-width: 1160px) {
   .toggle {
     position: absolute;
     top: 5.25rem;
-    bottom: auto;
-    flex-direction: row;
   }
 }
 

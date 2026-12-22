@@ -32,8 +32,9 @@ export const WALL_BREAK = { v: 18, setback: 66 } as const;
 export function wallSetback(v: number): number {
   return v >= WALL_BREAK.v ? WALL_BREAK.setback : 0;
 }
-/** Left edge of the wall: past it the rock turns away, and beyond is sky. */
-export const ARETE_U = -3.3;
+/** The wall ends at u = -ARETE_U and ARETE_U: past them the rock turns away,
+ *  and beyond is sky. */
+export const ARETE_U = 3.3;
 
 export type FaceTerrain = "rock" | "mixed" | "ice";
 
@@ -336,10 +337,12 @@ export function createFace(seed: number = FACE_SEED): Face {
   const relief = (u: number, v: number): number =>
     0.3 * fbm(nRelief, u * 0.32, v * 0.2, 2) + 0.16 * smoothstep(1.15, 2.6, u) - 0.12 * smoothstep(-1.4, -3, u) - arete(u, v);
 
-  /** How far the rock has turned away past the left edge. */
+  /** How far the rock has turned away past an edge. */
   const arete = (u: number, v: number): number => {
-    if (u > ARETE_U + 0.4) return 0;
-    const past = ARETE_U + 0.22 * nRelief(v * 0.45, 31.7) + 0.09 * nRelief(v * 1.9, 5.3) - u;
+    const x = Math.abs(u);
+    if (x < ARETE_U - 0.4) return 0;
+    const side = u < 0 ? 0 : 50;
+    const past = x - ARETE_U + 0.22 * nRelief(v * 0.45, 31.7 + side) + 0.09 * nRelief(v * 1.9, 5.3 + side);
     return past > 0 ? 2.4 * past ** 1.5 : 0;
   };
 

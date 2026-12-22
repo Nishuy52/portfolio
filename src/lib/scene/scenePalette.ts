@@ -33,8 +33,15 @@ export interface ScenePalette {
   void: string;
   /** The climber's headlamp. */
   lamp: string;
-  /** Direction towards the sun (or moon), not normalised. */
-  sun: [number, number, number];
+  /** First light on snow and rock, before and at sunrise. */
+  firstLight: string;
+  /** The sun's disc and rays. */
+  sun: string;
+  /** 0..1: how much of the light still depends on where the sun reaches
+   *  (sun.ts); by day everything is lit alike. */
+  dawn: number;
+  /** 0..1: how strongly the lit ground takes the colour of first light. */
+  blush: number;
   /** 0..1: how far the glow spreads around the sun. */
   glowStrength: number;
   /** Exponential distance-fog density (per world unit). */
@@ -58,7 +65,10 @@ const NIGHT: ScenePalette = {
   ink: "#8FA4BA",
   void: "#0A111C",
   lamp: "#F2B33D",
-  sun: [-0.6, 0.55, 0.45],
+  firstLight: "#33425C",
+  sun: "#3A4A64",
+  dawn: 0,
+  blush: 0,
   glowStrength: 0.15,
   fogDensity: 0.0014,
   lineAlpha: 0.2,
@@ -78,7 +88,10 @@ const ALPENGLOW: ScenePalette = {
   ink: "#CFB5A8",
   void: "#141322",
   lamp: "#CF9A3A",
-  sun: [0.85, 0.22, 0.35],
+  firstLight: "#9E584F",
+  sun: "#D9A884",
+  dawn: 1,
+  blush: 1,
   glowStrength: 0.6,
   fogDensity: 0.0014,
   lineAlpha: 0.16,
@@ -89,8 +102,10 @@ const DARK_STOPS: readonly Stop[] = [
   { at: 0, ...NIGHT },
   // Night holds through the hero.
   { at: 0.12, ...NIGHT },
+  // The first pink on the summits, over ground still in blue shadow.
+  { at: 0.19, ...NIGHT, firstLight: "#8C5054", sun: "#C98A6E", glow: "#4A3A54", horizon: "#33324C", glowStrength: 0.4, ink: "#A3AAB6", dawn: 1, blush: 0.9 },
   { at: 0.28, ...ALPENGLOW },
-  { at: TOD_CROSSOVER, ...ALPENGLOW, sun: [0.85, 0.26, 0.35], glowStrength: 0.65 },
+  { at: TOD_CROSSOVER, ...ALPENGLOW, glowStrength: 0.7 },
 ];
 
 const LIGHT_STOPS: readonly Stop[] = [
@@ -107,8 +122,11 @@ const LIGHT_STOPS: readonly Stop[] = [
     ink: "#26262C",
     void: "#26262C",
     lamp: "#E2683C",
-    sun: [0.8, 0.34, 0.38],
-    glowStrength: 0.5,
+    firstLight: "#F9CDB4",
+    sun: "#FFF4DD",
+    dawn: 1,
+    blush: 0.8,
+      glowStrength: 0.5,
     fogDensity: 0.0012,
     lineAlpha: 0.2,
     negative: 0,
@@ -126,8 +144,11 @@ const LIGHT_STOPS: readonly Stop[] = [
     ink: "#1E2328",
     void: "#1E2328",
     lamp: "#E2683C",
-    sun: [0.8, 0.5, 0.36],
-    glowStrength: 0.3,
+    firstLight: "#FBF0E0",
+    sun: "#FFFBF0",
+    dawn: 0,
+    blush: 0,
+      glowStrength: 0.3,
     fogDensity: 0.0011,
     lineAlpha: 0.2,
     negative: 0,
@@ -145,8 +166,11 @@ const LIGHT_STOPS: readonly Stop[] = [
     ink: "#23282D",
     void: "#23282D",
     lamp: "#E2683C",
-    sun: [0.6, 0.66, 0.42],
-    glowStrength: 0.8,
+    firstLight: "#FFFFFF",
+    sun: "#FFFFFF",
+    dawn: 0,
+    blush: 0,
+      glowStrength: 0.8,
     fogDensity: 0.0012,
     lineAlpha: 0.18,
     negative: 0,
@@ -164,16 +188,17 @@ const COLOR_KEYS = [
   "ink",
   "void",
   "lamp",
+  "firstLight",
+  "sun",
 ] as const satisfies readonly (keyof ScenePalette)[];
 
-const NUMBER_KEYS = ["glowStrength", "fogDensity", "lineAlpha", "negative"] as const;
+const NUMBER_KEYS = ["glowStrength", "fogDensity", "lineAlpha", "negative", "dawn", "blush"] as const;
 
 /** Linear blend of two palettes (colours in sRGB space, like mixHex). */
 export function mixScenePalette(a: ScenePalette, b: ScenePalette, t: number): ScenePalette {
-  const out = { ...a, sun: [...a.sun] as ScenePalette["sun"] };
+  const out = { ...a };
   for (const k of COLOR_KEYS) out[k] = mixHex(a[k], b[k], t);
   for (const k of NUMBER_KEYS) out[k] = a[k] + (b[k] - a[k]) * t;
-  for (let i = 0; i < 3; i++) out.sun[i] = a.sun[i] + (b.sun[i] - a.sun[i]) * t;
   return out;
 }
 

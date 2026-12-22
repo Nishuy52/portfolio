@@ -7,6 +7,7 @@ import { getJourney } from "@/lib/scene/climbView";
 import type { Draftsman } from "@/lib/scene/draftsman";
 import { FACE_V, WALL_BREAK, wallSetback } from "@/lib/scene/face";
 import { CHUNK_COUNT, CHUNK_HEIGHT } from "@/lib/scene/faceMesh";
+import { type LandmarkId, LANDMARKS, drawRopeTeam } from "@/lib/scene/landmarks";
 import { snowHeightAt } from "@/lib/scene/glacier";
 import type { Journey } from "@/lib/scene/journey";
 import type { Surface } from "@/lib/scene/mountain";
@@ -31,7 +32,7 @@ const LIP_IN_VIEW = 3.2;
  *  it can be drawn small. World units per metre. */
 export const SCENERY_SCALE = 0.15;
 
-type GroundSet = "scenery" | "glacier" | "ridge";
+type GroundSet = "scenery" | "glacier" | "ridge" | LandmarkId;
 /** First-person drawing order: scenery, (depth cleared), glacier and ridge,
  *  then the wall. */
 const ORDER = { scenery: 7, ground: 11, wall: 14 } as const;
@@ -43,9 +44,13 @@ export function groundInView({ ground, eye, turn, upperWall }: Readonly<Journey>
   const lipShows = onWall && eye[1] > lip - LIP_IN_VIEW;
   return {
     // Squarely at the wall there is nothing else in the frame.
-    scenery: !onWall || turn > 0 || lipShows,
+    scenery: !onWall || turn !== 0 || lipShows,
     glacier: ground === "glacier" || (ground === "lower-wall" && lipShows),
     ridge: ground === "ridge" || (ground === "upper-wall" && lipShows),
+    // Each landmark only while its own look can show it.
+    aiguille: ground === "lower-wall" && turn < 0,
+    "ice-dagger": ground === "upper-wall" && turn < 0,
+    serac: ground === "upper-wall" && turn > 0 && eye[1] > 25.5,
     wall: onWall || upperWall > 0,
     /** v of the part of the wall in front of the climber. */
     wallFrom: ground === "lower-wall" ? FACE_V.from : WALL_BREAK.v,
@@ -55,6 +60,8 @@ export function groundInView({ ground, eye, turn, upperWall }: Readonly<Journey>
   };
 }
 
+const isLandmark = (kind: GroundSet): kind is LandmarkId => LANDMARKS.some((l) => l.id === kind);
+
 function showGround(root: Group, sets: Partial<Record<GroundSet, Object3D>>): void {
   const j = getJourney();
   const seen = groundInView(j);
@@ -62,9 +69,7 @@ function showGround(root: Group, sets: Partial<Record<GroundSet, Object3D>>): vo
     const v = c.userData.v as number;
     c.visible = seen.wall && v > seen.wallFrom && v < seen.wallTo && Math.abs(v - j.eye[1]) < VIEW_RANGE;
   }
-  if (sets.scenery) sets.scenery.visible = seen.scenery;
-  if (sets.glacier) sets.glacier.visible = seen.glacier;
-  if (sets.ridge) sets.ridge.visible = seen.ridge;
+  for (const [kind, set] of Object.entries(sets)) set.visible = seen[kind as GroundSet];
 }
 
 /**
@@ -110,7 +115,7 @@ export function FirstPersonGround({
     const made: { dispose(): void }[] = [];
     const middle = (i: number) => FACE_V.from + (i + 0.5) * CHUNK_HEIGHT;
     const chunks = Array.from({ length: CHUNK_COUNT }, (_, i) => i);
-    const others: GroundSet[] = ["scenery", "glacier", "ridge"];
+    const others: GroundSet[] = ["scenery", ...LANDMARKS.map((l) => l.id), "glacier", "ridge"];
     let live = true;
     let told = false;
 
@@ -146,7 +151,7 @@ export function FirstPersonGround({
       const chunkIsNear = chunks.length > 0 && Math.abs(middle(chunks[0]) - v) < VIEW_RANGE;
       if (!chunkIsNear && others.length) {
         const kind = others.shift()!;
-        const group = build(await draftsman.request(kind, { coarse: detail.ground }), kind === "scenery" ? "scenery" : "ground");
+        const group = build(await (isLandmark(kind) ? draftsman.request("landmark", { id: kind, coarse: detail.ground }) : draftsman.request(kind, { coarse: detail.ground })), kind === "scenery" ? "scenery" : "ground");
         if (!(await ready(group))) return;
         group.name = kind;
         (kind === "scenery" ? sceneryRoot : groundRoot).add(group);
@@ -185,9 +190,24 @@ export function FirstPersonGround({
     <>
       <group ref={wall} name="close-up-face" />
       <group ref={ground} name="glacier-and-ridge" />
+      <RopeTeam material={materials.ground.strokes} />
       <Wands material={materials.ground.strokes} />
     </>
   );
+}
+
+/** The climbers on the aiguille: they gain a little height as the reader
+ *  does, and are still when the page is. */
+function RopeTeam({ material }: { material: ReturnType<typeof createStrokeMaterial> }) {
+  const mesh = useRef<Mesh>(null);
+  const geometry = useMemo(() => createStrokeGeometry(drawRopeTeam()), []);
+  useEffect(() => () => geometry.dispose(), [geometry]);
+  useFrame(() => {
+    const j = getJourney();
+    mesh.current!.visible = groundInView(j).aiguille;
+    mesh.current!.position.y = (j.eye[1] - 8.4) * 0.8;
+  });
+  return <mesh ref={mesh} name="rope-team" geometry={geometry} material={material} renderOrder={ORDER.ground + 3} frustumCulled={false} />;
 }
 
 /** Where the scene stands each marker wand this frame: x, z per card. */

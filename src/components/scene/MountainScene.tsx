@@ -14,6 +14,7 @@ import {
   cameraPoseAt,
   figureAlpha,
   journeyAt,
+  lensShift,
   progressionAt,
   stepOf,
 } from "@/lib/scene/journey";
@@ -28,6 +29,7 @@ import { type SceneConfig, createFrameMonitor, lowerDpr } from "@/lib/scene/scen
 import { RESTORE_TIMEOUT_MS, createContextLossTracker } from "@/lib/scene/contextLoss";
 import { type Draftsman, createDraftsman } from "@/lib/scene/draftsman";
 import type { MountainDrawing } from "@/lib/scene/mountain";
+import { VALLEY_SUNRISE, WIDE_LIGHT, sunAt, wideSunrise } from "@/lib/scene/sun";
 import { trailFrom } from "@/lib/scene/trail";
 import type { JourneyLayout } from "@/lib/scene/viewMode";
 import { viewerHeight } from "@/lib/scene/scenery";
@@ -57,10 +59,17 @@ const CUT_LEAD_SCREENS = 0.3;
 /** Everything the light uniforms are written from at `tod`, as a string:
  *  colours are whole sRGB values, so a scroll step that leaves them (and the
  *  sun, fog and line opacity, to 0.01) unchanged would draw the same frame. */
-function lightKey(tod: number): string {
+function lightKey(tod: number, bearing: number): string {
   const p = scenePaletteAt(tod);
-  const numbers = [...p.sun, p.glowStrength, p.fogDensity * 1000, p.lineAlpha, p.negative].map((n) => n.toFixed(2));
+  const sun = sunAt(tod, bearing);
+  const numbers = [...sun.direction, sun.elevation * 10, sun.discStrength, p.dawn, p.blush, p.glowStrength, p.fogDensity * 1000, p.lineAlpha, p.negative].map((n) => n.toFixed(2));
   return [skyColorAt(tod), ...Object.values(p).filter((v) => typeof v === "string"), ...numbers].join();
+}
+
+/** Which way the sun comes up in each view (sun.ts). */
+function sunriseFor(firstPerson: boolean, width: number, height: number): number {
+  if (firstPerson) return VALLEY_SUNRISE;
+  return wideSunrise(width, Math.tan(MathUtils.degToRad(WIDE_FOV / 2)) * (width / height), 0.86 * lensShift(width));
 }
 
 /** Where every section, its card, and in the walk every "Also built" item
@@ -74,7 +83,7 @@ function measurePage(walk: boolean): { layout: RouteLayout; cardRight: number } 
   let cardRight = 0;
   const boxes = [...document.querySelectorAll<HTMLElement>("[data-segment]")].map((el) => {
     const card = el.querySelector("[data-card]");
-    if (card && el.id !== "glacier") cardRight = Math.max(cardRight, card.getBoundingClientRect().right);
+    if (card && el.id === "p1") cardRight = card.getBoundingClientRect().right;
     return { id: el.id, ...boxOf(el), ...(card && { card: boxOf(card) }) };
   });
   const items = walk ? [...document.querySelectorAll("[data-also-item]")].map(boxOf) : [];
@@ -260,7 +269,7 @@ function Journey({
       retarget(tod);
       if (motion === "static") {
         // The camera never moves: draw only when the light would change.
-        const key = lightKey(tod);
+        const key = lightKey(tod, sunriseFor(mode !== "wide", window.innerWidth, window.innerHeight));
         if (key === s.lightKey) return;
         s.lightKey = key;
       } else {
@@ -390,7 +399,8 @@ function Journey({
       if (live) zenith = live;
       busy = true;
     }
-    applyPalette(uniforms, palette, zenith);
+    applyPalette(uniforms, palette, zenith, sunAt(tod, sunriseFor(s.firstPerson, width, height), s.firstPerson ? undefined : WIDE_LIGHT));
+    uniforms.uDiscSize.value = s.firstPerson ? 0.04 : 0.027;
     // The dome travels with the camera so it never parallaxes.
     skyRef.current?.position.copy(camera.position);
 

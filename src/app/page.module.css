@@ -344,7 +344,17 @@
 }
 
 :global(html[data-journey="walk"]) .segment.glacier {
-  margin-top: 140svh;
+  margin-top: 190svh;
+}
+
+/* The cards stand to the left and right in turn, on the side the view
+   looks to (CARD_SIDE in lib/scene/journey.ts). */
+:global(html[data-journey="walk"]) .segment[data-side] .panel {
+  max-width: 34rem;
+}
+
+:global(html[data-journey="walk"]) .segment[data-side="right"] .panel {
+  margin-left: auto;
 }
 
 :global(html[data-journey="walk"]) .glacier .panel {
