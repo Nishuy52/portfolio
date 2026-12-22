@@ -6,10 +6,12 @@
 // Face frame: the rock or ice surface is the z = 0 plane, x to the climber's
 // right, y up, z out of the face toward the climber. Gravity is -y.
 //
-// Strength is QUALITATIVE (good / marginal / poor). No kN figures are encoded
-// anywhere: we cannot source rated strengths for an illustrated placement, and
-// a number would look more authoritative than the model is.
+// Every piece has a placement rating (good / marginal / poor) AND a nominal
+// strength in kN. The strength is what the gear is marked or certified to, with
+// its source in strengths.ts; it only counts when the placement is good.
 
+import type { HornShape, StoneShape } from "./features";
+import type { StrengthBasis } from "./strengths";
 import type { Vec3 } from "./vec";
 
 export type Rating = "good" | "marginal" | "poor";
@@ -34,7 +36,7 @@ export type BoltKind = "expansion" | "glue-in";
 
 interface PieceBase {
   id: string;
-  /** Where the piece meets the face, and so where its arm starts (for a horn sling: the horn itself). */
+  /** Where the piece meets the face, and so where its arm starts (for a slung feature: the feature itself). */
   position: Vec3;
   /** The face feature it sits in (crack id, bolt id, horn id, ice patch id). */
   featureId: string;
@@ -42,6 +44,17 @@ interface PieceBase {
   /** Why the rating is what it is, for the Lab's explanations. */
   ratingReasons: string[];
   holds: Directionality;
+  /** Marked or standard-minimum strength in a sound placement; see STRENGTH_SOURCES. */
+  nominalKn: number;
+  strengthBasis: StrengthBasis;
+}
+
+/** A feature with its own sling or cord round it. */
+interface SlungPiece extends PieceBase {
+  sling: SoftGood;
+  /** From the feature to where its sling's strands meet (m). */
+  slingReachM: number;
+  strandAngleDeg: number;
 }
 
 export type NutPiece = PieceBase & { type: "nut"; sizeLabel: string; widthMm: number; setDirection: "down" | "up" };
@@ -55,10 +68,33 @@ export type CamPiece = PieceBase & {
 };
 export type IceScrewPiece = PieceBase & { type: "ice-screw"; lengthCm: number; iceThicknessCm: number; iceQuality: Rating };
 export type BoltPiece = PieceBase & { type: "bolt"; boltKind: BoltKind; condition: Rating };
-export type HornSlingPiece = PieceBase & { type: "horn-sling"; hornQuality: Rating; slingM: number; slingReachM: number };
+export type HexPiece = PieceBase & {
+  type: "hex";
+  sizeLabel: string;
+  /** Which pair of faces bears on the rock, and the width it seats at. */
+  side: "narrow" | "wide";
+  seatMm: number;
+  widthMm: number;
+};
+export type TricamPiece = PieceBase & {
+  type: "tricam";
+  sizeLabel: string;
+  widthMm: number;
+  /** 0 = smallest crack it spans, 1 = largest. */
+  used: number;
+  crackOrientation: CrackOrientation;
+};
+export type HornSlingPiece = SlungPiece & { type: "horn-sling"; hornQuality: Rating; shape: HornShape };
+export type ChockstonePiece = SlungPiece & {
+  type: "chockstone";
+  shape: StoneShape;
+  /** How firmly it is wedged between the walls. */
+  wedging: Rating;
+  rockQuality: Rating;
+};
 export type VThreadPiece = PieceBase & { type: "v-thread"; iceThicknessCm: number; iceQuality: Rating };
 
-export type Piece = NutPiece | CamPiece | IceScrewPiece | BoltPiece | HornSlingPiece | VThreadPiece;
+export type Piece = NutPiece | CamPiece | HexPiece | TricamPiece | ChockstonePiece | IceScrewPiece | BoltPiece | HornSlingPiece | VThreadPiece;
 export type PieceType = Piece["type"];
 
 /**
@@ -89,13 +125,16 @@ export interface SoftGood {
   lengthM: number;
 }
 
+/** Figure-eight on a bight is the default (SPEC 14 item 5). */
+export type MasterKnot = "figure-eight" | "overhand";
+
 export type Rigging =
   | {
       /** Pre-equalised cordelette (or long sling), knotted on a bight at the master point. */
       kind: "cordelette";
       arms: FixedArm[];
       material: SoftGood;
-      masterPointKnot: "overhand" | "figure-eight";
+      masterPointKnot: MasterKnot;
     }
   | {
       /** Quad on two pieces: four strands, a limiter knot each side, master point clipped into 2 or 3 strands. */
@@ -124,18 +163,29 @@ export type Rigging =
       kind: "v-thread-screw";
       arms: FixedArm[];
       material: SoftGood;
+      masterPointKnot: MasterKnot;
     }
   | {
       /** Slung horn plus a bolt, pre-equalised to a master-point knot. */
       kind: "horn-bolt";
       arms: FixedArm[];
       material: SoftGood;
+      masterPointKnot: MasterKnot;
+    }
+  | {
+      /** The cord round a chockstone tied off as the master point: the one rig allowed on a single piece. */
+      kind: "slung-chockstone";
+      arms: FixedArm[];
+      material: SoftGood;
+      masterPointKnot: MasterKnot;
     };
 
 export type RiggingKind = Rigging["kind"];
 
 export interface Carabiner {
   locking: boolean;
+  /** Pear-shaped HMS, needed for a Munter hitch. */
+  hms?: boolean;
 }
 
 export interface MasterPoint {
@@ -150,13 +200,19 @@ export interface Anchor {
   masterPoint: MasterPoint;
   /** Expected load on the master point (usually down the fall line). */
   expectedLoadDirection: Vec3;
+  /** How the second is belayed, when that is part of the rig. */
+  belay?: "munter";
 }
 
 // ---- Findings -------------------------------------------------------------
 
 export type SereneLetter = "Solid" | "Equalised" | "Redundant" | "Efficient" | "NoExtension";
 export type ErnestLetter = "Equalised" | "Redundant" | "NoExtension" | "Strong" | "Timely";
-export type Severity = "pass" | "info" | "warn" | "fail";
+/**
+ * accepted = the principle is NOT met, and that is tolerated by a named
+ * exception (a lone chockstone is not redundant). Never show it as met.
+ */
+export type Severity = "pass" | "info" | "accepted" | "warn" | "fail";
 
 export type CheckId =
   | "geometry"
@@ -169,6 +225,8 @@ export type CheckId =
   | "upward-pull"
   | "load-share"
   | "redundancy"
+  | "strength"
+  | "belay"
   | "rigging-redundancy"
   | "master-point"
   | "spacing"
@@ -187,7 +245,8 @@ export interface Finding {
 }
 
 /**
- * pass = no warnings and no failures: the ONLY verdict to present as good.
+ * pass = no warnings and no failures: the ONLY verdict to present as good
+ * (with AnchorAnalysis.reliesOn beside it when that is set).
  * warn = usable in some settings but not something to copy. fail = do not use.
  */
 export type Verdict = "pass" | "warn" | "fail";

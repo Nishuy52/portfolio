@@ -3,7 +3,7 @@
 // warning or a failure, never a pass.
 
 import { mechanismOf, solveLoaded, widestAngleAt, withoutPiece, type ArmState, type LoadedState, type Mechanism } from "./mechanics";
-import { UP, holdsDirection, isIce } from "./pieces";
+import { UP, holdsDirection, isBomberStone, isIce } from "./pieces";
 import { materialProblem } from "./rigging";
 import { RIGGING_GEOMETRY, withRules, type AnchorRules } from "./rules";
 import type { Anchor, CheckId, ErnestLetter, Finding, Piece, SereneLetter, Severity, Verdict } from "./types";
@@ -39,8 +39,6 @@ export interface BreakResult {
   reasons: string[];
 }
 
-export type RedundancyCategory = "bolts" | "ice" | "natural" | "trad";
-
 export interface AnchorAnalysis {
   verdict: Verdict;
   /** Loaded state under the expected load; null if the rig cannot be tied. */
@@ -51,9 +49,11 @@ export interface AnchorAnalysis {
   findings: Finding[];
   breaks: BreakResult[];
   worstDropM: number;
-  category: RedundancyCategory;
+  /** Good pieces that share the expected load. */
   goodPieceCount: number;
-  requiredGoodPieces: number;
+  strength: StrengthSummary;
+  /** Set when the anchor is a single natural feature: show it beside the verdict, always. */
+  reliesOn: string | null;
   /** Worst finding for each letter. */
   serene: Record<SereneLetter, Severity>;
   ernest: Record<ErnestLetter, Severity>;
@@ -69,11 +69,12 @@ const LETTERS: Record<string, { serene: SereneLetter[]; ernest: ErnestLetter[] }
   angle: { serene: ["Solid", "Equalised"], ernest: ["Strong", "Equalised"] },
   equalised: { serene: ["Equalised"], ernest: ["Equalised"] },
   redundant: { serene: ["Redundant"], ernest: ["Redundant"] },
+  strength: { serene: ["Solid"], ernest: ["Strong"] },
   extension: { serene: ["NoExtension"], ernest: ["NoExtension"] },
   efficient: { serene: ["Efficient"], ernest: ["Timely"] },
 };
 
-const SEVERITY_ORDER: Severity[] = ["pass", "info", "warn", "fail"];
+const SEVERITY_ORDER: Severity[] = ["pass", "info", "accepted", "warn", "fail"];
 const worse = (a: Severity, b: Severity) => (SEVERITY_ORDER.indexOf(b) > SEVERITY_ORDER.indexOf(a) ? b : a);
 
 function letterScores(findings: Finding[]) {
@@ -105,37 +106,26 @@ function validate(anchor: Anchor) {
     if (![v.x, v.y, v.z].every(Number.isFinite)) throw new Error("Positions and directions must be finite");
 }
 
-/**
- * Which redundancy rule the good pieces meet, or (when they meet none) the one
- * this mix of pieces is judged against. See AnchorRules.minGoodPieces.
- */
-export function redundancyOf(good: Piece[], all: Piece[], min: AnchorRules["minGoodPieces"]): { category: RedundancyCategory; required: number; met: boolean } {
-  const count = (ps: Piece[], type: Piece["type"]) => ps.filter((p) => p.type === type).length;
-  const bolts = count(good, "bolt");
-  const horns = count(good, "horn-sling");
-  const ice = good.filter(isIce).length;
-  const met = (category: RedundancyCategory) => ({ category, required: min[category], met: true });
-  if (bolts >= min.bolts) return met("bolts");
-  if (ice >= 1 && ice + bolts >= min.ice) return met("ice");
-  if (horns >= 1 && bolts >= 1 && horns + bolts >= min.natural) return met("natural");
-  if (good.length >= min.trad) return met("trad");
-
-  const only = (...types: Piece["type"][]) => all.every((p) => types.includes(p.type));
-  const category: RedundancyCategory = only("bolt")
-    ? "bolts"
-    : only("bolt", "ice-screw", "v-thread")
-      ? "ice"
-      : only("bolt", "horn-sling") && count(all, "bolt") > 0
-        ? "natural"
-        : "trad";
-  return { category, required: min[category], met: false };
+/** What a piece is worth to the anchor: its nominal strength, or nothing unless it is a good placement pulled the right way. */
+export interface PieceStrength {
+  pieceId: string;
+  nominalKn: number;
+  creditedKn: number;
 }
 
-/** Two clips on one bolt, or two slings on one horn, are one piece. */
+export interface StrengthSummary {
+  /** Every piece that carries the expected load (opposed pieces do not). */
+  pieces: PieceStrength[];
+  totalKn: number;
+  /** Which part of the rule is met; null if none. */
+  rule: "two-strong" | "three-or-more" | "lone-chockstone" | null;
+}
+
+/** Two clips on one bolt, or two slings on one horn or stone, are one piece. */
 function uniqueFeatures(pieces: Piece[]): Piece[] {
   const seen = new Set<string>();
   return pieces.filter((p) => {
-    if (p.type !== "bolt" && p.type !== "horn-sling") return true;
+    if (p.type !== "bolt" && p.type !== "horn-sling" && p.type !== "chockstone") return true;
     const key = `${p.type}:${p.featureId}`;
     if (seen.has(key)) return false;
     seen.add(key);
@@ -250,7 +240,6 @@ export function analyseAnchor(anchor: Anchor, options: AnalysisOptions = {}): An
   const loaded = solveLoaded(mech, d);
   if (!loaded) {
     findings.push(finding("geometry", "solid", "fail", "The arms are too short to meet at a master point."));
-    const { category, required } = redundancyOf([], anchor.pieces, rules.minGoodPieces);
     return {
       verdict: "fail",
       loaded: null,
@@ -259,9 +248,9 @@ export function analyseAnchor(anchor: Anchor, options: AnalysisOptions = {}): An
       findings,
       breaks: [],
       worstDropM: Infinity,
-      category,
       goodPieceCount: 0,
-      requiredGoodPieces: required,
+      strength: { pieces: [], totalKn: 0, rule: null },
+      reliesOn: null,
       ...letterScores(findings),
       loadModelNote: LOAD_MODEL_NOTE,
     };
@@ -288,7 +277,7 @@ export function analyseAnchor(anchor: Anchor, options: AnalysisOptions = {}): An
   }
   for (const p of anchor.pieces) {
     if (p.rating !== "good")
-      findings.push(finding("piece-strength", "solid", "warn", `${p.id} is ${p.rating} (${p.ratingReasons.join("; ")}) and does not count toward redundancy.`, [p.id]));
+      findings.push(finding("piece-strength", "solid", "warn", `${p.id} is ${p.rating} (${p.ratingReasons.join("; ")}) and counts for nothing, whatever it is marked.`, [p.id]));
   }
   const opposed = new Set("arms" in r ? r.arms.filter((a) => a.role === "opposed").map((a) => a.pieceId) : []);
   // Opposed pieces do nothing for the expected load, so they never count toward redundancy.
@@ -320,12 +309,44 @@ export function analyseAnchor(anchor: Anchor, options: AnalysisOptions = {}): An
     findings.push(finding("load-share", "equalised", "info", "Pre-equalised: the split only holds for the expected direction. If the pull swings, one arm takes most of it."));
 
   // Redundancy.
-  const redundancy = redundancyOf(counted, anchor.pieces.filter((p) => !opposed.has(p.id)), rules.minGoodPieces);
-  if (!redundancy.met)
+  const countedIds = new Set(counted.map((p) => p.id));
+  const strengths = anchor.pieces
+    .filter((p) => !opposed.has(p.id))
+    .map((p): PieceStrength => ({ pieceId: p.id, nominalKn: p.nominalKn, creditedKn: countedIds.has(p.id) ? p.nominalKn : 0 }));
+  const totalKn = strengths.reduce((t, p) => t + p.creditedKn, 0);
+  const strong = counted.filter((p) => p.nominalKn >= rules.minStrongKn).length;
+  // The one exception to needing more than one piece (SPEC 16b).
+  const only = anchor.pieces.length === 1 ? anchor.pieces[0] : null;
+  const loneStone = only?.type === "chockstone" && countedIds.has(only.id) && isBomberStone(only) && r.kind === "slung-chockstone";
+  const enoughPieces = strong >= 2 || counted.length >= rules.minPiecesWhenWeak;
+  const enoughStrength = totalKn >= rules.minTotalKn - 1e-9;
+  const strength: StrengthSummary = {
+    pieces: strengths,
+    totalKn,
+    rule: loneStone ? "lone-chockstone" : !enoughPieces || !enoughStrength ? null : strong >= 2 ? "two-strong" : "three-or-more",
+  };
+  const kn = (x: number) => `${Number(x.toFixed(1))} kN`;
+  const reliesOn = loneStone ? "Relies on one solid natural feature." : null;
+  if (reliesOn) {
+    findings.push(finding("redundancy", "redundant", "accepted", `${reliesOn} It is not redundant: if the stone moves, everything goes. Accepted only for a large, well-wedged stone in sound rock.`, [only!.id]));
+    findings.push(finding("strength", "strength", "info", `Counted at ${kn(totalKn)}, limited by the knotted cord. The two-piece strength rule cannot apply to one stone.`));
+  } else {
     findings.push(
-      finding("redundancy", "redundant", "fail", `${counted.length} good ${counted.length === 1 ? "piece" : "pieces"} pulled the right way; this kind of anchor needs at least ${redundancy.required}.`),
+      enoughPieces
+        ? finding("redundancy", "redundant", "pass", strong >= 2 ? `At least two good pieces hold ${kn(rules.minStrongKn)} or more each.` : `${counted.length} good pieces share the load.`)
+        : finding(
+            "redundancy",
+            "redundant",
+            "fail",
+            counted.length < 2
+              ? `${counted.length === 1 ? "Only one good piece is" : "No good piece is"} pulled the right way.`
+              : `Not every piece holds ${kn(rules.minStrongKn)}, so at least ${rules.minPiecesWhenWeak} good pieces are needed; there are ${counted.length}.`,
+          ),
+      enoughStrength
+        ? finding("strength", "strength", "pass", `The good pieces add up to ${kn(totalKn)} (at least ${kn(rules.minTotalKn)} needed).`)
+        : finding("strength", "strength", "fail", `The good pieces add up to ${kn(totalKn)}; at least ${kn(rules.minTotalKn)} is needed.`),
     );
-  else findings.push(finding("redundancy", "redundant", "pass", `${counted.length} good pieces (at least ${redundancy.required} needed).`));
+  }
   if (r.kind === "sliding-x" && !r.limitersM)
     findings.push(finding("rigging-redundancy", "redundant", "fail", "Without limiter knots a sliding-X is one loop of sling: a single cut anywhere drops the master point."));
   if (r.kind === "quad" && r.strandsClipped < 2)
@@ -340,6 +361,15 @@ export function analyseAnchor(anchor: Anchor, options: AnalysisOptions = {}): An
     findings.push(
       finding("master-point", "redundant", "fail", biners.length ? "A single non-locking carabiner on the master point is a single point of failure." : "Nothing is clipped to the master point."),
     );
+
+  if (anchor.belay === "munter") {
+    const hms = biners.some((c) => c.locking && c.hms);
+    findings.push(
+      hms
+        ? finding("belay", "solid", "pass", "The Munter hitch is on a locking HMS carabiner.")
+        : finding("belay", "solid", "fail", "A Munter hitch needs a locking HMS carabiner: it has to roll through freely, and a moving rope can open a plain gate."),
+    );
+  }
 
   for (let i = 0; i < anchor.pieces.length; i++)
     for (let j = i + 1; j < anchor.pieces.length; j++) {
@@ -356,12 +386,14 @@ export function analyseAnchor(anchor: Anchor, options: AnalysisOptions = {}): An
   // Break each piece in turn.
   const breaks = anchor.pieces.map((p) => breakPiece(anchor, p.id, options));
   const failing = breaks.filter((b) => !b.holds);
-  if (failing.length)
+  if (loneStone) findings.push(finding("break", "redundant", "accepted", "Nothing backs up the stone."));
+  else if (failing.length)
     findings.push(finding("break", "redundant", "fail", `If ${failing.map((b) => b.pieceId).join(" or ")} fails, the rest does not hold.`, failing.map((b) => b.pieceId)));
   const worstDropM = breaks.reduce((m, b) => Math.max(m, b.dropM), 0);
   if (r.kind === "sliding-x" && !r.limitersM)
     findings.push(finding("extension", "extension", "fail", "Sliding-X without limiter knots: if one piece fails the master point runs to the end of the sling."));
-  if (!Number.isFinite(worstDropM)) findings.push(finding("extension", "extension", "fail", "With one piece gone nothing holds the master point at all."));
+  if (loneStone) findings.push(finding("extension", "extension", "info", "One piece, so there is no other piece for the load to drop on to."));
+  else if (!Number.isFinite(worstDropM)) findings.push(finding("extension", "extension", "fail", "With one piece gone nothing holds the master point at all."));
   else if (worstDropM > rules.extensionFailM)
     findings.push(finding("extension", "extension", "fail", `A piece failing drops the master point ${(worstDropM * 100).toFixed(0)} cm: a serious shock load.`));
   else if (worstDropM > rules.extensionWarnM)
@@ -384,9 +416,9 @@ export function analyseAnchor(anchor: Anchor, options: AnalysisOptions = {}): An
     findings,
     breaks,
     worstDropM,
-    category: redundancy.category,
     goodPieceCount: counted.length,
-    requiredGoodPieces: redundancy.required,
+    strength,
+    reliesOn,
     ...letterScores(findings),
     loadModelNote: LOAD_MODEL_NOTE,
   };

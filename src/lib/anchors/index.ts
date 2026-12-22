@@ -4,11 +4,13 @@
 export * from "./types";
 export type { Vec3 } from "./vec";
 export { DEFAULT_RULES, type AnchorRules } from "./rules";
-export { camFitsWidth, type CamFit, type CamSpec, type NutSpec } from "./pieces";
-export { analyseAnchor, breakPiece, LOAD_MODEL_NOTE, type AnalysisOptions, type AnchorAnalysis, type BreakResult } from "./analysis";
+export { camFitsWidth, hexFitsWidth, isBomberStone, tricamFitsWidth, type CamFit, type CamSpec, type HexSpec, type NutSpec, type TricamSpec } from "./pieces";
+export { hornFromSize, hornSize, slingChockstone, slingHorn, type HornShape, type StoneShape, type Wrap } from "./features";
+export { NOMINAL_KN, STRENGTH_SOURCES, type StrengthBasis, type StrengthSource } from "./strengths";
+export { analyseAnchor, breakPiece, LOAD_MODEL_NOTE, type AnalysisOptions, type AnchorAnalysis, type BreakResult, type PieceStrength, type StrengthSummary } from "./analysis";
 export type { ArmState, LoadedState } from "./mechanics";
 export { tieRig, type RigRequest } from "./rigging";
-export { crackDirection, pointOnCrack, randomFace, DEFAULT_RACK, type Crack, type Face, type FaceBolt, type Horn, type IcePatch, type Rack, type Terrain } from "./face";
+export { crackDirection, pointOnCrack, randomFace, DEFAULT_RACK, type Crack, type Face, type FaceBolt, type FaceStone, type Horn, type IcePatch, type Rack, type Terrain } from "./face";
 export { generateAnchor, type GeneratedAnchor, type GenerateOptions, type Strategy } from "./generator";
 export { buildSteps, type BuildStep, type BuildStepKind } from "./steps";
 export { DISCLAIMER, PRESETS, presetById, type Preset, type PresetId } from "./presets";

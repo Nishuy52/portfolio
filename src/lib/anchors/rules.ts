@@ -21,15 +21,15 @@ export interface AnchorRules {
   armAngleWarnDeg: number;
   armAngleFailDeg: number;
   /**
-   * How many GOOD pieces, each pulled in a direction it holds, make the
-   * anchor redundant. Basis: the common "2 bombproof bolts, 3 trad pieces".
-   *  - bolts: enough good bolts on their own.
-   *  - ice: two good pieces in ice (screws, V-thread), or one plus a bolt.
-   *  - natural: a slung horn plus a good bolt. Horns without a bolt count as trad.
-   *  - trad: anything else.
-   * Extra pieces never count against an anchor that is already redundant.
+   * Strength (Jason, SPEC 14 item 8). Two pieces of ANY type are enough if
+   * each holds minStrongKn and together they hold minTotalKn. If they do not,
+   * minPiecesWhenWeak pieces are needed, still holding minTotalKn together.
+   * Only good placements pulled the right way count; marginal and poor ones
+   * are credited with nothing.
    */
-  minGoodPieces: { bolts: number; ice: number; natural: number; trad: number };
+  minStrongKn: number;
+  minTotalKn: number;
+  minPiecesWhenWeak: number;
   /**
    * Extension: how far the master point DROPS along the load direction when
    * one piece fails (the distance that turns into a shock load).
@@ -59,7 +59,9 @@ export interface AnchorRules {
 export const DEFAULT_RULES: AnchorRules = {
   armAngleWarnDeg: 60,
   armAngleFailDeg: 90,
-  minGoodPieces: { bolts: 2, ice: 2, natural: 2, trad: 3 },
+  minStrongKn: 10,
+  minTotalKn: 20,
+  minPiecesWhenWeak: 3,
   extensionWarnM: 0.1,
   extensionFailM: 0.3,
   shareImbalanceWarnRatio: 2,
@@ -70,7 +72,7 @@ export const DEFAULT_RULES: AnchorRules = {
 };
 
 export function withRules(overrides?: Partial<AnchorRules>): AnchorRules {
-  return { ...DEFAULT_RULES, ...overrides, minGoodPieces: { ...DEFAULT_RULES.minGoodPieces, ...overrides?.minGoodPieces } };
+  return { ...DEFAULT_RULES, ...overrides };
 }
 
 /**
@@ -84,6 +86,14 @@ export function withRules(overrides?: Partial<AnchorRules>): AnchorRules {
  *    95° of straight out, i.e. not pulled into the rock).
  *  - horn: sling stays on for pulls within 60° of straight down; it can roll
  *    or lift off for anything steeper or upward.
+ *  - hex: as a nut.
+ *  - tricam in a vertical or diagonal crack: set for one direction, like a nut
+ *    (30°). In a horizontal crack the sling leaves over the lip, so it holds
+ *    from straight down round to straight out, not up (60° either side of
+ *    halfway between).
+ *  - chockstone: the sling goes right round and the walls trap it, so a big
+ *    solid stone holds any pull; any lesser stone is only trusted downward
+ *    (60°), because an upward pull could lift it out.
  *  - V-thread: holds down, sideways and outward (95° of down), not upward.
  *  - ice screw: holds any pull at least 60° away from straight out along its
  *    own axis (loaded in shear), so down, sideways and up along the face.
@@ -92,7 +102,10 @@ export const DIRECTIONAL_TOLERANCE = {
   nutHalfAngleDeg: 30,
   camVerticalHalfAngleDeg: 45,
   camHorizontalHalfAngleDeg: 95,
+  tricamHalfAngleDeg: 30,
+  tricamHorizontalHalfAngleDeg: 60,
   hornHalfAngleDeg: 60,
+  looseStoneHalfAngleDeg: 60,
   vThreadHalfAngleDeg: 95,
   screwMinAngleFromOutDeg: 60,
 } as const;
@@ -108,6 +121,32 @@ export const DIRECTIONAL_TOLERANCE = {
  */
 export const CAM_EXPANSION_BANDS = { min: 0.05, goodLow: 0.15, goodHigh: 0.5, max: 0.75 } as const;
 
+/**
+ * Tricam: how much of its range is used, 0 smallest to 1 largest. Judgement
+ * values that keep off both ends of the rails.
+ */
+export const TRICAM_BANDS = { min: 0.05, goodLow: 0.15, goodHigh: 0.8, max: 0.95 } as const;
+
+/**
+ * Hexes come in steps, so they are set where a crack narrows to fit: a
+ * constriction is taken to be up to this much narrower than the crack.
+ */
+export const CONSTRICTION_TAPER = 0.1;
+
+/**
+ * Natural features (metres), all judgement values.
+ * A horn needs enough height above the sling to keep it on. A stone may be
+ * the whole anchor only if it is at least this big; nobody can lift it out or
+ * shift it (roughly 100 kg and up).
+ */
+export const FEATURE_RULES = {
+  minHornHeightM: 0.05,
+  goodHornHeightM: 0.08,
+  strongHornM: 0.1,
+  strongStoneM: 0.2,
+  largeStone: { width: 0.5, depth: 0.3, height: 0.3 },
+} as const;
+
 /** Ice placement rules (illustrative, Jason to review). */
 export const ICE_RULES = {
   /** Screws shorter than this rate at best marginal. */
@@ -121,16 +160,24 @@ export const ICE_RULES = {
   vThreadDrillScrewCm: 19,
 } as const;
 
+/**
+ * Loop length (laid flat) lost per arm to the master-point knot and its loop.
+ * The figure-eight, the default, is measured from the gear builder's knot in
+ * 7 mm cord; the overhand is an estimate.
+ */
+export const MASTER_KNOT_M = { "figure-eight": 0.53, overhand: 0.35 } as const;
+
 /** Rigging geometry constants (illustrative judgement values, metres). */
 export const RIGGING_GEOMETRY = {
   /** Cord used up by the bend that joins a cordelette into a loop. */
-  cordeletteBendM: 0.3,
-  /** Pre-equalised rigs: loop length (laid flat) lost per arm to the master-point knot and its loop. */
-  masterKnotPerArmM: 0.2,
+  cordeletteBendM: 0.45,
   /** Quad and sliding-X: loop length (laid flat) lost to each limiter knot. */
   limiterKnotM: 0.08,
-  /** Sling length used passing around a horn (laid flat). */
-  hornWrapM: 0.15,
+  /** Widest angle between the strands of a sling round a horn or stone (degrees); as for arms. */
+  maxStrandAngleDeg: 60,
+  /** Clear space needed behind a horn for a sling, and behind a stone to push a bight of cord down. */
+  minHornGapM: 0.01,
+  minThreadGapM: 0.015,
   /** How much further an arm can run past its equalised length before a limiter knot stops it. */
   limiterAllowanceM: 0.05,
   /** Slack left in a backup arm. */

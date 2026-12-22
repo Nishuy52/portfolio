@@ -1,20 +1,27 @@
 // Piece constructors, qualitative ratings and directional capability.
 
-import { CAM_EXPANSION_BANDS, DIRECTIONAL_TOLERANCE, ICE_RULES, RIGGING_GEOMETRY } from "./rules";
+import { slingChockstone, slingHorn, hornSize, type HornShape, type StoneShape } from "./features";
+import { CAM_EXPANSION_BANDS, CONSTRICTION_TAPER, DIRECTIONAL_TOLERANCE, FEATURE_RULES, ICE_RULES, TRICAM_BANDS } from "./rules";
+import { NOMINAL_KN } from "./strengths";
 import type {
   BoltKind,
   BoltPiece,
   CamPiece,
+  ChockstonePiece,
   CrackOrientation,
   Directionality,
+  HexPiece,
   HornSlingPiece,
   IceScrewPiece,
+  MasterKnot,
   NutPiece,
   Piece,
   Rating,
+  SoftGood,
+  TricamPiece,
   VThreadPiece,
 } from "./types";
-import { angleDeg, vec, type Vec3 } from "./vec";
+import { angleDeg, normalize, vec, type Vec3 } from "./vec";
 
 const RANK: Record<Rating, number> = { good: 2, marginal: 1, poor: 0 };
 export const ratingRank = (r: Rating) => RANK[r];
@@ -47,6 +54,7 @@ export interface CamSpec {
   minMm: number;
   /** Fully open width (mm). */
   maxMm: number;
+  strengthKn: number;
 }
 
 export interface CamFit {
@@ -108,6 +116,8 @@ export function makeCam(
     rating,
     ratingReasons: reasons,
     holds,
+    nominalKn: o.cam.strengthKn,
+    strengthBasis: "cam",
   };
 }
 
@@ -116,6 +126,7 @@ export interface NutSpec {
   label: string;
   minMm: number;
   maxMm: number;
+  strengthKn: number;
 }
 
 export function makeNut(
@@ -135,17 +146,20 @@ export function makeNut(
     rating: shallow ? "poor" : o.crackQuality,
     ratingReasons: [`set ${o.setDirection === "down" ? "for a downward pull" : "for an upward pull (opposed)"} in a constriction`, shallow ? "crack too shallow for the nut to seat fully" : `${o.crackQuality} rock`],
     holds: { kind: "cone", axis: o.setDirection === "down" ? DOWN : UP, halfAngleDeg: DIRECTIONAL_TOLERANCE.nutHalfAngleDeg },
+    nominalKn: o.nut.strengthKn,
+    strengthBasis: "nut",
   };
 }
 
 export function makeIceScrew(o: Common & { lengthCm: number; iceThicknessCm: number; iceQuality: Rating }): IceScrewPiece {
   const reasons: string[] = [];
+  const short = o.lengthCm < ICE_RULES.minGoodScrewCm;
   let rating: Rating = o.iceQuality;
   if (o.iceQuality !== "good") reasons.push(`${o.iceQuality} ice`);
   if (o.iceThicknessCm < o.lengthCm + ICE_RULES.screwThicknessMarginCm) {
     rating = "poor";
     reasons.push("ice thinner than the screw");
-  } else if (o.lengthCm < ICE_RULES.minGoodScrewCm) {
+  } else if (short) {
     rating = worstRating(rating, "marginal");
     reasons.push("short screw");
   }
@@ -161,6 +175,8 @@ export function makeIceScrew(o: Common & { lengthCm: number; iceThicknessCm: num
     rating,
     ratingReasons: reasons,
     holds: { kind: "shear", outAxis: OUT, minAngleFromOutDeg: DIRECTIONAL_TOLERANCE.screwMinAngleFromOutDeg },
+    nominalKn: short ? NOMINAL_KN.shortIceScrew : NOMINAL_KN.iceScrew,
+    strengthBasis: short ? "ice-screw-short" : "ice-screw",
   };
 }
 
@@ -179,6 +195,8 @@ export function makeVThread(o: Common & { iceThicknessCm: number; iceQuality: Ra
     rating,
     ratingReasons: reasons,
     holds: { kind: "cone", axis: DOWN, halfAngleDeg: DIRECTIONAL_TOLERANCE.vThreadHalfAngleDeg },
+    nominalKn: NOMINAL_KN.vThread,
+    strengthBasis: "v-thread",
   };
 }
 
@@ -193,21 +211,146 @@ export function makeBolt(o: Common & { boltKind: BoltKind; condition: Rating }):
     rating: o.condition,
     ratingReasons: [`${o.boltKind} bolt in ${o.condition} condition`],
     holds: { kind: "omni" },
+    nominalKn: NOMINAL_KN.bolt,
+    strengthBasis: "bolt",
   };
 }
 
-export function makeHornSling(o: Common & { hornQuality: Rating; slingM: number }): HornSlingPiece {
+export interface HexSpec {
+  id: string;
+  label: string;
+  /** Widths each pair of faces seats in (mm). */
+  narrowMm: readonly [number, number];
+  wideMm: readonly [number, number];
+  strengthKn: number;
+}
+
+/**
+ * Seat of a hex in a crack that narrows by up to CONSTRICTION_TAPER, widest
+ * seat first. Null if neither pair of faces fits.
+ */
+export function hexFitsWidth(hex: HexSpec, widthMm: number): { side: "narrow" | "wide"; seatMm: number } | null {
+  const tightest = widthMm * (1 - CONSTRICTION_TAPER);
+  for (const [side, [min, max]] of [["narrow", hex.narrowMm], ["wide", hex.wideMm]] as const) {
+    const seatMm = Math.min(widthMm, max);
+    if (seatMm >= min && seatMm >= tightest) return { side, seatMm };
+  }
+  return null;
+}
+
+/** Like a nut, a hex needs a constriction below it; single hexes are not set for an upward pull. */
+export function makeHex(o: Common & { hex: HexSpec; widthMm: number; crackQuality: Rating; crackDepthMm: number }): HexPiece | null {
+  const seat = hexFitsWidth(o.hex, o.widthMm);
+  if (!seat) return null;
+  const shallow = o.crackDepthMm < o.hex.wideMm[1];
+  return {
+    type: "hex",
+    id: o.id,
+    position: o.position,
+    featureId: o.featureId,
+    sizeLabel: o.hex.label,
+    ...seat,
+    widthMm: o.widthMm,
+    rating: shallow ? "poor" : o.crackQuality,
+    ratingReasons: [`seated on its ${seat.side} faces in a constriction`, shallow ? "crack too shallow for the hex to sit fully inside" : `${o.crackQuality} rock`],
+    holds: { kind: "cone", axis: DOWN, halfAngleDeg: DIRECTIONAL_TOLERANCE.nutHalfAngleDeg },
+    nominalKn: o.hex.strengthKn,
+    strengthBasis: "hex",
+  };
+}
+
+export type TricamSpec = CamSpec;
+
+/** Whether a tricam, set as a cam, spans a crack, and how well. See TRICAM_BANDS. */
+export function tricamFitsWidth(tricam: TricamSpec, widthMm: number): { used: number; rating: Rating | null } {
+  const used = (widthMm - tricam.minMm) / (tricam.maxMm - tricam.minMm);
+  const b = TRICAM_BANDS;
+  if (used < b.min || used > b.max) return { used, rating: null };
+  return { used, rating: used >= b.goodLow && used <= b.goodHigh ? "good" : "marginal" };
+}
+
+export function makeTricam(
+  o: Common & { tricam: TricamSpec; widthMm: number; crackOrientation: CrackOrientation; crackQuality: Rating; crackDepthMm: number },
+): TricamPiece | null {
+  const fit = tricamFitsWidth(o.tricam, o.widthMm);
+  if (!fit.rating) return null;
+  const shallow = o.crackDepthMm < o.tricam.maxMm;
+  const horizontal = o.crackOrientation === "horizontal";
+  return {
+    type: "tricam",
+    id: o.id,
+    position: o.position,
+    featureId: o.featureId,
+    sizeLabel: o.tricam.label,
+    widthMm: o.widthMm,
+    used: fit.used,
+    crackOrientation: o.crackOrientation,
+    rating: shallow ? "poor" : worstRating(fit.rating, o.crackQuality),
+    ratingReasons: [`camming at ${Math.round(fit.used * 100)}% of its range`, shallow ? "crack too shallow for the tricam to sit fully inside" : `${o.crackQuality} rock`],
+    holds: horizontal
+      ? { kind: "cone", axis: normalize(vec(0, -1, 1)), halfAngleDeg: DIRECTIONAL_TOLERANCE.tricamHorizontalHalfAngleDeg }
+      : { kind: "cone", axis: DOWN, halfAngleDeg: DIRECTIONAL_TOLERANCE.tricamHalfAngleDeg },
+    nominalKn: o.tricam.strengthKn,
+    strengthBasis: "tricam",
+  };
+}
+
+/** Null when this sling cannot be used on this horn: too short for the girth, too wide an angle, no gap, or nothing to hold it on. */
+export function makeHornSling(o: Common & { hornQuality: Rating; shape: HornShape; slingM: number }): HornSlingPiece | null {
+  const size = hornSize(o.shape);
+  if (size.height < FEATURE_RULES.minHornHeightM) return null;
+  const fit = slingHorn(o.shape, o.slingM);
+  if (!fit) return null;
+  const low = size.height < FEATURE_RULES.goodHornHeightM;
+  const small = Math.min(size.width, size.depth) < FEATURE_RULES.strongHornM;
   return {
     type: "horn-sling",
     id: o.id,
     position: o.position,
     featureId: o.featureId,
     hornQuality: o.hornQuality,
-    slingM: o.slingM,
-    slingReachM: o.slingM - RIGGING_GEOMETRY.hornWrapM,
-    rating: o.hornQuality,
-    ratingReasons: [`${o.hornQuality} horn, slung with a ${Math.round(o.slingM * 100)} cm sling`],
+    shape: o.shape,
+    sling: { kind: "sling", lengthM: o.slingM },
+    slingReachM: fit.reachM,
+    strandAngleDeg: fit.strandAngleDeg,
+    rating: low ? worstRating(o.hornQuality, "marginal") : o.hornQuality,
+    ratingReasons: [
+      `${o.hornQuality} horn, ${Math.round(size.width * 100)} cm across, slung with a ${Math.round(o.slingM * 100)} cm sling`,
+      ...(low ? ["too low to be sure the sling stays on"] : []),
+    ],
     holds: { kind: "cone", axis: DOWN, halfAngleDeg: DIRECTIONAL_TOLERANCE.hornHalfAngleDeg },
+    nominalKn: small ? NOMINAL_KN.smallHorn : NOMINAL_KN.horn,
+    strengthBasis: small ? "horn-small" : "horn",
+  };
+}
+
+/** A stone that may be a whole anchor by itself: large, well wedged, in sound rock. */
+export function isBomberStone(p: Pick<ChockstonePiece, "shape" | "wedging" | "rockQuality">): boolean {
+  const min = FEATURE_RULES.largeStone;
+  return p.shape.width >= min.width && p.shape.depth >= min.depth && p.shape.height >= min.height && p.wedging === "good" && p.rockQuality === "good";
+}
+
+/** Null when the cord cannot be threaded behind the stone or is too short to go round it. */
+export function makeChockstone(o: Common & { shape: StoneShape; wedging: Rating; rockQuality: Rating; material: SoftGood; knot?: MasterKnot }): ChockstonePiece | null {
+  const fit = slingChockstone(o.shape, o.material, o.knot ?? "figure-eight");
+  if (!fit) return null;
+  const small = Math.min(o.shape.width, o.shape.depth, o.shape.height) < FEATURE_RULES.strongStoneM;
+  return {
+    type: "chockstone",
+    id: o.id,
+    position: o.position,
+    featureId: o.featureId,
+    shape: o.shape,
+    wedging: o.wedging,
+    rockQuality: o.rockQuality,
+    sling: o.material,
+    slingReachM: fit.reachM,
+    strandAngleDeg: fit.strandAngleDeg,
+    rating: worstRating(o.wedging, o.rockQuality),
+    ratingReasons: [`${Math.round(o.shape.width * 100)} cm stone`, `${o.wedging} wedging`, `${o.rockQuality} rock`],
+    holds: isBomberStone(o) ? { kind: "omni" } : { kind: "cone", axis: DOWN, halfAngleDeg: DIRECTIONAL_TOLERANCE.looseStoneHalfAngleDeg },
+    nominalKn: small ? NOMINAL_KN.smallChockstone : NOMINAL_KN.chockstone,
+    strengthBasis: small ? "chockstone-small" : "chockstone",
   };
 }
 

@@ -13,7 +13,12 @@ export type BuildStepKind =
   | "tie-master-point"
   | "clip-master-point"
   | "tension-opposed"
-  | "clip-belay";
+  | "clip-belay"
+  | "thread-chockstone"
+  | "tie-munter"
+  | "lock-gate"
+  | "flip-check"
+  | "take-in-rope";
 
 export interface BuildStep {
   index: number;
@@ -22,6 +27,8 @@ export interface BuildStep {
   pieceIds: string[];
   text: string;
 }
+
+const THREAD_STONE = "Check the stone is wedged solid, then push a bight down behind it and bring both ends together in front.";
 
 function placeText(p: Piece): string {
   switch (p.type) {
@@ -34,7 +41,13 @@ function placeText(p: Piece): string {
     case "bolt":
       return `Check the ${p.boltKind} bolt and hanger.`;
     case "horn-sling":
-      return `Test the horn, then drop a ${Math.round(p.slingM * 100)} cm sling over it.`;
+      return `Test the horn, then drop a ${Math.round(p.sling.lengthM * 100)} cm sling over it.`;
+    case "hex":
+      return `Seat a ${p.sizeLabel} above the constriction on its ${p.side} faces and set it with a downward tug.`;
+    case "tricam":
+      return `Set a ${p.sizeLabel} with its point in a dimple or edge and tug the sling so it cams.`;
+    case "chockstone":
+      return THREAD_STONE;
     case "v-thread":
       return "Drill two holes that meet in solid ice, thread the cord and tie it.";
   }
@@ -48,18 +61,21 @@ export function buildSteps(anchor: Anchor): BuildStep[] {
   const main = anchor.pieces.filter((p) => !opposed.includes(p.id));
   const ids = main.map((p) => p.id);
 
-  for (const p of main) {
+  const loneStone = r.kind === "slung-chockstone";
+  if (loneStone) step("thread-chockstone", ids, THREAD_STONE);
+  else for (const p of main) {
     step("place-piece", [p.id], placeText(p));
     step("clip-piece", [p.id], "Clip a carabiner to it.");
   }
 
   if ("arms" in r) {
-    const soft = r.material.kind === "sling" ? "sling" : "cordelette";
-    step("attach-rigging", ids, `Clip the ${soft} through every piece.`);
-    const equalised = r.arms.filter((a) => a.role === "loaded").map((a) => a.pieceId);
-    step("equalise", equalised, "Pull the strands down between the pieces, toward the expected load.");
-    const knot = r.kind === "cordelette" ? r.masterPointKnot : "overhand";
-    step("tie-master-point", ids, `Tie ${knot === "overhand" ? "an overhand" : "a figure-eight"} on a bight: this loop is the master point.`);
+    if (!loneStone) {
+      const soft = r.material.kind === "sling" ? "sling" : "cordelette";
+      step("attach-rigging", ids, `Clip the ${soft} through every piece.`);
+      const equalised = r.arms.filter((a) => a.role === "loaded").map((a) => a.pieceId);
+      if (equalised.length > 1) step("equalise", equalised, "Pull the strands down between the pieces, toward the expected load.");
+    }
+    step("tie-master-point", ids, `Tie ${r.masterPointKnot === "overhand" ? "an overhand" : "a figure-eight"} on a bight: this loop is the master point.`);
   } else if (r.kind === "quad") {
     step("tie-limiters", ids, "Double the loop into four strands and tie an overhand near each end.");
     step("attach-rigging", ids, "Clip one end to each piece.");
@@ -72,7 +88,9 @@ export function buildSteps(anchor: Anchor): BuildStep[] {
   const biners = anchor.masterPoint.carabiners;
   if (biners.length) {
     const what = biners.some((c) => c.locking)
-      ? "a locking carabiner"
+      ? biners.some((c) => c.locking && c.hms)
+        ? "a locking HMS carabiner"
+        : "a locking carabiner"
       : biners.length === 1
         ? "a non-locking carabiner"
         : anchor.masterPoint.gatesOpposed
@@ -88,6 +106,11 @@ export function buildSteps(anchor: Anchor): BuildStep[] {
     step("tension-opposed", [id], "Tie it snugly up to the master point so it holds an upward pull.");
   }
 
-  if (biners.length) step("clip-belay", [], "Clip in, check the whole anchor, then set up the belay.");
+  if (anchor.belay === "munter" && biners.length) {
+    step("tie-munter", [], "Tie a Munter hitch on it one-handed: clip the rope, flick a loop into the strand behind, turn it and clip it.");
+    step("lock-gate", [], "Lock the gate, with the brake strand on the spine side.");
+    step("flip-check", [], "Pull each strand in turn: the hitch should roll through the carabiner and back.");
+    step("take-in-rope", [], "Take in the slack until the second is tight, never letting go of the brake strand.");
+  } else if (biners.length) step("clip-belay", [], "Clip in, check the whole anchor, then set up the belay.");
   return steps;
 }

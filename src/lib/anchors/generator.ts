@@ -5,16 +5,21 @@
 
 import { analyseAnchor, type AnalysisOptions, type AnchorAnalysis } from "./analysis";
 import { DEFAULT_RACK, pointOnCrack, type Face, type Rack } from "./face";
-import { DOWN, makeBolt, makeCam, makeHornSling, makeIceScrew, makeNut, makeVThread, ratingRank } from "./pieces";
+import { flatLengthM } from "./features";
+import { DOWN, makeBolt, makeCam, makeChockstone, makeHex, makeHornSling, makeIceScrew, makeNut, makeTricam, makeVThread, ratingRank } from "./pieces";
 import { seededRandom, shuffled } from "./random";
 import { materialProblem, tieRig } from "./rigging";
-import { DIRECTIONAL_TOLERANCE, ICE_RULES, RIGGING_GEOMETRY, type AnchorRules } from "./rules";
+import { DIRECTIONAL_TOLERANCE, ICE_RULES, RIGGING_GEOMETRY, withRules, type AnchorRules } from "./rules";
 import { buildSteps, type BuildStep } from "./steps";
 import type { Anchor, Finding, MasterPoint, Piece, RiggingKind, SoftGood, Verdict } from "./types";
 import { angleDeg, distance, vec, type Vec3 } from "./vec";
 
-/** Kind of anchor to look for. "mixed" is three or more pieces of anything, and covers trad. */
-export type Strategy = "bolts" | "ice" | "horn-bolt" | "mixed";
+/**
+ * Kind of anchor to look for. "mixed" is two or more pieces of anything, and
+ * covers trad. "chockstone" is a stone on its own, and is only chosen over
+ * other rigs when they have real problems.
+ */
+export type Strategy = "bolts" | "ice" | "horn-bolt" | "mixed" | "chockstone";
 
 export interface GenerateOptions {
   face: Face;
@@ -27,6 +32,10 @@ export interface GenerateOptions {
   /** Restrict how two pieces are joined; default quad first, then sliding-X, then cordelette. */
   rigging?: RiggingKind;
   rules?: Partial<AnchorRules>;
+  /** Fewest load-sharing pieces a "mixed" rig may have. Default 2; it uses 3 when two are not strong enough. */
+  minPieces?: 2 | 3;
+  /** Belay the second on a Munter hitch, on a locking HMS carabiner. */
+  belay?: Anchor["belay"];
 }
 
 export interface GeneratedAnchor {
@@ -43,7 +52,7 @@ export interface GeneratedAnchor {
 /** Highest piece the belayer can place standing on the ledge (m above it). */
 const REACH_ABOVE_LEDGE_M = 2.2;
 const SITE_SPACING_M = 0.28;
-/** Cap on main placements considered for three-piece rigs (120 combinations). */
+/** Cap on main placements considered for a "mixed" rig (120 combinations). */
 const MAX_MIXED_SITES = 10;
 /** How many of the best rigs get a try with an opposed nut added. */
 const OPPOSED_TRIES = 10;
@@ -53,12 +62,15 @@ interface Placement {
   gear: string | null;
   make: (id: string) => Piece;
 }
-/** A spot on the face, with the ways to fill it, best first. */
+/** A spot on the face, with the ways to fill it: best placement first, then strength, then preference. */
 interface Site {
   position: Vec3;
   featureId: string;
   options: Placement[];
 }
+
+/** A stone is tied off with its own cord, so nothing more comes off the rack. */
+const NO_MATERIAL: SoftGood = { kind: "sling", lengthM: 0 };
 
 interface Attempt {
   strategy: Strategy;
@@ -81,8 +93,12 @@ export function generateAnchor(options: GenerateOptions): GeneratedAnchor {
 
   const masterPoint: MasterPoint =
     rack.lockers > 0
-      ? { carabiners: [{ locking: true }], gatesOpposed: false }
+      ? { carabiners: [{ locking: true, ...(options.belay ? { hms: true } : {}) }], gatesOpposed: false }
       : { carabiners: Array.from({ length: Math.min(2, rack.nonLockers) }, () => ({ locking: false })), gatesOpposed: rack.nonLockers >= 2 };
+
+  const rules = withRules(options.rules);
+  /** Icy cracks spit cams and nuts out; tricams and hexes bite better. */
+  const preferred = (p: Piece) => face.terrain !== "mixed" || (p.type !== "cam" && p.type !== "nut");
 
   // ---- Where gear could go --------------------------------------------------
 
@@ -92,7 +108,7 @@ export function generateAnchor(options: GenerateOptions): GeneratedAnchor {
     options: optionsForSite
       .flatMap((o) => {
         const sample = o.make("sample");
-        return sample ? [{ gear: o.gear, make: (id: string) => ({ ...sample, id }), rank: ratingRank(sample.rating) }] : [];
+        return sample ? [{ gear: o.gear, make: (id: string) => ({ ...sample, id }), rank: ratingRank(sample.rating) * 4 + (sample.nominalKn >= rules.minStrongKn ? 2 : 0) + (preferred(sample) ? 1 : 0) }] : [];
       })
       .sort((a, b) => b.rank - a.rank),
   });
@@ -115,8 +131,22 @@ export function generateAnchor(options: GenerateOptions): GeneratedAnchor {
         make: (id: string) =>
           makeCam({ id, position, featureId: c.id, cam, widthMm: c.widthMm, crackOrientation: c.orientation, crackQuality: c.quality, crackDepthMm: c.depthMm }),
       }));
-      const nuts = nutOptions(c, position, "down");
-      crackSites.push(site(position, c.id, random() < 0.5 ? [...nuts, ...cams] : [...cams, ...nuts]));
+      const tricams = rack.tricams.map((tricam, i) => ({
+        gear: `tricam:${i}`,
+        make: (id: string) =>
+          makeTricam({ id, position, featureId: c.id, tricam, widthMm: c.widthMm, crackOrientation: c.orientation, crackQuality: c.quality, crackDepthMm: c.depthMm }),
+      }));
+      // Hexes seat like nuts, where the crack narrows below them.
+      const hexes =
+        c.orientation === "horizontal" || c.constriction === "none" || c.constriction === "up"
+          ? []
+          : rack.hexes.map((hex, i) => ({
+              gear: `hex:${i}`,
+              make: (id: string) => makeHex({ id, position, featureId: c.id, hex, widthMm: c.widthMm, crackQuality: c.quality, crackDepthMm: c.depthMm }),
+            }));
+      const active = [...(face.terrain === "mixed" ? tricams : []), ...cams];
+      const passive = [...hexes, ...nutOptions(c, position, "down")];
+      crackSites.push(site(position, c.id, random() < 0.5 ? [...passive, ...active] : [...active, ...passive]));
       opposedSites.push(site(position, c.id, nutOptions(c, position, "up")));
     }
   }
@@ -126,7 +156,13 @@ export function generateAnchor(options: GenerateOptions): GeneratedAnchor {
   // Shortest sling first: it only has to reach a carabiner.
   const slings = rack.slingsM.map((m, i) => ({ m, gear: `sling:${i}` })).sort((a, b) => a.m - b.m);
   const hornSites = face.horns.map((h) =>
-    site(h.position, h.id, slings.filter((s) => s.m >= 0.6).map((s) => ({ gear: s.gear, make: (id) => makeHornSling({ id, position: h.position, featureId: h.id, hornQuality: h.quality, slingM: s.m }) }))),
+    site(h.position, h.id, slings.map((s) => ({ gear: s.gear, make: (id) => makeHornSling({ id, position: h.position, featureId: h.id, hornQuality: h.quality, shape: h.shape, slingM: s.m }) }))),
+  );
+  const cords = rack.cordelettesM.map((lengthM, i) => ({ material: { kind: "cordelette" as const, lengthM }, gear: `cord:${i}` })).sort((a, b) => a.material.lengthM - b.material.lengthM);
+  // Anything that goes round a stone will do, shortest first.
+  const loops = [...slings.map((s) => ({ material: { kind: "sling" as const, lengthM: s.m }, gear: s.gear })), ...cords].sort((a, b) => flatLengthM(a.material) - flatLengthM(b.material));
+  const stoneSites = face.chockstones.map((c) =>
+    site(c.position, c.id, loops.map((l) => ({ gear: l.gear, make: (id) => makeChockstone({ id, position: c.position, featureId: c.id, shape: c.shape, wedging: c.wedging, rockQuality: c.rockQuality, material: l.material }) }))),
   );
   const canThread = rack.vThreadKit && rack.screwsCm.some((l) => l >= ICE_RULES.vThreadDrillScrewCm);
   const icePairs = face.ice.map((patch) => {
@@ -169,14 +205,19 @@ export function generateAnchor(options: GenerateOptions): GeneratedAnchor {
   /** What is left to tie with, in the order to try it: cord first for a cordelette rig, slings first otherwise. */
   const materialsLeft = (used: Set<string>, kind: RiggingKind): SoftGood[] => {
     const sewn = slings.filter((s) => !used.has(s.gear)).map((s) => ({ kind: "sling" as const, lengthM: s.m }));
-    const cord = [...rack.cordelettesM].sort((a, b) => a - b).map((lengthM) => ({ kind: "cordelette" as const, lengthM }));
+    const cord = cords.filter((c) => !used.has(c.gear)).map((c) => c.material);
     return kind === "cordelette" ? [...cord, ...sewn] : [...sewn, ...cord];
   };
 
-  /** Failures first, then warnings, then fewer pieces, simpler rigging and a sensible angle. */
+  /**
+   * Failures first, then warnings, then fewer pieces, simpler rigging, gear
+   * that suits the ground and a sensible angle. Standing on an accepted
+   * exception costs more than one warning, so a lone stone never beats a
+   * redundant anchor that is sound or nearly so.
+   */
   function scoreOf(anchor: Anchor, analysis: AnchorAnalysis, preference: number): number {
     const count = (severity: Finding["severity"]) => analysis.findings.filter((f) => f.severity === severity).length;
-    return count("fail") * 10000 + count("warn") * 100 + anchor.pieces.length * 4 + preference * 2 + analysis.armAngleDeg / 100;
+    return count("fail") * 10000 + count("accepted") * 75 + count("warn") * 100 + anchor.pieces.filter((p) => !preferred(p)).length * 2 + anchor.pieces.length * 4 + preference * 2 + analysis.armAngleDeg / 100;
   }
 
   const attempts: Attempt[] = [];
@@ -199,10 +240,10 @@ export function generateAnchor(options: GenerateOptions): GeneratedAnchor {
     let best: Attempt | null = null;
     // Preferred rigging, shortest material and narrowest angle first: the first pass wins.
     search: for (const [k, kind] of kinds.entries())
-      for (const material of materialsLeft(gear, kind)) {
+      for (const material of kind === "slung-chockstone" ? [NO_MATERIAL] : materialsLeft(gear, kind)) {
         let longEnough = false;
         for (const targetAngleDeg of RIGGING_GEOMETRY.targetArmAnglesDeg) {
-          const anchor = tieRig({ pieces, kind, material, loadDirection, masterPoint, targetAngleDeg, roles });
+          const anchor = tieRig({ pieces, kind, material, loadDirection, masterPoint, targetAngleDeg, roles, belay: options.belay });
           if (!anchor) continue;
           const tooShort = materialProblem(anchor) !== null;
           if (tooShort && best) continue;
@@ -230,25 +271,33 @@ export function generateAnchor(options: GenerateOptions): GeneratedAnchor {
       else if (usable([lowScrew, highScrew]).length === 2) attempt("ice", [lowScrew, highScrew], pairKinds);
     }
 
-  if (wants("mixed") && !attempts.some((a) => a.analysis.verdict === "pass")) {
-    const sites = shuffled(usable([...crackSites, ...hornSites, ...boltSites, ...icePairs.flatMap((p) => [p.lowScrew, p.highScrew])]), random).slice(0, MAX_MIXED_SITES);
-    const tried: { sites: Site[]; result: Attempt }[] = [];
-    for (let n = Math.min(3, sites.length); n > 0; n--) {
+  if (wants("chockstone")) for (const s of usable(stoneSites)) attempt("chockstone", [s], ["slung-chockstone"]);
+
+  const redundantPass = () => attempts.some((a) => a.analysis.verdict === "pass" && !a.analysis.reliesOn);
+  /** If nothing would hold an upward pull, try a nut set for one below the master point. */
+  function addOpposed(main: Site[], result: Attempt) {
+    const mp = result.analysis.masterPoint;
+    if (!mp || !result.analysis.findings.some((f) => f.check === "upward-pull" && f.severity !== "pass")) return;
+    for (const s of usable(opposedSites)) {
+      const pull = { x: mp.x - s.position.x, y: mp.y - s.position.y, z: mp.z - s.position.z };
+      if (distance(mp, s.position) >= RIGGING_GEOMETRY.minArmM && angleDeg(pull, vec(0, 1, 0)) <= DIRECTIONAL_TOLERANCE.nutHalfAngleDeg) attempt("mixed", main, ["cordelette"], s);
+    }
+  }
+
+  if (wants("mixed") && !redundantPass()) {
+    const sites = shuffled(usable([...crackSites, ...hornSites, ...stoneSites, ...boltSites, ...icePairs.flatMap((p) => [p.lowScrew, p.highScrew])]), random).slice(0, MAX_MIXED_SITES);
+    for (const n of new Set([options.minPieces ?? 2, 3])) {
+      const tried: { sites: Site[]; result: Attempt }[] = [];
       for (const combo of combinations(sites, n)) {
         const result = attempt("mixed", combo, ["cordelette"]);
         if (result) tried.push({ sites: combo, result });
       }
-      if (tried.length) break; // Fewer pieces only when three cannot be placed.
+      tried.sort((a, b) => a.result.score - b.result.score);
+      for (const { sites: main, result } of tried.slice(0, OPPOSED_TRIES)) addOpposed(main, result);
+      if (redundantPass()) break;
     }
-    tried.sort((a, b) => a.result.score - b.result.score);
-    for (const { sites: main, result } of tried.slice(0, OPPOSED_TRIES)) {
-      if (!result.analysis.masterPoint || !result.analysis.findings.some((f) => f.check === "upward-pull" && f.severity !== "pass")) continue;
-      const mp = result.analysis.masterPoint;
-      for (const s of usable(opposedSites)) {
-        const pull = { x: mp.x - s.position.x, y: mp.y - s.position.y, z: mp.z - s.position.z };
-        if (distance(mp, s.position) >= RIGGING_GEOMETRY.minArmM && angleDeg(pull, vec(0, 1, 0)) <= DIRECTIONAL_TOLERANCE.nutHalfAngleDeg) attempt("mixed", main, ["cordelette"], s);
-      }
-    }
+    // Too few placements for any of that: show the best single piece, and why it is not enough.
+    if (!attempts.length) for (const s of sites) attempt("mixed", [s], ["cordelette"]);
   }
 
   const best = attempts.reduce<Attempt | null>((b, a) => (!b || a.score < b.score ? a : b), null);

@@ -8,6 +8,8 @@ import {
   generateAnchor,
   presetById,
   randomFace,
+  hornFromSize,
+  isBomberStone,
   type Anchor,
   type Face,
   type GeneratedAnchor,
@@ -18,7 +20,7 @@ import { holdsDirection } from "./pieces";
 import { seededRandom } from "./random";
 import { vec, type Vec3 } from "./vec";
 
-const EMPTY: Face = { cracks: [], horns: [], bolts: [], ice: [] };
+const EMPTY: Face = { cracks: [], horns: [], bolts: [], ice: [], chockstones: [] };
 const failing = (g: GeneratedAnchor) => [...new Set(g.findings.filter((f) => f.severity === "fail").map((f) => f.check))].sort();
 
 /**
@@ -40,9 +42,17 @@ function objections(anchor: Anchor): string[] {
 
   const good = main.filter((p) => p.rating === "good" && holdsDirection(p.holds, vec(mp.x - p.position.x, mp.y - p.position.y, 0)));
   if (good.length !== main.length) out.push("a piece is not good or is pulled the wrong way");
-  const strongPair = good.filter((p) => p.type === "bolt" || p.type === "ice-screw" || p.type === "v-thread").length >= 2;
-  const hornAndBolt = good.some((p) => p.type === "horn-sling") && good.some((p) => p.type === "bolt");
-  if (good.length < (strongPair || hornAndBolt ? 2 : 3)) out.push("not enough pieces");
+  const lone = anchor.pieces.length === 1 ? anchor.pieces[0] : null;
+  if (lone) {
+    const s = lone.type === "chockstone" ? lone.shape : null;
+    if (!s || lone.type !== "chockstone" || s.width < 0.5 || s.depth < 0.3 || s.height < 0.3 || lone.wedging !== "good" || lone.rockQuality !== "good") out.push("one piece that is not a bomber stone");
+    if (!a.reliesOn || a.serene.Redundant !== "accepted") out.push("a lone stone passed off as redundant");
+  } else {
+    const kn = good.map((p) => p.nominalKn).sort((x, y) => y - x);
+    if (kn.length < 2 || (kn[1] < 10 && kn.length < 3)) out.push("not enough pieces");
+    if (kn.reduce((x, y) => x + y, 0) < 20) out.push("not strong enough");
+    if (a.reliesOn || (a.serene.Redundant !== "pass" && a.serene.Redundant !== "info")) out.push("redundancy misreported");
+  }
 
   if (!anchor.masterPoint.carabiners.some((c) => c.locking) && !(anchor.masterPoint.carabiners.length >= 2 && anchor.masterPoint.gatesOpposed)) out.push("master point can unclip");
   if (r.kind === "sliding-x" && !r.limitersM) out.push("no limiter knots");
@@ -50,7 +60,7 @@ function objections(anchor: Anchor): string[] {
     const p = anchor.pieces.find((q) => q.id === arm.pieceId)!.position;
     if (arm.lengthM !== null && Math.hypot(p.x - mp.x, p.y - mp.y) > arm.lengthM + 1e-6) out.push("an arm does not reach the master point");
   }
-  for (const b of a.breaks) if (!b.holds || b.dropM > 0.1) out.push(`breaking ${b.pieceId} is not safe`);
+  if (!lone) for (const b of a.breaks) if (!b.holds || b.dropM > 0.1) out.push(`breaking ${b.pieceId} is not safe`);
   // Someone must hold an upward pull: a bolt, screw, horizontal cam or an opposed nut.
   if (!anchor.pieces.some((p) => p.rating === "good" && holdsDirection(p.holds, vec(0, 1, 0)))) out.push("nothing holds upward");
   return out;
@@ -62,6 +72,16 @@ describe("presets", () => {
     expect(g.findings.filter((f) => f.severity === "fail" || f.severity === "warn")).toEqual([]);
     expect(g.verdict).toBe("pass");
     expect(objections(g.anchor!)).toEqual([]);
+  });
+
+  it("chockstone-munter relies on one feature, on a figure-eight and a locking HMS", () => {
+    const g = presetById("chockstone-munter").build();
+    expect(g.anchor).toMatchObject({ belay: "munter", rigging: { kind: "slung-chockstone", masterPointKnot: "figure-eight" }, masterPoint: { carabiners: [{ locking: true, hms: true }] } });
+    expect(g.analysis!.reliesOn).toMatch(/one solid natural feature/);
+    expect(g.steps.map((s) => s.kind)).toEqual(["thread-chockstone", "tie-master-point", "clip-master-point", "tie-munter", "lock-gate", "flip-check", "take-in-rope"]);
+    expect(g.steps[1].text).toMatch(/figure-eight/);
+    expect(g.steps[2].text).toMatch(/locking HMS/);
+    expect(g.steps[3].text).toMatch(/one-handed/);
   });
 
   it("are the rigs they claim to be", () => {
@@ -80,6 +100,7 @@ describe("presets", () => {
     ["bad-wide-angle", ["arm-angle"]],
     ["bad-no-limiters", ["extension", "rigging-redundancy"]],
     ["bad-non-locker", ["master-point"]],
+    ["bad-lone-horn", ["break", "extension", "redundancy"]],
   ] as const)("%s fails for its own mistake only", (id, checks) => {
     const g = presetById(id).build();
     expect(g.verdict).toBe("fail");
@@ -145,6 +166,57 @@ describe("generateAnchor", () => {
     }
   });
 
+  it("reaches for tricams and hexes on mixed ground, cams and nuts on rock", () => {
+    const { face } = presetById("trad-3");
+    // Widths both kinds of gear fit well.
+    const cracks = face.cracks.map((c, i) => ({ ...c, widthMm: i ? 24.5 : 40, constriction: "both" as const }));
+    const types = (terrain: Terrain) => [1, 2, 3].flatMap((seed) => generateAnchor({ face: { ...face, cracks, terrain }, seed, minPieces: 3 }).anchor!.pieces.slice(0, 3).map((p) => p.type));
+    expect(types("mixed").every((t) => t === "tricam" || t === "hex")).toBe(true);
+    expect(types("rock")).not.toContain("tricam");
+  });
+
+  it("uses a stone alone only if it is bomber, and prefers a sound redundant anchor", () => {
+    const random = seededRandom(5);
+    const seen = { pass: 0, fail: 0 };
+    for (let i = 0; i < 120; i++) {
+      const pickQuality = () => (random() < 0.8 ? ("good" as const) : ("marginal" as const));
+      const stone = {
+        id: "stone",
+        position: vec(0, 2, 0),
+        shape: { width: 0.3 + 0.6 * random(), depth: 0.2 + 0.4 * random(), height: 0.2 + 0.4 * random(), gap: 0.1 * random() },
+        wedging: pickQuality(),
+        rockQuality: pickQuality(),
+      };
+      const g = generateAnchor({ face: { ...EMPTY, chockstones: [stone] }, seed: i });
+      const allowed = isBomberStone(stone);
+      if (g.verdict === "pass") {
+        seen.pass++;
+        expect(allowed).toBe(true);
+        expect(objections(g.anchor!)).toEqual([]);
+      } else seen.fail++;
+      const both = generateAnchor({ face: { ...presetById("bolts-quad").face, chockstones: [stone] }, seed: i });
+      expect(both.analysis!.reliesOn).toBeNull();
+      expect(both.verdict).toBe("pass");
+    }
+    expect(Math.min(seen.pass, seen.fail)).toBeGreaterThan(10);
+  });
+
+  it("anchors on two horns, with a sling to suit each", () => {
+    const { shape } = presetById("horn-bolt").face.horns[0];
+    const face: Face = {
+      ...EMPTY,
+      horns: [
+        { id: "small", position: vec(-0.25, 2, 0), quality: "good", shape },
+        { id: "block", position: vec(0.25, 2, 0), quality: "good", shape: hornFromSize(0.42, 0.25, 0.3) },
+      ],
+    };
+    const g = generateAnchor({ face });
+    expect(g.anchor!.pieces.map((p) => p.type === "horn-sling" && p.sling.lengthM)).toEqual([0.6, 1.2]);
+    // Sound for a downward pull; nothing holds an upward one.
+    expect(g.verdict).toBe("warn");
+    expect(g.findings.filter((f) => f.severity === "warn").map((f) => f.check)).toEqual(["upward-pull"]);
+  });
+
   it("sizes cams to the crack", () => {
     const { face } = presetById("trad-3");
     const wide = { ...face, cracks: face.cracks.map((c) => ({ ...c, widthMm: 200 })) };
@@ -199,6 +271,7 @@ describe("buildSteps", () => {
       expect(g.steps.map((s) => s.index)).toEqual(g.steps.map((_, i) => i));
       const ids = g.anchor!.pieces.map((p) => p.id);
       for (const s of g.steps) for (const id of s.pieceIds) expect(ids).toContain(id);
+      if (g.anchor!.rigging.kind === "slung-chockstone") continue; // checked step by step above
       for (const id of ids) {
         const mine = g.steps.filter((s) => s.pieceIds[0] === id && (s.kind === "place-piece" || s.kind === "clip-piece"));
         expect(mine.map((s) => s.kind)).toEqual(["place-piece", "clip-piece"]);

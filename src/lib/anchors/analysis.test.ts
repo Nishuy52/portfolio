@@ -1,29 +1,36 @@
 import { describe, expect, it } from "vitest";
 import { analyseAnchor, breakPiece, type AnchorAnalysis } from "./analysis";
 import { mechanismOf, solveLoaded, type LoadedState } from "./mechanics";
-import { camFitsWidth, holdsDirection, makeBolt, makeCam, makeHornSling, makeIceScrew, makeNut, makeVThread } from "./pieces";
+import { hornFromSize, slingChockstone, slingHorn, type StoneShape } from "./features";
+import { camFitsWidth, hexFitsWidth, holdsDirection, makeBolt, makeCam, makeChockstone, makeHex, makeHornSling, makeIceScrew, makeNut, makeTricam, makeVThread, tricamFitsWidth } from "./pieces";
 import { tieRig, type RigRequest } from "./rigging";
 import type { Anchor, CheckId, MasterPoint, Piece, Rating, SoftGood } from "./types";
 import { add, distance, dot, length, scale, vec, type Vec3 } from "./vec";
 
 const DOWN = vec(0, -1, 0);
 const LOCKER: MasterPoint = { carabiners: [{ locking: true }], gatesOpposed: false };
-const CORD: SoftGood = { kind: "cordelette", lengthM: 7 };
+const CORD: SoftGood = { kind: "cordelette", lengthM: 8 };
 const SLING_240: SoftGood = { kind: "sling", lengthM: 2.4 };
 
 const bolt = (id: string, x: number, y = 2, condition: Rating = "good", featureId = id) =>
   makeBolt({ id, featureId, position: vec(x, y, 0), boltKind: "expansion", condition });
 const nut = (id: string, x: number, y = 2, setDirection: "down" | "up" = "down", crackQuality: Rating = "good") =>
-  makeNut({ id, featureId: `crack-${id}`, position: vec(x, y, 0), nut: { id: "n", label: "nut", minMm: 10, maxMm: 14 }, widthMm: 12, setDirection, crackQuality, crackDepthMm: 60 })!;
+  makeNut({ id, featureId: `crack-${id}`, position: vec(x, y, 0), nut: { id: "n", label: "nut", minMm: 10, maxMm: 14, strengthKn: 10 }, widthMm: 12, setDirection, crackQuality, crackDepthMm: 60 })!;
 const screw = (id: string, x: number, y = 2) => makeIceScrew({ id, featureId: "ice", position: vec(x, y, 0), lengthCm: 17, iceThicknessCm: 30, iceQuality: "good" });
 const thread = (id: string, x: number, y = 2) => makeVThread({ id, featureId: "ice", position: vec(x, y, 0), iceThicknessCm: 30, iceQuality: "good" });
-const horn = (id: string, x: number, y = 2) => makeHornSling({ id, featureId: id, position: vec(x, y, 0), hornQuality: "good", slingM: 0.6 });
+const horn = (id: string, x: number, y = 2) => makeHornSling({ id, featureId: id, position: vec(x, y, 0), hornQuality: "good", shape: hornFromSize(0.18, 0.14, 0.2), slingM: 0.6 })!;
+const STONE: StoneShape = { width: 0.8, depth: 0.5, height: 0.44, gap: 0.07 };
+const stone = (over: Partial<Parameters<typeof makeChockstone>[0]> = {}) =>
+  makeChockstone({ id: "stone", featureId: "stone", position: vec(0, 2, 0), shape: STONE, wedging: "good", rockQuality: "good", material: CORD, ...over })!;
+const withKn = <T extends Piece>(p: T, nominalKn: number): T => ({ ...p, nominalKn });
 
 function tie(kind: RigRequest["kind"], pieces: Piece[], extra: Partial<RigRequest> = {}): Anchor {
   const a = tieRig({ kind, pieces, material: kind === "cordelette" || kind === "horn-bolt" ? CORD : SLING_240, masterPoint: LOCKER, targetAngleDeg: 40, ...extra });
   if (!a) throw new Error("could not tie");
   return a;
 }
+const cam = (id: string, x: number) =>
+  makeCam({ id, featureId: `crack-${id}`, position: vec(x, 2, 0), cam: { id: "c", label: "cam", minMm: 20, maxMm: 40, strengthKn: 12 }, widthMm: 26, crackOrientation: "vertical", crackQuality: "good", crackDepthMm: 80 })!;
 const twoBolts = (kind: RigRequest["kind"] = "quad", extra: Partial<RigRequest> = {}) => tie(kind, [bolt("a", -0.15), bolt("b", 0.15)], extra);
 const threeNuts = (extra: Partial<RigRequest> = {}) => tie("cordelette", [nut("a", -0.2), nut("b", 0, 2.2), nut("c", 0.2)], extra);
 
@@ -110,7 +117,7 @@ describe("geometry and load sharing", () => {
 });
 
 describe("pieces", () => {
-  const cam = { id: "c", label: "cam", minMm: 20, maxMm: 40 };
+  const cam = { id: "c", label: "cam", minMm: 20, maxMm: 40, strengthKn: 12 };
   it.each([
     [19, false, null],
     [20.5, false, null],
@@ -178,13 +185,66 @@ describe("checks", () => {
     expect(bad.ernest).toMatchObject({ Strong: "fail", Equalised: "fail" });
   });
 
-  it("redundancy: needs 2 bolts or 3 trad pieces, and only counts good ones", () => {
-    expect(failing(analyseAnchor(tie("cordelette", [bolt("a", 0)])))).toEqual(["break", "extension", "redundancy"]);
-    expect(failing(analyseAnchor(tie("cordelette", [nut("a", -0.15), nut("b", 0.15)])))).toEqual(["redundancy"]);
-    expect(failing(analyseAnchor(tie("cordelette", [bolt("a", -0.15), bolt("b", 0.15, 2, "marginal")])))).toEqual(["redundancy"]);
-    expect(failing(analyseAnchor(tie("cordelette", [nut("a", -0.2), nut("b", 0, 2.2, "down", "marginal"), nut("c", 0.2)])))).toEqual(["redundancy"]);
-    expect(failing(analyseAnchor(threeNuts()))).toEqual([]);
-    expect(failing(analyseAnchor(tie("cordelette", [horn("a", -0.2), horn("b", 0.2)])))).toEqual(["redundancy"]);
+  it("strength: two good pieces of any type at 10 kN each are enough", () => {
+    for (const pair of [
+      [bolt("a", -0.15), bolt("b", 0.15)],
+      [nut("a", -0.15), nut("b", 0.15)],
+      [horn("a", -0.2), horn("b", 0.2)],
+      [horn("a", -0.2), nut("b", 0.2)],
+    ]) {
+      const r = analyseAnchor(tie("cordelette", pair));
+      expect(failing(r)).toEqual([]);
+      expect(r.strength.rule).toBe("two-strong");
+    }
+  });
+
+  it.each([
+    // kN of each piece, failing checks
+    [[10, 10], []],
+    [[9.9, 10], ["redundancy", "strength"]],
+    [[9.9, 10.1], ["redundancy"]],
+    [[9.9, 30], ["redundancy"]],
+    [[9.9, 9.9, 0.2], []],
+    [[7, 7, 6], []],
+    [[7, 7, 5.9], ["strength"]],
+    [[9.9, 5, 5], ["strength"]],
+    [[9.9, 5, 5.1], []],
+    [[10, 10, 2], []],
+    [[5, 5, 5, 5], []],
+    [[5, 5, 5, 4.9], ["strength"]],
+  ])("strength: %s kN fails on %s", (kns, checks) => {
+    const pieces = kns.map((kn, i) => withKn(nut(`n${i}`, 0.16 * (i - (kns.length - 1) / 2)), kn));
+    expect(failing(analyseAnchor(tie("cordelette", pieces, { material: { kind: "cordelette", lengthM: 12 } })))).toEqual(checks);
+  });
+
+  it("strength: a marginal or poor placement is credited with nothing", () => {
+    for (const quality of ["marginal", "poor"] as const) {
+      const r = analyseAnchor(tie("cordelette", [bolt("a", -0.15), withKn(bolt("b", 0.15, 2, quality), 25)]));
+      expect(failing(r)).toEqual(expect.arrayContaining(["redundancy", "strength"]));
+      expect(r.strength.pieces[1]).toEqual({ pieceId: "b", nominalKn: 25, creditedKn: 0 });
+    }
+    // Three placed, one of them marginal: two weak nuts are not enough.
+    const weak = [withKn(nut("a", -0.2), 9), nut("b", 0, 2.2, "down", "marginal"), withKn(nut("c", 0.2), 9)];
+    expect(failing(analyseAnchor(tie("cordelette", weak)))).toEqual(["redundancy", "strength"]);
+  });
+
+  it("strength never excuses another fault", () => {
+    const strong = [withKn(bolt("a", -0.4), 40), withKn(bolt("b", 0.4), 40)];
+    expect(failing(analyseAnchor(tie("cordelette", strong, { targetAngleDeg: 100 })))).toEqual(["arm-angle"]);
+    expect(failing(analyseAnchor(tie("sliding-x", strong, { omitLimiters: true })))).toEqual(["extension", "rigging-redundancy"]);
+  });
+
+  it.each([
+    ["bolt", () => bolt("a", 0)],
+    ["horn", () => horn("a", 0)],
+    ["nut", () => nut("a", 0)],
+    ["screw", () => screw("a", 0)],
+    ["V-thread", () => thread("a", 0)],
+    ["cam", () => cam("a", 0)],
+  ] as const)("a single %s alone always fails, however strong", (_, make) => {
+    const r = analyseAnchor(tie("cordelette", [withKn(make(), 50)]));
+    expect(failing(r)).toEqual(["break", "extension", "redundancy"]);
+    expect(r.reliesOn).toBeNull();
   });
 
   it("redundancy: an extra marginal piece never sinks two good bolts, but is still flagged", () => {
@@ -194,11 +254,12 @@ describe("checks", () => {
   });
 
   it("redundancy: two clips on one bolt are one bolt", () => {
-    expect(failing(analyseAnchor(tie("cordelette", [bolt("a", -0.1, 2, "good", "one"), bolt("b", 0.1, 2, "good", "one")])))).toEqual(["redundancy"]);
+    expect(failing(analyseAnchor(tie("cordelette", [bolt("a", -0.1, 2, "good", "one"), bolt("b", 0.1, 2, "good", "one")])))).toEqual(["redundancy", "strength"]);
   });
 
   it("is configurable", () => {
-    expect(failing(analyseAnchor(twoBolts(), { rules: { minGoodPieces: { bolts: 3, ice: 2, natural: 2, trad: 3 } } }))).toEqual(["redundancy"]);
+    expect(failing(analyseAnchor(twoBolts(), { rules: { minStrongKn: 16 } }))).toEqual(["redundancy"]);
+    expect(failing(analyseAnchor(twoBolts(), { rules: { minTotalKn: 31 } }))).toEqual(["strength"]);
     expect(failing(analyseAnchor(threeNuts(), { rules: { missingUpwardPull: "fail" } }))).toEqual(["upward-pull"]);
   });
 
@@ -218,9 +279,9 @@ describe("checks", () => {
     expect(withUp.loaded!.arms.find((a) => a.pieceId === "up")!.tension).toBe(0);
   });
 
-  it("an opposed nut does not count as one of the three", () => {
-    const pieces = [nut("a", -0.2), nut("c", 0.2), nut("up", 0, 0.8, "up")];
-    expect(failing(analyseAnchor(tie("cordelette", pieces, { roles: { up: "opposed" } })))).toEqual(["redundancy"]);
+  it("an opposed nut does not count toward the strength rule", () => {
+    const pieces = [withKn(nut("a", -0.2), 9), withKn(nut("c", 0.2), 9), nut("up", 0, 0.8, "up")];
+    expect(failing(analyseAnchor(tie("cordelette", pieces, { roles: { up: "opposed" } })))).toEqual(["redundancy", "strength"]);
   });
 
   it("extension: a sliding-X needs limiter knots", () => {
@@ -245,7 +306,7 @@ describe("checks", () => {
   });
 
   it("material: fails when the cord cannot reach", () => {
-    expect(failing(analyseAnchor(threeNuts({ material: { kind: "cordelette", lengthM: 3 } })))).toEqual(["material"]);
+    expect(failing(analyseAnchor(threeNuts({ material: { kind: "cordelette", lengthM: 5 } })))).toEqual(["material"]);
     const quad = twoBolts();
     expect(failing(analyseAnchor({ ...quad, rigging: { ...quad.rigging, material: { kind: "sling", lengthM: 1.2 } } }))).toEqual(["material"]);
   });
@@ -264,6 +325,141 @@ describe("checks", () => {
     const same = threeNuts().pieces.map((p) => ({ ...p, featureId: "one" }));
     expect(severityOf(analyseAnchor({ ...threeNuts(), pieces: same }), "single-feature")).toEqual(["warn"]);
     expect(severityOf(analyseAnchor(twoBolts(), { ledgeY: 1.5 }), "ledge")).toEqual(["warn"]);
+  });
+});
+
+describe("figure-eight master point", () => {
+  it("is the default and takes more cord than an overhand", () => {
+    const eight = threeNuts();
+    expect(eight.rigging).toMatchObject({ masterPointKnot: "figure-eight" });
+    const barely: SoftGood = { kind: "cordelette", lengthM: 7 };
+    expect(failing(analyseAnchor(threeNuts({ material: barely })))).toEqual(["material"]);
+    expect(failing(analyseAnchor(threeNuts({ material: barely, masterPointKnot: "overhand" })))).toEqual([]);
+  });
+});
+
+describe("horns", () => {
+  const place = (w: number, d: number, h: number, slingM: number, gap = 0.04) =>
+    makeHornSling({ id: "h", featureId: "h", position: vec(0, 2, 0), hornQuality: "good", shape: hornFromSize(w, d, h, gap), slingM });
+
+  it("need a longer sling as they get bigger, until none fits", () => {
+    const shortest = (w: number, d: number) => [0.6, 1.2, 2.4].find((s) => slingHorn(hornFromSize(w, d, 0.3), s)) ?? null;
+    expect([shortest(0.1, 0.1), shortest(0.45, 0.25), shortest(1, 0.45), shortest(2.2, 1.5)]).toEqual([0.6, 1.2, 2.4, null]);
+    expect(place(1, 0.45, 0.4, 1.2)).toBeNull();
+  });
+
+  it("keeps the strands within 60°, and the sling's length adds up", () => {
+    for (let w = 0.08; w <= 1; w += 0.04) {
+      const fit = slingHorn(hornFromSize(w, w * 0.6, 0.3), 1.2);
+      if (fit) expect(fit.strandAngleDeg).toBeLessThanOrEqual(60);
+    }
+    // A thin round peg: two straight strands from the carabiner, so reach is close to the sling's length.
+    const peg = slingHorn(hornFromSize(0.02, 0.02, 0.3, 0.04, 2), 0.6)!;
+    expect(peg.reachM).toBeGreaterThan(0.58);
+    expect(peg.reachM).toBeLessThan(0.6);
+  });
+
+  it("are unusable without a gap or without height, and doubted when low or small", () => {
+    expect(place(0.2, 0.2, 0.2, 0.6, 0.005)).toBeNull();
+    expect(place(0.2, 0.2, 0.04, 0.6)).toBeNull();
+    expect(place(0.2, 0.2, 0.06, 0.6)!.rating).toBe("marginal");
+    expect(place(0.2, 0.2, 0.2, 0.6)).toMatchObject({ rating: "good", nominalKn: 22 });
+    expect(place(0.09, 0.09, 0.2, 0.6)!.nominalKn).toBeLessThan(10);
+  });
+});
+
+describe("hexes and tricams", () => {
+  const hex = { id: "h", label: "hex", narrowMm: [38, 41], wideMm: [45, 48], strengthKn: 10 } as const;
+  const tricam = { id: "t", label: "tricam", minMm: 20, maxMm: 40, strengthKn: 10 };
+  const common = { id: "x", featureId: "k", position: vec(0, 0, 0), crackQuality: "good" as const };
+
+  it.each([
+    [37.9, null],
+    [38, { side: "narrow", seatMm: 38 }],
+    [45, { side: "narrow", seatMm: 41 }],
+    [46, { side: "wide", seatMm: 46 }],
+    [53, { side: "wide", seatMm: 48 }],
+    [54, null],
+  ])("hex in a %s mm crack that narrows by up to a tenth: %o", (w, seat) => {
+    expect(hexFitsWidth(hex, w)).toEqual(seat);
+  });
+
+  it.each([
+    [20.5, null],
+    [22, "marginal"],
+    [23, "good"],
+    [36, "good"],
+    [37, "marginal"],
+    [39.5, null],
+  ])("20-40 mm tricam in a %s mm crack: %s", (w, rating) => {
+    expect(tricamFitsWidth(tricam, w).rating).toBe(rating);
+  });
+
+  it("hold where they were set", () => {
+    const up = vec(0, 1, 0);
+    const out = vec(0, 0, 1);
+    const h = makeHex({ ...common, hex, widthMm: 40, crackDepthMm: 90 })!;
+    const v = makeTricam({ ...common, tricam, widthMm: 30, crackOrientation: "vertical", crackDepthMm: 90 })!;
+    const level = makeTricam({ ...common, tricam, widthMm: 30, crackOrientation: "horizontal", crackDepthMm: 90 })!;
+    const held = (p: Piece) => [DOWN, out, up].map((d) => holdsDirection(p.holds, d));
+    expect(held(h)).toEqual([true, false, false]);
+    expect(held(v)).toEqual([true, false, false]);
+    expect(held(level)).toEqual([true, true, false]);
+    expect(makeTricam({ ...common, tricam, widthMm: 30, crackOrientation: "vertical", crackDepthMm: 30 })!.rating).toBe("poor");
+    expect(makeHex({ ...common, hex, widthMm: 40, crackDepthMm: 30 })!.rating).toBe("poor");
+  });
+});
+
+describe("a chockstone on its own", () => {
+  const rig = (p: Piece, extra: Partial<RigRequest> = {}) => tie("slung-chockstone", [p], extra);
+
+  it("passes when big, well wedged and in sound rock, but is never called redundant", () => {
+    const r = analyseAnchor(rig(stone()));
+    expect(r.verdict).toBe("pass");
+    expect(r.reliesOn).toMatch(/one solid natural feature/);
+    expect(r.strength.rule).toBe("lone-chockstone");
+    expect(r.serene.Redundant).toBe("accepted");
+    expect(r.ernest.Redundant).toBe("accepted");
+    expect(severityOf(r, "redundancy")).toEqual(["accepted"]);
+    expect(breakPiece(rig(stone()), "stone").holds).toBe(false);
+  });
+
+  it.each([
+    ["too narrow", { shape: { ...STONE, width: 0.49 } }],
+    ["too shallow", { shape: { ...STONE, depth: 0.29 } }],
+    ["too flat", { shape: { ...STONE, height: 0.29 } }],
+    ["loosely wedged", { wedging: "marginal" }],
+    ["in poor rock", { rockQuality: "marginal" }],
+  ] as const)("fails when %s", (_, over) => {
+    const r = analyseAnchor(rig(stone(over)));
+    expect(failing(r)).toContain("redundancy");
+    expect(r.reliesOn).toBeNull();
+    expect(r.serene.Redundant).toBe("fail");
+  });
+
+  it("passes at exactly the smallest size allowed", () => {
+    expect(analyseAnchor(rig(stone({ shape: { width: 0.5, depth: 0.3, height: 0.3, gap: 0.05 } }))).verdict).toBe("pass");
+  });
+
+  it("still has to pass every other check", () => {
+    expect(failing(analyseAnchor(rig(stone(), { masterPoint: { carabiners: [{ locking: false }], gatesOpposed: false } })))).toEqual(["master-point"]);
+    expect(failing(analyseAnchor(rig(stone(), { belay: "munter" })))).toEqual(["belay"]);
+    const hms: MasterPoint = { carabiners: [{ locking: true, hms: true }], gatesOpposed: false };
+    expect(analyseAnchor(rig(stone(), { belay: "munter", masterPoint: hms })).verdict).toBe("pass");
+  });
+
+  it("cannot be slung without room behind it or with too little cord", () => {
+    expect(slingChockstone({ ...STONE, gap: 0.014 }, CORD, "figure-eight")).toBeNull();
+    expect(slingChockstone({ ...STONE, gap: 0.015 }, CORD, "figure-eight")).not.toBeNull();
+    expect(slingChockstone(STONE, { kind: "cordelette", lengthM: 5 }, "figure-eight")).toBeNull();
+    expect(slingChockstone(STONE, CORD, "figure-eight")!.strandAngleDeg).toBeLessThanOrEqual(60);
+  });
+
+  it("is an ordinary piece alongside others", () => {
+    const r = analyseAnchor(tie("cordelette", [bolt("b", -0.4), stone({ position: vec(0.2, 2.2, 0) })], { material: { kind: "cordelette", lengthM: 8 } }));
+    expect(r.reliesOn).toBeNull();
+    expect(r.strength.rule).toBe("two-strong");
+    expect(r.serene.Redundant).toBe("pass");
   });
 });
 

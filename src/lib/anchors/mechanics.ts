@@ -82,6 +82,7 @@ export function mechanismOf(anchor: Anchor): Mechanism {
     case "cordelette":
     case "v-thread-screw":
     case "horn-bolt":
+    case "slung-chockstone":
       return { kind: "fixed", arms: r.arms.map((a) => ({ pieceId: a.pieceId, p: pos(a.pieceId), L: a.lengthM, role: a.role })) };
     case "quad":
     case "sliding-x": {
