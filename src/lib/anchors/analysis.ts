@@ -160,7 +160,7 @@ function heldUpwardBy(anchor: Anchor, start: Mechanism): string[] {
     if (!state || !state.balanced) return [];
     const loaded = state.arms.filter((a) => a.tension > 1e-9);
     const lost = loaded.filter((a) => anchor.pieces.find((p) => p.id === a.pieceId)!.rating !== "good" || !armHolds(anchor, a));
-    if (!lost.length) return loaded.map((a) => a.pieceId);
+    if (!lost.length) return loaded.filter((a) => a.pullDirection.y > 0).map((a) => a.pieceId);
     for (const a of lost) mech = mech && withoutPiece(mech, a.pieceId);
   }
   return [];
@@ -360,7 +360,7 @@ export function analyseAnchor(anchor: Anchor, options: AnalysisOptions = {}): An
     findings.push(finding("break", "redundant", "fail", `If ${failing.map((b) => b.pieceId).join(" or ")} fails, the rest does not hold.`, failing.map((b) => b.pieceId)));
   const worstDropM = breaks.reduce((m, b) => Math.max(m, b.dropM), 0);
   if (r.kind === "sliding-x" && !r.limitersM)
-    findings.push(finding("extension", "extension", "fail", "Sliding-X without limiter knots: if one piece fails the master point drops the length of the sling."));
+    findings.push(finding("extension", "extension", "fail", "Sliding-X without limiter knots: if one piece fails the master point runs to the end of the sling."));
   if (!Number.isFinite(worstDropM)) findings.push(finding("extension", "extension", "fail", "With one piece gone nothing holds the master point at all."));
   else if (worstDropM > rules.extensionFailM)
     findings.push(finding("extension", "extension", "fail", `A piece failing drops the master point ${(worstDropM * 100).toFixed(0)} cm: a serious shock load.`));
