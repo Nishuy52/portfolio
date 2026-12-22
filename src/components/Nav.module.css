@@ -62,27 +62,112 @@
   text-underline-offset: 0.3em;
 }
 
-/* Five links must fit one line down to 360px wide. */
-@media (max-width: 30rem) {
+/* Compact bar (current section + Menu button). Only rendered after
+   hydration, and only shown below the breakpoint. */
+.bar {
+  display: none;
+}
+
+/* Below this width the five links no longer fit one line at the normal size
+   (the row is ~520px wide at ~14px text, measured). */
+@media (max-width: 36rem) {
   .header {
     padding-inline: var(--space-2);
   }
 
   .nav {
-    padding: var(--space-2) var(--space-3);
+    width: 100%;
+    padding: var(--space-1) var(--space-2);
+    border-radius: 1.25rem;
   }
 
-  .list,
-  .item {
-    gap: var(--space-1);
-  }
-
+  /* Shared by the no-JS fallback and the open menu: readable text and
+     44px tap targets. */
   .list {
-    font-size: var(--step--2);
-    letter-spacing: 0;
+    gap: 0 var(--space-1);
+    font-size: max(0.875rem, var(--step--1));
+    letter-spacing: 0.02em;
+  }
+
+  .sep {
+    display: none;
   }
 
   .link {
-    padding-inline: 0;
+    display: inline-flex;
+    align-items: center;
+    min-block-size: 2.75rem;
+    min-inline-size: 2.75rem;
+    justify-content: center;
+    padding-inline: var(--space-2);
+  }
+
+  /* Enhanced (JS): collapse to the bar; the list is a disclosure panel. */
+  .nav[data-enhanced] .bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    font-family: var(--font-mono);
+    font-size: max(0.875rem, var(--step--1));
+    letter-spacing: 0.02em;
+  }
+
+  .here {
+    padding-inline: var(--space-2);
+    color: var(--accent);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .toggle {
+    min-block-size: 2.75rem;
+    min-inline-size: 2.75rem;
+    padding: 0 var(--space-4);
+    border: 1px solid color-mix(in srgb, var(--text-muted) 45%, transparent);
+    border-radius: 999px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    letter-spacing: inherit;
+    cursor: pointer;
+  }
+
+  .toggle:hover,
+  .toggle[aria-expanded="true"] {
+    color: var(--accent);
+    border-color: currentColor;
+  }
+
+  .nav[data-enhanced] .list {
+    display: none;
+  }
+
+  .nav[data-enhanced][data-open] .list {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    padding-block: var(--space-1);
+    border-top: 1px solid color-mix(in srgb, var(--text-muted) 25%, transparent);
+  }
+
+  .nav[data-enhanced][data-open] .link {
+    display: flex;
+    flex: 1;
+    justify-content: flex-start;
+  }
+}
+
+@media (max-width: 36rem) and (prefers-reduced-motion: no-preference) {
+  .nav[data-enhanced][data-open] .list {
+    animation: nav-open 160ms ease-out;
+  }
+}
+
+@keyframes nav-open {
+  from {
+    opacity: 0;
+    transform: translateY(-0.25rem);
   }
 }
