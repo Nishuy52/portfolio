@@ -34,12 +34,28 @@ const PANEL_OPACITIES = [
   ),
 ].sort();
 
+/** Topographic contours (Topo.tsx) are drawn in --text-muted at
+ *  --contour-opacity over panels and paper pages. Text can sit on a contour
+ *  line, so treat "background + a full-opacity contour pixel" as its own
+ *  background (conservative: lines are 1–2px). Contours never sit on the
+ *  bare sky, only inside panels and on paper pages. */
+const CONTOUR_OPACITY = Number(
+  fs.readFileSync(path.join(SRC, "app", "globals.css"), "utf8").match(/--contour-opacity:\s*([\d.]+);/)![1],
+);
+
 function backgroundsAt(tod: number) {
   const p = paletteAt(tod);
-  return [
+  const plain = [
     { name: "sky (bare page on home)", color: p.sky },
     { name: "surface (page)", color: p.surface },
     ...PANEL_OPACITIES.map((a) => ({ name: `panel ${Math.round(a * 100)}%`, color: mixHex(p.sky, p.surface, a) })),
+  ];
+  return [
+    ...plain,
+    // Contours only live inside panels and on paper pages, never on bare sky.
+    ...plain
+      .filter((bg) => !bg.name.startsWith("sky"))
+      .map((bg) => ({ name: `${bg.name} + contour`, color: mixHex(bg.color, p.textMuted, CONTOUR_OPACITY) })),
   ];
 }
 
@@ -70,6 +86,23 @@ describe("time-of-day palette contrast", () => {
       expect(worst.ratio, `${role} at tod=${worst.tod} on ${worst.bg}`).toBeGreaterThanOrEqual(min);
     });
   }
+
+  it("reads a sane contour opacity from globals.css", () => {
+    expect(CONTOUR_OPACITY).toBeGreaterThan(0);
+    expect(CONTOUR_OPACITY).toBeLessThanOrEqual(0.25);
+  });
+
+  it(`primary button text (--surface on --accent) stays >= 4.5:1 at every tod (${STEPS + 1} samples)`, () => {
+    let worst = { ratio: Infinity, tod: 0 };
+    for (let i = 0; i <= STEPS; i++) {
+      const tod = i / STEPS;
+      const p = paletteAt(tod);
+      const ratio = contrastRatio(p.surface, p.accent);
+      if (ratio < worst.ratio) worst = { ratio, tod };
+    }
+    console.log(`min button: ${worst.ratio.toFixed(2)}:1 at tod=${worst.tod.toFixed(4)}`);
+    expect(worst.ratio, `button at tod=${worst.tod}`).toBeGreaterThanOrEqual(4.5);
+  });
 
   it("keeps surfaces out of the mid-luminance band", () => {
     for (let i = 0; i <= STEPS; i++) {

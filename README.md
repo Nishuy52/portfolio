@@ -19,21 +19,30 @@ npm run lint
 ## Structure
 
 ```
-content/                 MDX content with frontmatter
+content/                 MDX content with frontmatter (validated strictly at build)
+  approach.mdx           hero: name, headline, sub-line
+  about.mdx              Base: about + skills summary
   projects/*.mdx         case studies, one per pitch (P1–P5)
+  also-built/*.mdx       glacier crossing "Also built" one-liners
+  lead.mdx               On lead
+  summit.mdx             closing line
+  contact.mdx            email, LinkedIn, GitHub (no phone number)
   trips/*.mdx            basecamp guidebooks
 src/app/                 routes (App Router)
-  page.tsx               the climb: ordered segment shells + 3D backdrop
-  basecamp/              gear wall, /basecamp/[item], /basecamp/trips/[place]
+  page.tsx               the climb: every segment, with data-* hooks for gear/rope
+  basecamp/              gear wall, /basecamp/contact, /basecamp/[item], trips
   projects/[slug]/       case studies (unknown slugs 404)
+  topo/[seed]/           build-time contour SVGs (/topo/<seed>.svg), used as masks
   globals.css            design tokens + time-of-day CSS variables
 src/components/          Nav, SmoothScroll (Lenis + ScrollTrigger),
                          TimeOfDayController, scene/ (R3F canvas, client-only)
 src/lib/
   timeOfDay.ts           0..1 time-of-day store, palette stops, CSS variable writer
   content.ts             typed MDX/frontmatter loader
+  contentSchema.ts       strict frontmatter validation (unknown keys fail the build)
+  topo.ts                deterministic contour generator
   basecamp.ts            gear wall item list
-public/                  static assets (cv.pdf, tracks/, photos/ arrive later)
+public/                  static assets: cv.pdf (no phone number); tracks/, photos/ later
 ```
 
 ### Time of day
@@ -52,4 +61,11 @@ canvas is not mounted (static CSS sky instead).
 
 - `SPEC.md` (design spec) is local-only and git-ignored. Never commit it.
 - No phone number anywhere on the site or in the CV.
-- `public/cv.pdf` does not exist yet; the nav CV link 404s until it is added.
+- `public/cv.pdf` is generated from the robotics CV with the phone number removed and
+  the PDF metadata reset (Author "Jason Chen"). Regenerate it the same way when the CV
+  changes; never commit a CV with a phone number.
+- Missing facts are written as `TODO(jason): ...` in `content/` and render as a muted
+  "To be written" note. `git grep "TODO(jason)" content` lists them.
+- Gear hooks for phases 4–5: each pitch section carries `data-pitch`, `data-terrain`,
+  and empty `data-anchor-slot` / `data-gear-slot` elements; the route wrapper is
+  `data-rope-track`.

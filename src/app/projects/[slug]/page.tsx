@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { MaybeTodo, Mdx } from "@/components/Mdx";
+import { Topo } from "@/components/Topo";
 import { getAllProjects, getProject, getProjectSlugs, pitchLabel } from "@/lib/content";
 import styles from "./page.module.css";
 
@@ -30,6 +31,7 @@ export default async function ProjectPage({ params }: PageProps<"/projects/[slug
   return (
     <article className={styles.page}>
       <header className={styles.header}>
+        <Topo seed="case" />
         <div className={styles.headerBody}>
           <p className={styles.back}>
             <Link href={`/#p${fm.pitch}`}>

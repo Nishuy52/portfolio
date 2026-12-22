@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { MaybeTodo, Mdx } from "@/components/Mdx";
+import { Topo } from "@/components/Topo";
 import { SceneBackdrop } from "@/components/scene/SceneBackdrop";
 import {
   type ContentEntry,
@@ -67,6 +68,7 @@ function Pitch({ project }: { project: ContentEntry<ProjectFrontmatter> }) {
     >
       <Station mark={`P${fm.pitch}`} />
       <div className={styles.panel}>
+        <Topo seed={id} />
         {/* Gear hooks (phases 4–5): belay anchor at the top of the pitch,
             one protection piece mid-pitch. Empty and aria-hidden for now. */}
         <div className={styles.anchorSlot} data-anchor-slot="belay" data-pitch={fm.pitch} aria-hidden="true" />
@@ -164,6 +166,7 @@ export default function Home() {
         <section id="base" className={styles.segment} aria-labelledby="base-title" data-segment="base">
           <Station mark="B" />
           <div className={styles.panel}>
+            <Topo seed="base" />
             <div className={styles.ropeSlot} data-rope-slot="base-coil" aria-hidden="true" />
             <div className={styles.panelBody}>
               <p className={`${styles.label} mono`}>Base</p>
@@ -196,6 +199,7 @@ export default function Home() {
         <section id="glacier" className={styles.segment} aria-labelledby="glacier-title" data-segment="glacier">
           <Station mark="~" label="Glacier" />
           <div className={styles.panel}>
+            <Topo seed="glacier" />
             <div className={styles.ropeSlot} data-rope-slot="glacier-team" aria-hidden="true" />
             <div className={styles.panelBody}>
               <p className={`${styles.label} mono`}>Glacier crossing</p>
@@ -231,6 +235,7 @@ export default function Home() {
         <section id="on-lead" className={styles.segment} aria-labelledby="on-lead-title" data-segment="on-lead">
           <Station mark="L" />
           <div className={styles.panel}>
+            <Topo seed="on-lead" />
             <div className={styles.panelBody}>
               <p className={`${styles.label} mono`}>Leadership</p>
               <h2 id="on-lead-title">{lead.title}</h2>
@@ -253,6 +258,7 @@ export default function Home() {
         <section id="summit" className={styles.segment} aria-labelledby="summit-title" data-segment="summit">
           <Station mark="▲" label="Summit" />
           <div className={styles.panel}>
+            <Topo seed="summit" />
             <div className={styles.anchorSlot} data-anchor-slot="summit" aria-hidden="true" />
             <div className={styles.panelBody}>
               <p className={`${styles.label} mono`}>Summit</p>

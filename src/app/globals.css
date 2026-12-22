@@ -41,6 +41,11 @@
   --measure: 65ch;
   --radius: 10px;
 
+  /* Topographic contour texture (src/components/Topo.tsx): drawn in
+     --text-muted at this opacity. timeOfDay.test.ts reads this value and
+     checks text contrast over panels with contours behind them. */
+  --contour-opacity: 0.08;
+
   /* Time-of-day variables. Default = fixed paper/day state used by every
      non-home route. The home page starts at night (see :has() rule below)
      and TimeOfDayController overrides these inline while scrolling. */
@@ -216,6 +221,11 @@ canvas {
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
+}
+
+/* Section anchors (#p1 ...) land below the fixed nav. */
+section[id] {
+  scroll-margin-top: var(--space-8);
 }
 
 /* The skip-link target receives programmatic focus; no ring on the whole page. */

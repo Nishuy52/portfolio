@@ -12,7 +12,9 @@
   pointer-events: auto;
   padding: var(--space-2) var(--space-4);
   border-radius: 999px;
-  background: color-mix(in srgb, var(--surface) 78%, transparent);
+  background: color-mix(in srgb, var(--surface) 92%, transparent);
+  border: 1px solid color-mix(in srgb, var(--text-muted) 35%, transparent);
+  box-shadow: 0 6px 20px -12px rgb(0 0 0 / 0.5);
   backdrop-filter: blur(8px);
   color: var(--text);
 }
