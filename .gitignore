@@ -42,3 +42,6 @@ next-env.d.ts
 
 # Private planning docs — never commit
 SPEC.md
+
+# Local Claude preview config
+/.claude/
