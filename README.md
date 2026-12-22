@@ -104,6 +104,11 @@ hold (tod <= 0.2, by when the hero has scrolled away on ordinary screens) and ri
 after it. The hero test checks every role over the envelope under that backplate at every
 tod, so it holds at any viewport height.
 
+The guarantee is for the steady state at each tod. At the 0.45 crossover the terrain
+colours crossfade over 220ms and the sky follows the live CSS `--sky` for 300ms, so a few
+frames sit between the dark and light palettes, outside the proven envelope. By design
+this coincides with the 220ms CSS crossfade of the text colours themselves.
+
 Modes (`lib/scene/sceneMode.ts`): full on desktop (DPR <= 1.5, plus a finer summit patch
 mesh with extra rock detail and minor contours where the camera is close); lite on touch,
 < 768px or low-power devices (coarser terrain, no patch, no outlines, DPR <= 1, camera

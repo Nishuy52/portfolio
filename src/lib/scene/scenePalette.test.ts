@@ -13,6 +13,12 @@ import { isLightRegime, sceneColorsAt, scenePaletteAt } from "./scenePalette";
  * per-channel minimum and maximum of that list, and so does its luminance:
  * the "darkest" and "brightest" bound colours below are a strict envelope,
  * not a sample. Panels are composited over both ends of that envelope.
+ *
+ * The bound is for the steady state at each tod. At the crossover the
+ * terrain colours crossfade over 220ms and the sky follows the live CSS --sky
+ * for 300ms (MountainScene), so a few transient frames mix the dark and light
+ * palettes and are not covered; by design they coincide with the 220ms CSS
+ * crossfade of the text colours, which is not covered either.
  */
 
 const STEPS = 2000;

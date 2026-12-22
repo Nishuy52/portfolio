@@ -31,7 +31,10 @@ type WebGLConfig = Extract<SceneConfig, { kind: "webgl" }>;
 /** Slightly longer than the 220ms CSS transition on the colour variables
  *  (globals.css). While it runs the sky follows the live computed --sky. */
 const FOLLOW_MS = 300;
-/** The crossover crossfade of the terrain colours, matching the CSS one. */
+/** The crossover crossfade of the terrain colours, matching the CSS one.
+ *  Its frames (and the sky follow's) mix the dark and light palettes, so
+ *  they sit outside the steady-state envelope scenePalette.test.ts proves;
+ *  they coincide with the CSS text crossfade by design. */
 const CROSSFADE_MS = 220;
 /** Camera damping (1/s). Low = weighty and deliberate (SPEC §3 motion). */
 const DAMPING = { smooth: 2.2, stepped: 3, static: 0 } as const;
