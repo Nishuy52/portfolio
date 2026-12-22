@@ -54,6 +54,15 @@ function buildTerrainGeometry(segments: number): BufferGeometry {
   return geo;
 }
 
+/** Everything the light uniforms are written from at `tod`, as a string:
+ *  colours are whole sRGB values, so a scroll step that leaves them (and the
+ *  sun, fog and line opacity, to 0.01) unchanged would draw the same frame. */
+function lightKey(tod: number): string {
+  const p = scenePaletteAt(tod);
+  const numbers = [...p.sun, p.glowStrength, p.fogDensity * 1000, p.lineAlpha].map((n) => n.toFixed(2));
+  return [skyColorAt(tod), ...Object.values(p).filter((v) => typeof v === "string"), ...numbers].join();
+}
+
 /** Progress (0..1) at which each [data-segment] section is centred. */
 function measureStops(): readonly SegmentStop[] {
   const root = document.documentElement;
@@ -151,6 +160,7 @@ function ClimbScene({ config, onReady, onSlow, onContextLost }: SceneProps) {
     fadeStart: 0,
     followUntil: 0,
     readySent: false,
+    lightKey: "",
     monitor: createFrameMonitor(),
   });
 
@@ -164,8 +174,15 @@ function ClimbScene({ config, onReady, onSlow, onContextLost }: SceneProps) {
     };
     const onTod = (tod: number) => {
       retarget(tod);
-      // The CSS colour variables transition on every change; follow them.
-      if (config.motion !== "static") s.followUntil = performance.now() + FOLLOW_MS;
+      if (config.motion === "static") {
+        // The camera never moves: draw only when the light would change.
+        const key = lightKey(tod);
+        if (key === s.lightKey) return;
+        s.lightKey = key;
+      } else {
+        // The CSS colour variables transition on every change; follow them.
+        s.followUntil = performance.now() + FOLLOW_MS;
+      }
       invalidate();
     };
     const remeasure = () => {

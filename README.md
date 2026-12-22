@@ -103,7 +103,7 @@ sits on the scene while tod <= 0.2) over its darkest and brightest end.
 Modes (`lib/scene/sceneMode.ts`): full on desktop (DPR <= 1.5); lite on touch, < 768px
 or low-power devices (coarser terrain, no outlines, DPR <= 1, camera moves segment to
 segment); under reduced motion the camera never moves and a frame is drawn only when
-the light changes; without WebGL or after a renderer error, the CSS gradient in
+the light uniforms would change; without WebGL or after a renderer error, the CSS gradient in
 `SceneBackdrop.module.css` (same variables). A mode change (resize across 768px, touch,
 reduced motion) remounts the Canvas; the context loss R3F forces on that teardown is
 ignored. A genuine context loss waits up to 3s for the browser to restore it once
