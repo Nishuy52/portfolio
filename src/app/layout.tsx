@@ -4,6 +4,7 @@ import { Analytics } from "@vercel/analytics/next";
 import { Nav } from "@/components/Nav";
 import { SmoothScroll } from "@/components/SmoothScroll";
 import { TimeOfDayController } from "@/components/TimeOfDayController";
+import { VIEW_RESTORE_SCRIPT } from "@/lib/scene/viewMode";
 import { TOD_RESTORE_SCRIPT } from "@/lib/todRestore";
 import "lenis/dist/lenis.css";
 import "./globals.css";
@@ -43,16 +44,16 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    // suppressHydrationWarning: the inline restore script may set the
-    // time-of-day variables on <html>'s style before hydration (this element
-    // only; children are still checked).
+    // suppressHydrationWarning: the inline scripts set the time-of-day
+    // variables on <html>'s style and its data-journey attribute before
+    // hydration (this element only; children are still checked).
     <html
       lang="en"
       className={`${fraunces.variable} ${plexSans.variable} ${plexMono.variable}`}
       suppressHydrationWarning
     >
       <head>
-        <script dangerouslySetInnerHTML={{ __html: TOD_RESTORE_SCRIPT }} />
+        <script dangerouslySetInnerHTML={{ __html: `${TOD_RESTORE_SCRIPT}${VIEW_RESTORE_SCRIPT};` }} />
       </head>
       <body>
         <a href="#main" className="skip-link">

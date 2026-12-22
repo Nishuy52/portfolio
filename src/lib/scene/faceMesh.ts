@@ -8,6 +8,7 @@
 
 import { type Vec3, lerp, lerp3, normalize3, smoothstep } from "./math";
 import type { Surface } from "./mountain";
+import { type MeshLists, addSolid, emptyMesh, middleOf, toSurface } from "./solids";
 import { hash01, makeNoise2D } from "./noise";
 import type { HornForm } from "./horn";
 import { type IceCurtain, icicleRadius } from "./ice";
@@ -83,46 +84,13 @@ function columnsAt(face: Face, v: number, step: number): Column[] {
   return out;
 }
 
-interface MeshLists {
-  position: number[];
-  normal: number[];
-  cover: number[];
-  index: number[];
-}
-
-const cross = (a: Vec3, b: Vec3, c: Vec3): Vec3 => {
-  const [x1, y1, z1] = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
-  const [x2, y2, z2] = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
-  return normalize3([y1 * z2 - z1 * y2, z1 * x2 - x1 * z2, x1 * y2 - y1 * x2]);
-};
-
 const HORN_RINGS = [0, 0.12, 0.22, 0.32, 0.42, 0.55, 0.7, 0.84, 0.94, 1];
 
 /** A horn as a faceted solid, plus the dark gap that shows beside it. */
 function addHorn(face: Face, form: HornForm, out: MeshLists): void {
   const rings = HORN_RINGS.map((t) => form.ring(t));
-  const facet = (pts: Vec3[], centre: Vec3) => {
-    const flat = cross(pts[0], pts[1], pts[2]);
-    const i = out.position.length / 3;
-    for (const p of pts) {
-      const away = normalize3([p[0] - centre[0], 0, p[2] - centre[2]]);
-      out.position.push(...p);
-      out.normal.push(...normalize3([lerp(flat[0], away[0], 0.35), flat[1], lerp(flat[2], away[2], 0.35)]));
-      out.cover.push(-1, 0, 0);
-    }
-    out.index.push(i, i + 1, i + 2);
-    if (pts.length === 4) out.index.push(i, i + 2, i + 3);
-  };
-  const n = rings[0].length;
-  const mid = (r: Vec3[]): Vec3 => [0, 1, 2].map((k) => r.reduce((a, p) => a + p[k], 0) / n) as Vec3;
-  for (let r = 0; r + 1 < rings.length; r++) {
-    for (let s = 0; s < n; s++) {
-      const q = (s + 1) % n;
-      facet([rings[r][s], rings[r][q], rings[r + 1][q], rings[r + 1][s]], mid(rings[r]));
-    }
-  }
-  const top = rings[rings.length - 1];
-  for (let s = 0; s < n; s++) facet([top[s], top[(s + 1) % n], form.tip], mid(top));
+  addSolid(rings, form.tip, out);
+  const mid = middleOf;
 
   // The gap: solid dark on the wall just past the horn's edge, from the
   // notch up, wider on the side away from the light. The horn is nearer the
@@ -192,7 +160,7 @@ function buildMesh(face: Face, from: number, to: number, detail: FaceDetail) {
     all.push(cols.map(({ u, inside }) => [u, v, inside === "lip" ? face.hullHeightAt(u, v) - 0.008 : face.heightAt(u, v)] as Vec3));
   }
   const nu = all[0].length;
-  const out: MeshLists = { position: [], normal: [], cover: [], index: [] };
+  const out = emptyMesh();
   for (let r = 0; r <= rows; r++) {
     const row = all[r + 1];
     const v = from + r * dv;
@@ -670,14 +638,5 @@ function drawInk(face: Face, from: number, to: number, detail: FaceDetail): Stro
 export function buildFaceChunk(face: Face, chunk: number, detail: FaceDetail): FaceChunk {
   const from = FACE_V.from + chunk * CHUNK_HEIGHT;
   const to = from + CHUNK_HEIGHT;
-  const mesh = buildMesh(face, from, to, detail);
-  return {
-    surface: {
-      position: Float32Array.from(mesh.position),
-      normal: Float32Array.from(mesh.normal),
-      cover: Float32Array.from(mesh.cover),
-      index: Uint32Array.from(mesh.index),
-    },
-    strokes: drawInk(face, from, to, detail),
-  };
+  return { surface: toSurface(buildMesh(face, from, to, detail)), strokes: drawInk(face, from, to, detail) };
 }

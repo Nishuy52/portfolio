@@ -1,0 +1,96 @@
+/* Bottom right, in the open part of the page: the cards are left-aligned.
+   Narrower windows have no open part, so there it sits in the page itself,
+   under the nav on the first screen, and never covers a card. */
+.toggle {
+  position: fixed;
+  right: var(--space-4);
+  bottom: var(--space-4);
+  z-index: 9;
+  display: flex;
+  margin: 0;
+  padding: 3px;
+  border: 1px solid color-mix(in srgb, var(--text-muted) 55%, transparent);
+  border-radius: 1.6rem;
+  background: color-mix(in srgb, var(--surface) 94%, transparent);
+  color: var(--text);
+  font-family: var(--font-mono), ui-monospace, monospace;
+  font-size: max(0.8125rem, var(--step--2));
+  letter-spacing: 0.02em;
+}
+
+.option {
+  position: relative;
+  display: flex;
+  cursor: pointer;
+}
+
+/* Over the whole label: a real, focusable, 44px target. */
+.input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.face {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 0 var(--space-4);
+  border-radius: 1.4rem;
+  white-space: nowrap;
+}
+
+.option:hover .face {
+  color: var(--accent);
+}
+
+/* surface-on-accent: covered by the button contrast test */
+.input:checked + .face {
+  background: var(--accent);
+  color: var(--surface);
+}
+
+.input:focus-visible + .face {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+
+@media (max-width: 1240px) {
+  .toggle {
+    flex-direction: column;
+  }
+}
+
+@media (max-width: 1020px) {
+  .toggle {
+    position: absolute;
+    top: 5.25rem;
+    bottom: auto;
+    flex-direction: row;
+  }
+}
+
+@media (max-width: 40rem) {
+  .toggle {
+    right: var(--space-3);
+    left: var(--space-3);
+  }
+
+  .option {
+    flex: 1;
+  }
+}
+
+@media (forced-colors: active) {
+  .input:checked + .face {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+  }
+}

@@ -60,42 +60,72 @@ export interface SegmentStop {
   to: number;
 }
 
+/** A card's top and bottom edge, each as the progress at which it meets the
+ *  middle of the viewport. */
+export interface CardSpan {
+  top: number;
+  bottom: number;
+}
+
 export interface RouteLayout {
   stops: readonly SegmentStop[];
   /** One viewport height of scrolling, as progress. */
   screen: number;
+  cards: Readonly<Record<SegmentId, CardSpan>>;
+  /** Where each "Also built" item is read, as progress. */
+  items: readonly number[];
+}
+
+/** Items to assume while the list is one card. */
+const DEFAULT_ITEMS = 6;
+
+function spread(from: number, to: number, n: number): number[] {
+  return Array.from({ length: n }, (_, i) => from + ((to - from) * (i + 0.5)) / n);
+}
+
+function cardsFrom(stops: readonly SegmentStop[], span: (s: SegmentStop) => CardSpan): RouteLayout["cards"] {
+  return Object.fromEntries(stops.map((s) => [s.id, span(s)])) as Record<SegmentId, CardSpan>;
 }
 
 /** Evenly spaced stops, used until the page layout has been measured. */
-export const DEFAULT_LAYOUT: RouteLayout = {
-  stops: SEGMENT_IDS.map((id, i) => {
-    const n = SEGMENT_IDS.length - 1;
-    return { id, from: clamp01((i - 0.5) / n), at: i / n, to: clamp01((i + 0.5) / n) };
-  }),
-  screen: 1 / (SEGMENT_IDS.length - 1),
-};
+export const DEFAULT_LAYOUT: RouteLayout = (() => {
+  const n = SEGMENT_IDS.length - 1;
+  const stops = SEGMENT_IDS.map((id, i) => ({ id, from: clamp01((i - 0.5) / n), at: i / n, to: clamp01((i + 0.5) / n) }));
+  const glacier = stops.find((s) => s.id === "glacier")!;
+  return { stops, screen: 0.6 / n, cards: cardsFrom(stops, (s) => ({ top: s.at - 0.15 / n, bottom: s.at + 0.15 / n })), items: spread(glacier.from, glacier.to, DEFAULT_ITEMS) };
+})();
 
 export interface SegmentBox {
   id: string;
   /** Document-relative top and height of the section, in px. */
   top: number;
   height: number;
+  /** The same for its card, if it is not the whole section. */
+  card?: { top: number; height: number };
 }
 
 function isSegmentId(id: string): id is SegmentId {
   return (SEGMENT_IDS as readonly string[]).includes(id);
 }
 
-/** Layout from the measured sections. Unknown ids are ignored; stops are in
- *  route order and monotonic. Falls back to DEFAULT_LAYOUT unless every
- *  segment was found and the page scrolls. */
-export function layoutFromBoxes(boxes: readonly SegmentBox[], viewportHeight: number, scrollMax: number): RouteLayout {
+/** Layout from the measured sections (and, when they are laid out one by
+ *  one, the "Also built" items). Unknown ids are ignored; stops are in route
+ *  order and monotonic. Falls back to DEFAULT_LAYOUT unless every segment was
+ *  found and the page scrolls. */
+export function layoutFromBoxes(
+  boxes: readonly SegmentBox[],
+  viewportHeight: number,
+  scrollMax: number,
+  itemBoxes: readonly { top: number; height: number }[] = [],
+): RouteLayout {
   if (scrollMax <= 0) return DEFAULT_LAYOUT;
-  const at = (y: number) => clamp01((y - viewportHeight / 2) / scrollMax);
-  const stops = boxes
+  // Not clamped: a card near an end of the page may never reach the middle.
+  const raw = (y: number) => (y - viewportHeight / 2) / scrollMax;
+  const at = (y: number) => clamp01(raw(y));
+  const known = boxes
     .filter((b): b is SegmentBox & { id: SegmentId } => isSegmentId(b.id))
-    .map((b) => ({ id: b.id, from: at(b.top), at: at(b.top + b.height / 2), to: at(b.top + b.height) }))
     .sort((a, b) => SEGMENT_IDS.indexOf(a.id) - SEGMENT_IDS.indexOf(b.id));
+  const stops = known.map((b) => ({ id: b.id, from: at(b.top), at: at(b.top + b.height / 2), to: at(b.top + b.height) }));
   if (new Set(stops.map((s) => s.id)).size !== SEGMENT_IDS.length) return DEFAULT_LAYOUT;
   // The first segment is framed at the top of the page and the last at the
   // bottom, whatever their size.
@@ -107,7 +137,17 @@ export function layoutFromBoxes(boxes: readonly SegmentBox[], viewportHeight: nu
     s.at = last = Math.max(last, s.at);
     s.to = last = Math.max(last, s.to);
   }
-  return { stops, screen: viewportHeight / scrollMax };
+  const glacier = stops.find((s) => s.id === "glacier")!;
+  return {
+    stops,
+    screen: viewportHeight / scrollMax,
+    cards: cardsFrom(stops, (s) => {
+      const b = known.find((k) => k.id === s.id)!;
+      const c = b.card ?? b;
+      return { top: raw(c.top), bottom: raw(c.top + c.height) };
+    }),
+    items: itemBoxes.length > 1 ? itemBoxes.map((b) => raw(b.top + b.height / 2)) : spread(glacier.from, glacier.to, DEFAULT_ITEMS),
+  };
 }
 
 /** Segment nearest to `progress` (the one most in view). */

@@ -55,8 +55,10 @@ export function createSceneUniforms() {
     uDpr: { value: 1 },
     /** Visibility of the wide mountain (0 = washed out into the haze). */
     uWide: { value: 1 },
-    /** Close-up face: centre of the drawn patch (u, v) and its radius, m. */
-    uPatch: { value: new Vector3(0, 0, 0) },
+    /** Opacity of the first-person drawing over the wide mountain, and of
+     *  the climbed wall (it also fades in over the headwall far off). */
+    uStage: { value: 0 },
+    uWall: { value: 0 },
   } satisfies Record<string, IUniform>;
 }
 export type SceneUniforms = ReturnType<typeof createSceneUniforms>;
@@ -75,26 +77,24 @@ float vnoise(vec2 p) {
 }
 `;
 
-/** How much of a surface point is drawn: the wide mountain fades into haze
- *  (and into bare paper at the edges of the sheet), the close-up face is a
- *  vignette that grows out from the climber. */
+/** How much of a surface point shows through the air in front of it. On the
+ *  wide mountain that includes the edges of the sheet, which run out into
+ *  bare paper; in first person the ground always fills the frame. */
 const PRESENCE = /* glsl */ `
-#ifdef CLOSE_UP
-uniform vec3 uPatch;
-/** Certainly past the vignette: 0.95 is as far as its ragged edge reaches.
- *  Checked first, so a fly-in does not shade wall it then throws away. */
-#define SKIP_OUTSIDE if (length((vLocal.xy - uPatch.xy) * vec2(1.0, 0.85)) > uPatch.z + 0.95) discard;
-float presence(vec3 p, vec3 world) {
-  float d = length((p.xy - uPatch.xy) * vec2(1.0, 0.85));
-  float ragged = (vnoise(p.xy * 1.7) - 0.5) * 1.3 + (vnoise(p.xy * 11.0) - 0.5) * 0.4;
-  float edge = smoothstep(4.5, 4.0, abs(p.x) + ragged * 0.5);
-  return edge * (1.0 - smoothstep(uPatch.z - 0.35, uPatch.z + 0.1, d + ragged));
+#ifdef STAGE
+uniform float FADE;
+float presence(vec3 world) {
+#if HAZE_FROM > 0
+  float d = length(cameraPosition - world) / float(HAZE_FROM);
+  return exp(-pow(d, 1.4));
+#else
+  return 1.0;
+#endif
 }
 #else
-#define SKIP_OUTSIDE
 uniform float uWide;
 uniform float uFogDensity;
-float presence(vec3 p, vec3 world) {
+float presence(vec3 world) {
   float dist = length(cameraPosition - world);
   float haze = 1.0 - exp(-pow(dist * uFogDensity, 1.6));
   float ragged = (vnoise(world.xz * 0.045) - 0.5) * 60.0;
@@ -144,11 +144,11 @@ ${NOISE}
 ${PRESENCE}
 
 void main() {
-  SKIP_OUTSIDE
   vec3 n = normalize(vNormal);
   float ndl = dot(n, normalize(uSunDir));
-#ifdef CLOSE_UP
-  vec2 q = vLocal.xy * 9.0;
+#ifdef STAGE
+  // Steep ground is seen from the front, flat ground from above.
+  vec2 q = vec2(vLocal.x + vLocal.z * 0.37, vLocal.y + vLocal.z) * GRAIN;
   float wobble = (vnoise(q) - 0.5) * 0.24 + (vnoise(q * 3.7) - 0.5) * 0.16;
 #else
   vec2 q = vec2(vWorld.x + vWorld.z * 0.3, vWorld.y) * 0.22;
@@ -172,7 +172,7 @@ void main() {
   edge *= smoothstep(0.75, 0.35, sw) * (0.6 + 0.4 * step(0.35, vnoise(q * 1.7 + 9.0)));
   col = mix(col, uInk, edge * (0.95 - 0.35 * light));
 
-#ifndef CLOSE_UP
+#ifndef STAGE
   // Contours as fine texture on the snow, every 5 units; dropped where they
   // would crowd into a tone.
   float h = vWorld.y;
@@ -188,12 +188,11 @@ void main() {
 
   col = mix(col, uVoid, vCover.z);
 
-  float here = presence(vLocal, vWorld);
-#ifdef CLOSE_UP
-  if (here < 0.004) discard;
-  gl_FragColor = vec4(col, here);
+  col = mix(uHorizon, col, presence(vWorld));
+#ifdef STAGE
+  gl_FragColor = vec4(col, FADE);
 #else
-  gl_FragColor = vec4(mix(uHorizon, col, here), 1.0);
+  gl_FragColor = vec4(col, 1.0);
 #endif
   #include <colorspace_fragment>
 }
@@ -230,13 +229,11 @@ varying vec3 vWorld;
 ${NOISE}
 ${PRESENCE}
 void main() {
-  SKIP_OUTSIDE
-  float here = presence(vLocal, vWorld);
-#ifdef CLOSE_UP
-  if (here < 0.004) discard;
-  gl_FragColor = vec4(uInk, here);
+  vec3 col = mix(uHorizon, uInk, presence(vWorld));
+#ifdef STAGE
+  gl_FragColor = vec4(col, FADE);
 #else
-  gl_FragColor = vec4(mix(uHorizon, uInk, here), 1.0);
+  gl_FragColor = vec4(col, 1.0);
 #endif
   #include <colorspace_fragment>
 }
@@ -303,11 +300,13 @@ varying float vAlpha;
 ${NOISE}
 ${PRESENCE}
 void main() {
-  SKIP_OUTSIDE
   float cover = 1.0 - smoothstep(vHalf - 0.6, vHalf + 0.6, abs(vAcross));
   // Paper tooth: the pen skips a little.
   float tooth = 0.7 + 0.5 * vnoise(gl_FragCoord.xy / (uDpr * 4.3)) * vnoise(gl_FragCoord.yx / (uDpr * 2.1) + 7.0) * 2.0;
-  float a = cover * vAlpha * min(1.0, tooth) * presence(vLocal, vWorld);
+  float a = cover * vAlpha * min(1.0, tooth) * presence(vWorld);
+#ifdef STAGE
+  a *= FADE;
+#endif
   if (a < 0.004) discard;
 #ifdef ERASER
   gl_FragColor = vec4(mix(uSnowLit, uSnowShade, uNegative), a);
@@ -349,39 +348,38 @@ void main() {
 }
 `;
 
-/** Which drawing a material belongs to: the wide mountain (world units) or
- *  the close-up face (metres, faded in as a vignette over the mountain). */
-export type Subject = "wide" | "close-up";
+/** Which drawing a material belongs to: the wide mountain (world units), or
+ *  in first person the climbed wall, the glacier and ridge, or the scenery
+ *  beyond (all in metres). */
+export type Subject = "wide" | "wall" | "ground" | "scenery";
+
+/** First-person groups are scaled: haze distances below are world units. */
+const LOOK = {
+  wide: { SNOW_WOBBLE: "0.5", ICE_LIT: "0.3", TONE_EDGE: "0.07", PRESS_SCALE: "0.12", NUDGE: "0.6", MAX_PX: "3.4" },
+  wall: { STAGE: "", FADE: "uWall", HAZE_FROM: "0", GRAIN: "9.0", SNOW_WOBBLE: "0.12", ICE_LIT: "0.75", TONE_EDGE: "0.025", PRESS_SCALE: "2.2", NUDGE: "0.05", MAX_PX: "9.0" },
+  ground: { STAGE: "", FADE: "uStage", HAZE_FROM: "620", GRAIN: "1.6", SNOW_WOBBLE: "0.3", ICE_LIT: "0.5", TONE_EDGE: "0.05", PRESS_SCALE: "0.9", NUDGE: "0.1", MAX_PX: "9.0" },
+  scenery: { STAGE: "", FADE: "uStage", HAZE_FROM: "760", GRAIN: "0.012", SNOW_WOBBLE: "0.5", ICE_LIT: "0.3", TONE_EDGE: "0.08", PRESS_SCALE: "0.1", NUDGE: "14.0", MAX_PX: "2.6" },
+} as const satisfies Record<Subject, Record<string, string>>;
 
 export function createWashMaterial(u: SceneUniforms, subject: Subject): ShaderMaterial {
-  const closeUp = subject === "close-up";
+  const stage = subject !== "wide";
   return new ShaderMaterial({
     vertexShader: washVertex,
     fragmentShader: washFragment,
     uniforms: u,
-    defines: {
-      ...(closeUp ? { CLOSE_UP: "" } : {}),
-      SNOW_WOBBLE: closeUp ? "0.12" : "0.5",
-      ICE_LIT: closeUp ? "0.75" : "0.3",
-      TONE_EDGE: closeUp ? "0.025" : "0.07",
-    },
-    transparent: closeUp,
-    side: closeUp ? DoubleSide : FrontSide,
+    defines: { ...LOOK[subject] },
+    transparent: stage,
+    side: stage ? DoubleSide : FrontSide,
   });
 }
 
 export function createOutlineMaterial(u: SceneUniforms, subject: Subject, linePx: number): ShaderMaterial {
-  const closeUp = subject === "close-up";
   return new ShaderMaterial({
     vertexShader: outlineVertex,
     fragmentShader: outlineFragment,
     uniforms: u,
-    defines: {
-      ...(closeUp ? { CLOSE_UP: "" } : {}),
-      LINE_PX: linePx.toFixed(2),
-      PRESS_SCALE: closeUp ? "9.0" : "0.12",
-    },
-    transparent: closeUp,
+    defines: { ...LOOK[subject], LINE_PX: linePx.toFixed(2) },
+    transparent: subject !== "wide",
     side: BackSide,
   });
 }
@@ -389,17 +387,11 @@ export function createOutlineMaterial(u: SceneUniforms, subject: Subject, linePx
 /** `eraser` strokes are bare paper: cleared ground under a line that has to
  *  read over hatching. */
 export function createStrokeMaterial(u: SceneUniforms, subject: Subject, eraser = false): ShaderMaterial {
-  const closeUp = subject === "close-up";
   return new ShaderMaterial({
     vertexShader: strokeVertex,
     fragmentShader: strokeFragment,
     uniforms: u,
-    defines: {
-      ...(closeUp ? { CLOSE_UP: "" } : {}),
-      ...(eraser ? { ERASER: "" } : {}),
-      NUDGE: closeUp ? "0.05" : eraser ? "1.0" : "0.6",
-      MAX_PX: closeUp ? "9.0" : eraser ? "9.0" : "3.4",
-    },
+    defines: { ...LOOK[subject], ...(eraser ? { ERASER: "", NUDGE: "1.0", MAX_PX: "9.0" } : {}) },
     transparent: true,
     depthWrite: false,
     side: DoubleSide,
@@ -458,11 +450,12 @@ export function applyPalette(u: SceneUniforms, p: ScenePalette, zenith: string):
   u.uNegative.value = p.negative;
 }
 
-/** Write this frame's view: drawing buffer size, how much of the wide
- *  mountain shows, and the visible patch of the close-up face. */
-export function applyView(u: SceneUniforms, gl: WebGLRenderer, wide: number, patchV: number, patchRadius: number): void {
-  u.uWide.value = wide;
-  u.uPatch.value.set(0, patchV, patchRadius);
+/** Write this frame's view: drawing buffer size, and how much of each
+ *  drawing shows. */
+export function applyView(u: SceneUniforms, gl: WebGLRenderer, show: { wide: number; stage: number; wall: number }): void {
+  u.uWide.value = show.wide;
+  u.uStage.value = show.stage;
+  u.uWall.value = show.wall;
   gl.getDrawingBufferSize(u.uViewport.value);
   u.uDpr.value = gl.getPixelRatio();
 }

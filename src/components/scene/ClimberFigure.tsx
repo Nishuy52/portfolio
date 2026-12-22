@@ -5,12 +5,11 @@ import { useFrame } from "@react-three/fiber";
 import { BufferAttribute, BufferGeometry, type Camera, type ShaderMaterial, Vector3 } from "three";
 import { getJourney } from "@/lib/scene/climbView";
 import { FIGURE_LIMBS, climbPose, walkPose } from "@/lib/scene/figure";
-import { FACE_SCALE } from "@/lib/scene/journey";
 import type { Trail } from "@/lib/scene/trail";
 import { type SceneUniforms, createFigureMaterial } from "./materials";
 
-/** Real height in world units, once the camera is close. */
-const REAL_SIZE = 1.8 * FACE_SCALE;
+/** Height in world units once the camera is close. */
+const REAL_SIZE = 0.63;
 /** From afar the figure is drawn larger than life, at this fraction of the
  *  viewing distance: about 30px on a laptop screen. */
 const MAP_SIZE = 0.0175;

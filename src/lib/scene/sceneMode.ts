@@ -6,6 +6,7 @@
 
 import type { FaceDetail } from "./faceMesh";
 import type { InkDetail } from "./mountainInk";
+import type { JourneyLayout } from "./viewMode";
 
 export interface SceneEnvironment {
   /** A WebGL2 context could be created (and has not been lost). */
@@ -28,12 +29,13 @@ export type SceneConfig =
       /** "lite": coarser terrain, fewer pen strokes, lower resolution. */
       quality: "full" | "lite";
       /**
-       * "smooth": camera follows scroll continuously (damped).
-       * "stepped": camera moves only from segment to segment.
-       * "static": camera never moves from the opening wide view; a frame is
-       * drawn only when the light changes (prefers-reduced-motion).
+       * "smooth": the picture follows scroll continuously (damped).
+       * "stepped": it moves only from section to section.
+       * "cut": the same, without the movement in between.
+       * "static": the camera never moves from the opening wide view; a frame
+       * is drawn only when the light changes.
        */
-      motion: "smooth" | "stepped" | "static";
+      motion: "smooth" | "stepped" | "cut" | "static";
       detail: SceneDetail;
       /** Device-pixel-ratio cap; the frame monitor can go lower. */
       maxDpr: number;
@@ -45,6 +47,8 @@ export interface SceneDetail {
   terrainStep: number;
   mountain: InkDetail;
   face: FaceDetail;
+  /** Glacier, ridge and scenery: 1 = full, larger = coarser. */
+  ground: number;
 }
 
 const DETAIL: Record<"full" | "lite", SceneDetail> = {
@@ -52,18 +56,22 @@ const DETAIL: Record<"full" | "lite", SceneDetail> = {
     terrainStep: 1.7,
     mountain: { hatchSpacing: 2.3, ridgeThreshold: 4.6 },
     face: { step: 0.033, hatch: 0.03 },
+    ground: 1,
   },
   lite: {
     terrainStep: 2.8,
     mountain: { hatchSpacing: 4, ridgeThreshold: 3.8 },
     face: { step: 0.06, hatch: 0.055 },
+    ground: 1.7,
   },
 };
 
-export function selectSceneConfig(env: SceneEnvironment, devicePixelRatio = 1): SceneConfig {
+/** `layout` is how the page is laid out and driven (viewMode.ts). */
+export function selectSceneConfig(env: SceneEnvironment, layout: JourneyLayout, devicePixelRatio = 1): SceneConfig {
   if (!env.webgl) return { kind: "css" };
   const lite = env.coarsePointer || env.smallViewport || env.lowPower;
-  const motion = env.reducedMotion ? "static" : lite ? "stepped" : "smooth";
+  const motion =
+    layout === "steps" ? (env.reducedMotion ? "cut" : "stepped") : env.reducedMotion ? "static" : "smooth";
   const quality = lite ? "lite" : "full";
   return { kind: "webgl", quality, motion, detail: DETAIL[quality], maxDpr: Math.min(devicePixelRatio, lite ? 1.25 : 1.5) };
 }

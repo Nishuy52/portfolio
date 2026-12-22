@@ -23,7 +23,17 @@ export const FACE_SEED = 7331;
 /** The wall spans u in [-FACE_HALF_WIDTH, FACE_HALF_WIDTH]. */
 export const FACE_HALF_WIDTH = 4.5;
 /** v range of the generated wall; the ground at the foot is v = 0. */
-export const FACE_V = { from: -2, to: 38 } as const;
+export const FACE_V = { from: -2, to: 33 } as const;
+/** The wall is climbed in two parts (SPEC §16). Below `v` it stands at
+ *  z = 0; there it tops out onto the glacier, and the upper part stands
+ *  `setback` metres further on. Face coordinates (u, v, w) run on
+ *  regardless: add `-wallSetback(v)` to w for the place in the scene. */
+export const WALL_BREAK = { v: 18, setback: 66 } as const;
+export function wallSetback(v: number): number {
+  return v >= WALL_BREAK.v ? WALL_BREAK.setback : 0;
+}
+/** Left edge of the wall: past it the rock turns away, and beyond is sky. */
+export const ARETE_U = -3.3;
 
 export type FaceTerrain = "rock" | "mixed" | "ice";
 
@@ -95,6 +105,8 @@ export interface LedgeFeature extends FeatureBase {
 }
 export interface BoltFeature extends FeatureBase {
   kind: "bolt";
+  /** Set for the two placements at the ends of the climbing (SPEC §16b). */
+  name?: "simul-glacier" | "simul-ridge";
   /** Radius of blank rock around the site, metres. */
   clearance: number;
 }
@@ -163,7 +175,11 @@ const LEDGES: readonly { v: number; from: number; to: number; depth: number; bel
 ];
 
 /** Blank rock good enough for a bolt, clear of cracks and joints. */
-const BOLT_SITES: readonly { u: number; v: number; clearance: number }[] = [
+const BOLT_SITES: readonly { name?: BoltFeature["name"]; u: number; v: number; clearance: number }[] = [
+  // Just below each top-out, right of the line: the rope runs up to the
+  // bolt and on over the lip.
+  { name: "simul-glacier", u: 0.5, v: 17.25, clearance: 0.3 },
+  { name: "simul-ridge", u: 0.5, v: 32.2, clearance: 0.32 },
   { u: 0.48, v: 22.7, clearance: 0.34 },
   { u: 0.34, v: 25.0, clearance: 0.22 },
   { u: 0.72, v: 25.02, clearance: 0.22 },
@@ -318,7 +334,21 @@ export function createFace(seed: number = FACE_SEED): Face {
   /** The wall's large shape: bays and noses, and a corner to the right of
    *  the route. */
   const relief = (u: number, v: number): number =>
-    0.3 * fbm(nRelief, u * 0.32, v * 0.2, 2) + 0.16 * smoothstep(1.15, 2.6, u) - 0.12 * smoothstep(-1.4, -3, u);
+    0.3 * fbm(nRelief, u * 0.32, v * 0.2, 2) + 0.16 * smoothstep(1.15, 2.6, u) - 0.12 * smoothstep(-1.4, -3, u) - arete(u, v);
+
+  /** How far the rock has turned away past the left edge. */
+  const arete = (u: number, v: number): number => {
+    if (u > ARETE_U + 0.4) return 0;
+    const past = ARETE_U + 0.22 * nRelief(v * 0.45, 31.7) + 0.09 * nRelief(v * 1.9, 5.3) - u;
+    return past > 0 ? 2.4 * past ** 1.5 : 0;
+  };
+
+  /** Rock that breaks through where the ice ends, at the top of P5. */
+  const outcropAt = (u: number, v: number): number => {
+    if (v < 30.6) return 0;
+    const ragged = 0.18 * nIce(u * 2.6, v * 2.2);
+    return Math.max(smoothstep(1.15, 0.8, Math.hypot((u - 0.6) / 0.95, (v - 32.3) / 1.05) + ragged), smoothstep(32.5, 32.85, v + ragged));
+  };
 
   const ledgeHeight = (u: number, v: number): number => {
     let w = 0;
@@ -347,12 +377,13 @@ export function createFace(seed: number = FACE_SEED): Face {
   /** How far into the ice headwall (0 rock, 1 all ice). */
   const iceAmount = (u: number, v: number): number => {
     if (v <= 12.5) return 0;
+    const bare = 1 - outcropAt(u, v);
     const edge = 26.1 + 0.9 * nIce(u * 0.7, 4.2) + 0.35 * nIce(u * 2.3, 9.1);
     // Smears run down below the edge in streaks.
     const headwall = smoothstep(edge - 0.5, edge + 0.9, v);
-    if (headwall >= 1) return 1;
+    if (headwall >= 1) return bare;
     const smear = smoothstep(0.32, 0.62, nIce(u * 1.5 + 0.3 * nIce(u, v * 0.4), v * 0.22)) * smoothstep(12.5, 15, v) * 0.42 * (1 - blankAt(u, v));
-    return Math.max(headwall, smear);
+    return Math.max(headwall, smear) * bare;
   };
 
   const ice = createIce(seed + 300);
@@ -460,7 +491,7 @@ export function createFace(seed: number = FACE_SEED): Face {
     return { kind: "ledge", id: `ledge-${i}${l.belay ? "-belay" : ""}`, position: pointAt(mid, l.v - 0.05), normal: normalAt(mid, l.v - 0.05), from: l.from, to: l.to, depth: l.depth };
   });
   const bolts = BOLT_SITES.map(
-    (b, i): BoltFeature => ({ kind: "bolt", id: `bolt-${i}`, position: pointAt(b.u, b.v), normal: normalAt(b.u, b.v), clearance: b.clearance }),
+    (b, i): BoltFeature => ({ kind: "bolt", id: b.name ?? `bolt-${i}`, ...(b.name && { name: b.name }), position: pointAt(b.u, b.v), normal: normalAt(b.u, b.v), clearance: b.clearance }),
   );
 
   const crackFeature = (track: number, v: number): CrackFeature | null => {

@@ -45,7 +45,7 @@ function Pitch({ project }: { project: ContentEntry<ProjectFrontmatter> }) {
       data-pitch={fm.pitch}
       data-terrain={gear.terrain}
     >
-      <div className={styles.panel}>
+      <div className={styles.panel} data-card>
         <Topo seed={id} />
         {/* Gear hooks (phases 4–5): belay anchor at the top of the pitch,
             one protection piece mid-pitch. Empty and aria-hidden for now. */}
@@ -135,7 +135,7 @@ export default function Home() {
       {/* The climb itself. The rope layer mounts here (phase 4). */}
       <div className={styles.route} data-rope-track>
         <section id="base" className={styles.segment} aria-labelledby="base-title" data-segment="base">
-          <div className={styles.panel}>
+          <div className={styles.panel} data-card>
             <Topo seed="base" />
             <div className={styles.ropeSlot} data-rope-slot="base-coil" aria-hidden="true" />
             <div className={styles.panelBody}>
@@ -170,29 +170,31 @@ export default function Home() {
           <Pitch key={p.frontmatter.slug} project={p} />
         ))}
 
-        <section id="glacier" className={styles.segment} aria-labelledby="glacier-title" data-segment="glacier">
-          <div className={styles.panel}>
+        <section id="glacier" className={`${styles.segment} ${styles.glacier}`} aria-labelledby="glacier-title" data-segment="glacier">
+          <div className={styles.panel} data-card>
             <Topo seed="glacier" />
             <div className={styles.ropeSlot} data-rope-slot="glacier-team" aria-hidden="true" />
             <div className={styles.panelBody}>
               <h2 id="glacier-title">Also built</h2>
               <ul className={styles.alsoBuilt}>
                 {alsoBuilt.map((a) => (
-                  <li key={a.slug} id={`also-built-${a.slug}`} className={styles.alsoItem}>
-                    <h3 className={styles.alsoTitle}>
-                      {a.link ? (
-                        <a href={a.link} target="_blank" rel="noopener">
-                          {a.title}
-                          <span aria-hidden="true"> ↗</span>
-                        </a>
-                      ) : (
-                        a.title
-                      )}
-                    </h3>
-                    <p className={`${styles.alsoMeta} mono`}>
-                      {[a.period, ...a.stack].filter(Boolean).join(" · ")}
-                    </p>
-                    <p className={styles.alsoLine}>{a.oneLiner}</p>
+                  <li key={a.slug} id={`also-built-${a.slug}`} className={styles.alsoItem} data-also-item>
+                    <div className={styles.alsoCard}>
+                      <h3 className={styles.alsoTitle}>
+                        {a.link ? (
+                          <a href={a.link} target="_blank" rel="noopener">
+                            {a.title}
+                            <span aria-hidden="true"> ↗</span>
+                          </a>
+                        ) : (
+                          a.title
+                        )}
+                      </h3>
+                      <p className={`${styles.alsoMeta} mono`}>
+                        {[a.period, ...a.stack].filter(Boolean).join(" · ")}
+                      </p>
+                      <p className={styles.alsoLine}>{a.oneLiner}</p>
+                    </div>
                   </li>
                 ))}
               </ul>
@@ -205,7 +207,7 @@ export default function Home() {
         ))}
 
         <section id="on-lead" className={styles.segment} aria-labelledby="on-lead-title" data-segment="on-lead">
-          <div className={styles.panel}>
+          <div className={styles.panel} data-card>
             <Topo seed="on-lead" />
             <div className={styles.panelBody}>
               <p className={`${styles.label} mono`}>Leadership</p>
@@ -232,7 +234,7 @@ export default function Home() {
           aria-labelledby="still-climbing-title"
           data-segment="still-climbing"
         >
-          <div className={styles.panel}>
+          <div className={styles.panel} data-card>
             <Topo seed="still-climbing" />
             <div className={styles.anchorSlot} data-anchor-slot="last-belay" aria-hidden="true" />
             <div className={styles.panelBody}>

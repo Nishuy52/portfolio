@@ -1,120 +1,330 @@
 /**
- * The camera plan (SPEC §13) as a pure function of scroll progress, so it is
- * reversible by construction:
+ * The camera plan (SPEC §16) as a pure function of scroll progress, so it is
+ * reversible by construction.
  *
- *   approach, base   wide; the climber walks to the foot of the face
- *   -> fly in        over the last screen before P1
- *   P1–P3            first person on the close-up face (rock -> mixed)
- *   -> pull back     wide again for the glacier crossing
- *   -> fly in        P4 (mixed), P5 (ice headwall), On lead (last belay)
- *   -> pull back     wide: the climber three-quarters up, trail going on
+ * First person:
+ *   approach        the wide mountain; the climber walks in
+ *   base            the one move in: the rock face fills the frame, then
+ *                   the close wall takes over from it
+ *   P1–P3           climbing; the view turns out over the valley for each
+ *                   card, and back to the wall
+ *   glacier         over the lip and across on foot, past the cards
+ *   P4, P5          the upper wall, up to the ridge
+ *   on lead         along the crest to the last belay
+ *   still climbing  the one move back out, to the climber on the ridge
+ *
+ * Progression: the wide mountain throughout, the climber moving up it.
  *
  * The scene damps progress itself, not the pose, so everything moves
  * together and with weight.
  */
 
+import { ARETE_U, FACE_V, WALL_BREAK } from "./face";
+import { EYE_HEIGHT, READING_DISTANCE, cardStand } from "./glacier";
 import { type Vec3, clamp, clamp01, lerp, lerp3, normalize3, progressIn, smoothstep } from "./math";
-import type { RouteLayout, SegmentId } from "./route";
+import { NOTCH_AT, RIDGE_START, crestRise, crestX } from "./ridge";
+import { type RouteLayout, SEGMENT_IDS, type SegmentId, layoutFromBoxes } from "./route";
+import { type Knot, along, createTrack } from "./track";
 import { type Trail, keyOf } from "./trail";
 
+/** Which ground the first-person climber is on. */
+export type Ground = "lower-wall" | "glacier" | "upper-wall" | "ridge";
+
 export interface Journey {
-  /** 0 = wide view of the mountain, 1 = first person on the face. */
+  /** 0 = the wide mountain, 1 = first person. Between: moving in or out. */
   firstPerson: number;
   /** Position along the trail in key space (trail.ts). */
   trail: number;
-  /** Height of the climber's eye on the close-up face, metres (face.ts). */
-  eyeV: number;
+  /** What the figure on the wide mountain is doing. */
+  gait: "walk" | "climb";
   /** Which wide frame the camera is in, or comes from and goes to. */
-  frame: "approach" | "glacier" | "end";
+  frame: "approach" | "end" | "progression";
   /** 0..1 within that wide frame, for a slow drift. */
   drift: number;
-  /** What the figure is doing. */
-  gait: "walk" | "climb";
+
+  /** The climber's eye, stage metres (x right, y up, -z into the mountain).
+   *  On the walls y is also the face's v. */
+  eye: Vec3;
+  /** Looking up (+) or down, radians. */
+  pitch: number;
+  /** 0 = facing the way of the climb, 1 = turned out over the valley. */
+  turn: number;
+  ground: Ground;
+  /** 0..1: how much of the upper wall has taken over from the headwall. */
+  upperWall: number;
 }
 
-/** Progress of the four camera moves: [start, end] each. */
-export function cameraMoves({ stops, screen }: RouteLayout) {
-  const s = (id: SegmentId) => stops.find((q) => q.id === id)!;
-  const around = (p: number, before: number, after: number): [number, number] => [p - before * screen, p + after * screen];
-  const p1 = s("p1");
-  const flyIn: [number, number] = [Math.max(p1.at - screen, s("base").at * 0.35), p1.at - 0.12 * screen];
-  const pullBack = around(s("glacier").from, 0.3, 0.3);
-  const flyInAgain = around(s("glacier").to, 0.4, 0.15);
-  // On a very tall viewport half a screen spans a whole pitch: never leave
-  // P3 before it is centred, nor reach P4 after.
-  pullBack[0] = Math.max(pullBack[0], s("p3").at);
-  pullBack[1] = Math.min(Math.max(pullBack[1], pullBack[0] + 0.3 * screen), s("glacier").at);
-  flyInAgain[0] = Math.max(flyInAgain[0], s("glacier").at);
-  flyInAgain[1] = Math.min(flyInAgain[1], s("p4").at);
-  const last = s("still-climbing").from;
-  const pullOut: [number, number] = [last - 0.35 * screen, Math.min(last + 0.3 * screen, lerp(last, 1, 0.8))];
-  return { flyIn, pullBack, flyInAgain, pullOut };
+/* ---------- when ---------- */
+
+/** One card on a wall or the ridge: the view turns out over [out, read],
+ *  holds still to `leave`, and is back by `back`. */
+interface CardWindow {
+  out: number;
+  read: number;
+  leave: number;
+  back: number;
 }
 
-/** Eased interpolation through [progress, value] knots: settles on each. */
-function through(knots: readonly (readonly [number, number])[], p: number): number {
-  if (p <= knots[0][0]) return knots[0][1];
-  for (let i = 1; i < knots.length; i++) {
-    if (p <= knots[i][0]) {
-      const t = progressIn(knots[i - 1][0], knots[i][0], p);
-      return lerp(knots[i - 1][1], knots[i][1], t * t * (3 - 2 * t));
-    }
+/** Positions of a card's edge, as screens past the middle of the viewport:
+ *  its top at 98% and 65% of the height, its bottom at 42% and 8%. */
+const CARD = { out: -0.48, read: -0.15, leave: 0.08, back: 0.42 } as const;
+const CARD_SEGMENTS = ["p1", "p2", "p3", "p4", "p5", "on-lead"] as const;
+type CardSegment = (typeof CARD_SEGMENTS)[number];
+
+export interface Schedule {
+  /** The move in, and the move out. */
+  flyIn: readonly [number, number];
+  pullOut: readonly [number, number];
+  cards: Readonly<Record<CardSegment, CardWindow>>;
+  /** The two bolts are held in view over these. */
+  bolts: readonly (readonly [number, number])[];
+  /** Over the lip onto the glacier, and onto the ridge. */
+  topOuts: readonly (readonly [number, number])[];
+  /** Each glacier card is read over these. */
+  items: readonly (readonly [number, number])[];
+  /** The upper wall fills the frame from here. */
+  atUpperWall: number;
+  atBelay: number;
+}
+
+export function scheduleOf(layout: RouteLayout): Schedule {
+  const sc = layout.screen;
+  const cards = {} as Record<CardSegment, CardWindow>;
+  let last = 0;
+  for (const id of CARD_SEGMENTS) {
+    const { top, bottom } = layout.cards[id];
+    const w = { out: top + CARD.out * sc, read: top + CARD.read * sc, leave: bottom + CARD.leave * sc, back: bottom + CARD.back * sc };
+    // Cards closer together than the turns need: share what there is.
+    w.out = Math.max(w.out, last + 0.02 * sc);
+    w.read = Math.max(w.read, w.out + 0.05 * sc);
+    w.leave = Math.max(w.leave, w.read);
+    cards[id] = w;
+    last = w.back;
   }
-  return knots[knots.length - 1][1];
+  const inEnd = Math.max(cards.p1.out - 0.22 * sc, 0.05 * sc);
+  const flyIn = [clamp(layout.cards.base.bottom - 0.6 * sc, 0.02 * sc, inEnd - 0.03 * sc), inEnd] as const;
+
+  const { items: centres } = layout;
+  const spacing = centres.length > 1 ? (centres[centres.length - 1] - centres[0]) / (centres.length - 1) : sc;
+  const hold = Math.min(0.17 * sc, 0.3 * spacing);
+  const items = centres.map((c) => [c - hold, c + hold] as const);
+
+  const split = (a: number, b: number, ...at: number[]) => at.map((t) => lerp(a, b, t));
+  const [b0, b1, t0, t1] = split(cards.p3.back, items[0][0], 0.32, 0.4, 0.43, 0.68);
+  const [c0, c1, s0, s1] = split(cards.p5.back, cards["on-lead"].out, 0.34, 0.43, 0.46, 0.76);
+  const [atUpperWall] = split(items[items.length - 1][1], cards.p4.out, 0.6);
+  const ending = layout.cards["still-climbing"].top;
+  const outStart = Math.max(ending - 0.46 * sc, cards["on-lead"].back + 0.02 * sc);
+  const pullOut = [outStart, Math.min(outStart + 0.95 * sc, lerp(outStart, 1, 0.9))] as const;
+  const [atBelay] = split(cards["on-lead"].back, outStart, 0.72);
+  return { flyIn, pullOut, cards, bolts: [[b0, b1], [c0, c1]], topOuts: [[t0, t1], [s0, s1]], items, atUpperWall, atBelay };
 }
 
-/** Linear version, for the walk (an even pace). */
-function along(knots: readonly (readonly [number, number])[], p: number): number {
-  for (let i = 1; i < knots.length; i++) {
-    if (p <= knots[i][0]) return lerp(knots[i - 1][1], knots[i][1], progressIn(knots[i - 1][0], knots[i][0], p));
-  }
-  return knots[knots.length - 1][1];
+/* ---------- where ---------- */
+
+/** Eye to the wall while climbing, metres. */
+export const EYE_DISTANCE = 2.2;
+/** The eye's place across the wall. */
+const LINE_U = 0.25;
+const DEG = Math.PI / 180;
+/** Looking up the wall; out over the valley; over the glacier; along the
+ *  crest; at the last belay. */
+const PITCH = { wall: 5 * DEG, bolt: 9 * DEG, out: -2 * DEG, lip: -20 * DEG, snow: -4 * DEG, foot: 14 * DEG, crest: -11 * DEG, belay: -10 * DEG } as const;
+/** The climber stands here at the last belay, along the ridge. */
+export const BELAY_STAND = NOTCH_AT - 1.75;
+const RIDGE_EYE = 1.55;
+
+const ridgeEyeY = (s: number) => RIDGE_START.y + crestRise(s) + RIDGE_EYE;
+
+/** Everything about the first-person eye as tracks over progress. */
+function plan(layout: RouteLayout) {
+  const s = scheduleOf(layout);
+  const c = s.cards;
+  const near = EYE_DISTANCE;
+  const far = -WALL_BREAK.setback;
+  const top = WALL_BREAK.v;
+  const [lip1, lip2] = s.topOuts;
+  const mid = ([a, b]: readonly [number, number]) => lerp(a, b, 0.45);
+  // Up a pitch: slowly while its card is read, on afterwards.
+  const pitch = (w: CardWindow, v: number): Knot[] => [[w.out, v - 0.75], [w.read, v - 0.15], [w.leave, v + 0.15], [w.back, v + 0.75]];
+
+  const stand = s.items.map((_, i) => cardStand(i, s.items.length).z + READING_DISTANCE);
+  const start = -1.4;
+  const crestStart = 1.4;
+
+  const y = createTrack([
+    [s.flyIn[1], 1.6],
+    ...pitch(c.p1, 3.4),
+    ...pitch(c.p2, 8.4),
+    ...pitch(c.p3, 13.4),
+    [s.bolts[0][0], top - 1.4],
+    [s.bolts[0][1], top - 1.32],
+    [mid(lip1), top + 0.95],
+    [lip1[1], top + 0.1 + EYE_HEIGHT],
+    [s.atUpperWall, top + 0.1 + EYE_HEIGHT],
+    ...pitch(c.p4, 22.6),
+    ...pitch(c.p5, 28),
+    [s.bolts[1][0], FACE_V.to - 1.45],
+    [s.bolts[1][1], FACE_V.to - 1.37],
+    [mid(lip2), FACE_V.to + 0.95],
+    [lip2[1], ridgeEyeY(crestStart)],
+  ]);
+  const z = createTrack([
+    [s.bolts[0][1], near],
+    [mid(lip1), 1.5],
+    [lip1[1], start],
+    ...s.items.flatMap(([a, b], i): Knot[] => [[a, stand[i]], [b, stand[i]]]),
+    [s.atUpperWall, far + near],
+    [s.bolts[1][1], far + near],
+    [mid(lip2), far + 1.5],
+    [lip2[1], far - crestStart],
+    [c["on-lead"].out, far - 4.6],
+    [c["on-lead"].read, far - 5.4],
+    [c["on-lead"].leave, far - 5.8],
+    [c["on-lead"].back, far - 6.8],
+    [s.atBelay, far - BELAY_STAND],
+  ]);
+  const out = (w: CardWindow, facing: number): Knot[] => [[w.out, facing], [w.read, PITCH.out], [w.leave, PITCH.out], [w.back, facing]];
+  const tilt = createTrack([
+    [s.flyIn[1], PITCH.wall],
+    ...out(c.p1, PITCH.wall),
+    ...out(c.p2, PITCH.wall),
+    ...out(c.p3, PITCH.wall),
+    [s.bolts[0][0], PITCH.bolt],
+    [s.bolts[0][1], PITCH.bolt],
+    [mid(lip1), PITCH.lip],
+    [lip1[1], PITCH.snow],
+    [s.items[s.items.length - 1][1], PITCH.snow],
+    [s.atUpperWall, PITCH.foot],
+    ...out(c.p4, PITCH.wall),
+    ...out(c.p5, PITCH.wall),
+    [s.bolts[1][0], PITCH.bolt],
+    [s.bolts[1][1], PITCH.bolt],
+    [mid(lip2), PITCH.lip],
+    [lip2[1], PITCH.crest],
+    ...out(c["on-lead"], PITCH.crest),
+    [s.atBelay, PITCH.belay],
+  ]);
+  const turn = createTrack(CARD_SEGMENTS.flatMap((id): Knot[] => [[c[id].out, 0], [c[id].read, 1], [c[id].leave, 1], [c[id].back, 0]]));
+  return { schedule: s, y, z, tilt, turn };
+}
+
+const plans = new WeakMap<RouteLayout, ReturnType<typeof plan>>();
+function planOf(layout: RouteLayout) {
+  let made = plans.get(layout);
+  if (!made) plans.set(layout, (made = plan(layout)));
+  return made;
 }
 
 /** The climber is already on the way when the page opens. */
 const START = 0.5;
 
+function gaitAt(trail: number): Journey["gait"] {
+  const onFoot = trail < keyOf("foot") || (trail >= keyOf("glacier-in") && trail < keyOf("glacier-out")) || trail > keyOf("ridge");
+  return onFoot ? "walk" : "climb";
+}
+
+/** The journey in first person. */
 export function journeyAt(progress: number, layout: RouteLayout): Journey {
   const p = clamp01(progress);
-  const m = cameraMoves(layout);
-  const at = (id: SegmentId) => layout.stops.find((q) => q.id === id)!.at;
-  const inside = ([a, b]: [number, number], t: number) => lerp(a, b, t);
+  const { schedule: s, y, z, tilt, turn } = planOf(layout);
+  const [lip1, lip2] = s.topOuts;
+  const ground: Ground = p < lerp(...lip1, 0.6) ? "lower-wall" : p < s.atUpperWall ? "glacier" : p < lerp(...lip2, 0.6) ? "upper-wall" : "ridge";
 
-  const firstPerson =
-    smoothstep(...m.flyIn, p) - smoothstep(...m.pullBack, p) + smoothstep(...m.flyInAgain, p) - smoothstep(...m.pullOut, p);
-
-  const middle = (m.flyIn[1] + m.pullBack[0]) / 2;
-  const upper = (m.flyInAgain[1] + m.pullOut[0]) / 2;
-  const frame = p < middle ? "approach" : p < upper ? "glacier" : "end";
-  const drift =
-    frame === "approach"
-      ? progressIn(0, m.flyIn[1], p)
-      : frame === "glacier"
-        ? progressIn(m.pullBack[0], m.flyInAgain[1], p)
-        : progressIn(m.pullOut[0], 1, p);
-
-  const eyeV =
-    p < (m.pullBack[1] + m.flyInAgain[0]) / 2
-      ? through([[m.flyIn[1], 1.6], [at("p1"), 3.1], [at("p2"), 8.4], [at("p3"), 14.1], [m.pullBack[1], 16.2]], p)
-      : through([[m.flyInAgain[0], 20.4], [at("p4"), 22.3], [at("p5"), 28.8], [at("on-lead"), 31.4], [m.pullOut[1], 32.2]], p);
-
+  const eyeZ = z(p);
+  const along2 = RIDGE_START.z - eyeZ;
+  const onRidge = p >= lip2[1];
+  const x = ground === "ridge" ? lerp(LINE_U, crestX(along2), smoothstep(-0.5, 3, along2)) : LINE_U * (1 - glacierWalk(eyeZ));
   const trail = along(
     [
       [0, START],
-      [inside(m.flyIn, 0.45), keyOf("foot")],
-      [inside(m.pullBack, 0.35), keyOf("glacier-in")],
-      [inside(m.flyInAgain, 0.6), keyOf("glacier-out")],
-      [inside(m.pullOut, 0.5), keyOf("last-belay")],
+      [lerp(...s.flyIn, 0.55), keyOf("foot")],
+      [lip1[0], keyOf("glacier-in")],
+      [s.atUpperWall, keyOf("glacier-out")],
+      [lip2[0], keyOf("ridge")],
+      [s.pullOut[0], keyOf("last-belay")],
     ],
     p,
   );
-  const onFoot = trail < keyOf("foot") || (trail >= keyOf("glacier-in") && trail < keyOf("glacier-out")) || trail > keyOf("ridge");
-  const gait = onFoot ? "walk" : "climb";
+  const leaving = p > s.atBelay;
+  return {
+    firstPerson: clamp01(smoothstep(...s.flyIn, p) - smoothstep(...s.pullOut, p)),
+    trail,
+    gait: gaitAt(trail),
+    frame: leaving ? "end" : "approach",
+    drift: leaving ? progressIn(s.pullOut[0], 1, p) : progressIn(0, s.flyIn[1], p),
+    eye: [x, onRidge ? ridgeEyeY(along2) : y(p), eyeZ],
+    pitch: tilt(p),
+    turn: turn(p),
+    ground,
+    // The coarse headwall gives way once the detailed wall fills the frame.
+    upperWall: p < lip1[1] ? 0 : smoothstep(EYE_DISTANCE + 0.75, EYE_DISTANCE + 0.1, eyeZ + WALL_BREAK.setback),
+  };
+}
 
-  return { firstPerson: clamp01(firstPerson), trail, eyeV, frame, drift, gait };
+/** 0 on the walls, 1 out on the glacier, where the track is the middle. */
+function glacierWalk(eyeZ: number): number {
+  return smoothstep(0, -4, eyeZ) * smoothstep(-WALL_BREAK.setback + 3, -WALL_BREAK.setback + 8, eyeZ);
+}
+
+/** The journey in progression: only the climber moves. */
+export function progressionAt(progress: number, layout: RouteLayout): Journey {
+  const p = clamp01(progress);
+  const at = (id: SegmentId) => layout.stops.find((q) => q.id === id)!.at;
+  const [foot, glacier, ice, ridge] = [keyOf("foot"), keyOf("glacier-in"), keyOf("ice"), keyOf("ridge")];
+  const trail = along(
+    [
+      [0, START],
+      [at("base"), foot - 0.12],
+      [at("p1"), foot + 0.45],
+      [at("p2"), foot + 0.95],
+      [at("p3"), glacier - 0.4],
+      [at("glacier"), glacier + 0.5],
+      [at("p4"), ice - 0.45],
+      [at("p5"), ice + 0.55],
+      [at("on-lead"), ridge + 0.4],
+      [lerp(layout.stops[layout.stops.length - 1].from, 1, 0.6), keyOf("last-belay")],
+    ],
+    p,
+  );
+  return { ...journeyAt(0, layout), trail, gait: gaitAt(trail), frame: "progression", drift: p };
+}
+
+/* ---------- small and slow devices: one view per section ---------- */
+
+/** A page laid out for the walk, in screens: what the stepped version of
+ *  first person moves through, whatever the real page looks like. */
+export const STEPS_LAYOUT: RouteLayout = (() => {
+  let y = 0;
+  const boxes = SEGMENT_IDS.map((id) => {
+    if (id !== "approach" && id !== "base") y += 1.15;
+    const height = id === "approach" ? 1 : id === "glacier" ? 6 * 0.85 : 0.75;
+    const b = { id, top: y, height };
+    y += height;
+    return b;
+  });
+  const glacier = boxes.find((b) => b.id === "glacier")!;
+  const items = Array.from({ length: 6 }, (_, i) => ({ top: glacier.top + i * 0.85, height: 0.85 }));
+  return layoutFromBoxes(boxes, 1, y - 1, items);
+})();
+
+/** Where in STEPS_LAYOUT each section stands still. */
+export function stepOf(id: SegmentId): number {
+  if (id === "base") return scheduleOf(STEPS_LAYOUT).flyIn[0];
+  if (id === "glacier") return STEPS_LAYOUT.items[2];
+  if (id === "approach" || id === "still-climbing") return STEPS_LAYOUT.stops.find((s) => s.id === id)!.at;
+  const { top, bottom } = STEPS_LAYOUT.cards[id];
+  return (top + bottom) / 2;
 }
 
 /* ---------- camera ---------- */
+
+export interface Viewport {
+  width: number;
+  height: number;
+  /** Right edge of the cards, as a fraction of the width. */
+  cardRight?: number;
+}
 
 export interface CameraPose {
   position: Vec3;
@@ -122,17 +332,22 @@ export interface CameraPose {
   /** Vertical field of view, degrees. */
   fov: number;
   near: number;
-  /** Horizontal lens shift: where `target` lands in the frame, NDC -1..1.
-   *  Keeps the subject in the open part of the page, right of the text. */
+  /** Lens shift: where `target` lands in the frame, NDC -1..1. Keeps the
+   *  subject in the open part of the page, right of the text. */
   shift: number;
   /** Distance from the eye to the target (world units). */
   distance: number;
+  /** World position of the stage's (0, 0, 0). */
+  stage: Vec3;
+  /** Opacity of the first-person drawing over the wide mountain. */
+  stageAlpha: number;
+  /** Turn from -z to the left, radians. */
+  yaw: number;
 }
 
-/** World units per metre of the close-up face. */
-export const FACE_SCALE = 0.35;
-/** The climber's eye to the wall, metres. */
-export const EYE_DISTANCE = 2.1;
+/** World units per metre in first person. Large enough that the close wall
+ *  takes over from the wide mountain at the same distance from the eye. */
+export const STAGE_SCALE = 4;
 export const FIRST_PERSON_FOV = 60;
 export const WIDE_FOV = 36;
 
@@ -150,50 +365,71 @@ const FRAMES: Record<Journey["frame"], [WideFrame, WideFrame]> = {
     { target: [2, 36, 50], distance: 262, azimuth: -4, elevation: 5 },
     { target: [2, 36, 66], distance: 225, azimuth: -2, elevation: 5 },
   ],
-  glacier: [
-    { target: [16, 50, 70], distance: 128, azimuth: -6, elevation: 6 },
-    { target: [24, 53, 66], distance: 118, azimuth: 2, elevation: 5 },
-  ],
   end: [
-    { target: [8, 58, 40], distance: 190, azimuth: 8, elevation: 2 },
-    { target: [6, 55, 40], distance: 215, azimuth: 6, elevation: 1 },
+    { target: [16, 58, 40], distance: 190, azimuth: 8, elevation: 2 },
+    { target: [14, 55, 40], distance: 215, azimuth: 6, elevation: 1 },
+  ],
+  progression: [
+    { target: [2, 36, 50], distance: 262, azimuth: -4, elevation: 5 },
+    { target: [10, 46, 45], distance: 238, azimuth: 3, elevation: 3 },
   ],
 };
 
 function direction(azimuth: number, elevation: number): Vec3 {
-  const [a, e] = [(azimuth * Math.PI) / 180, (elevation * Math.PI) / 180];
+  const [a, e] = [azimuth * DEG, elevation * DEG];
   return [Math.sin(a) * Math.cos(e), Math.sin(e), Math.cos(a) * Math.cos(e)];
 }
 
-/** Lens shift for a viewport: the content column is left-aligned from about
- *  1050px, and fills the width on small screens. */
+/** Lens shift of the wide views: the content column is left-aligned from
+ *  about 1050px, and fills the width on small screens. */
 export function lensShift(width: number): number {
   return 0.58 * smoothstep(768, 1050, width);
 }
 
-export interface StagePlacement {
-  /** World position of the face's (0, 0, 0). */
-  origin: Vec3;
-  /** Where the climber's eye looks, world: a point just above it. */
-  lookAt: Vec3;
+/** Right edge of the cards from the page's CSS (72rem column, 1.5rem
+ *  gutter, 46rem panels), when it has not been measured. */
+function cardRightOf({ width, cardRight }: Viewport): number {
+  return cardRight ?? (Math.max(0, (width - 1152) / 2) + 24 + Math.min(736, width - 48)) / width;
 }
 
-/**
- * The close-up face is one long wall in its own coordinates; the stage slides
- * it so the climber's stance always meets the climber's place on the trail.
- * While the camera is close the mountain is hidden, so the slide never shows.
- */
-export function stageAt(j: Journey, trail: Trail): StagePlacement {
-  const [x, y, z] = trail.at(j.trail);
-  const south = 0.9;
-  return {
-    origin: [x, y - FACE_SCALE * (j.eyeV - 1.5), z + south],
-    lookAt: [x, y + FACE_SCALE * 1.75, z + south + FACE_SCALE * 0.15],
-  };
+/** tan of half the first-person view, across and up. The width is held to
+ *  90 degrees, so a wide window never looks past the wall. */
+export function lensOf({ width, height }: Viewport): { across: number; up: number } {
+  const aspect = width / Math.max(1, height);
+  const across = Math.min(1, Math.tan((FIRST_PERSON_FOV / 2) * DEG) * aspect);
+  return { across, up: across / aspect };
 }
 
-export function cameraPoseAt(j: Journey, trail: Trail, viewport: { width: number; height: number }): CameraPose {
-  const aspect = viewport.width / Math.max(1, viewport.height);
+/** How far the view turns for a card, and how far the lens shifts with it,
+ *  so that the rock keeps to the right of the card. */
+export function turnFor(view: Viewport, ground: Ground): { yaw: number; shift: number } {
+  const edge = clamp(cardRightOf(view) * 2 - 1 + 0.07, 0.2, 0.84);
+  const shift = 0.4;
+  // On the crest there is no wall to keep; half-left shows the drop.
+  if (ground === "ridge") return { yaw: 46 * DEG, shift };
+  const { across } = lensOf(view);
+  const arete = Math.atan2(LINE_U - ARETE_U - 0.1, EYE_DISTANCE);
+  return { yaw: arete - Math.atan((shift - edge) * across), shift };
+}
+
+/** Where the stage stands: its wall on the rock buttress the camera flies
+ *  at, and for the way out its last belay on the ridge. */
+function stageOrigin(j: Journey, trail: Trail): Vec3 {
+  if (j.frame === "end") {
+    const [x, y, z] = trail.at(keyOf("last-belay"));
+    const s = NOTCH_AT;
+    return [x - STAGE_SCALE * crestX(s), y + 1 - STAGE_SCALE * (RIDGE_START.y + crestRise(s)), z + 1 - STAGE_SCALE * (RIDGE_START.z - s)];
+  }
+  const [x, y, z] = trail.at(keyOf("foot") + 0.5);
+  return [x, y - STAGE_SCALE * 1.4, z + 0.5];
+}
+
+/** The stage takes over between these distances to what the camera is
+ *  looking at (world units), going in and coming out. */
+const TAKE_OVER = { approach: [13, 9.3], end: [30, 11], progression: [0, 0] } as const;
+
+export function cameraPoseAt(j: Journey, trail: Trail, view: Viewport): CameraPose {
+  const aspect = view.width / Math.max(1, view.height);
   const [a, b] = FRAMES[j.frame];
   const d = j.drift;
   const back = aspect < 1.15 ? Math.pow(1.15 / aspect, 0.55) : 1;
@@ -203,40 +439,76 @@ export function cameraPoseAt(j: Journey, trail: Trail, viewport: { width: number
     direction: direction(lerp(a.azimuth, b.azimuth, d), lerp(a.elevation, b.elevation, d)),
   };
 
+  const stage = stageOrigin(j, trail);
+  const turned = turnFor(view, j.ground);
+  const yaw = turned.yaw * j.turn;
+  const forward: Vec3 = [-Math.sin(yaw) * Math.cos(j.pitch), Math.sin(j.pitch), -Math.cos(yaw) * Math.cos(j.pitch)];
+  const eye = j.eye.map((v, i) => stage[i] + v * STAGE_SCALE) as Vec3;
+  const reach = STAGE_SCALE * EYE_DISTANCE;
+  const near = { target: eye.map((v, i) => v + forward[i] * reach) as Vec3, distance: reach, direction: forward.map((v) => -v) as Vec3 };
+
   const t = j.firstPerson;
-  const near = { target: stageAt(j, trail).lookAt, distance: FACE_SCALE * (EYE_DISTANCE - 0.15), direction: normalize3([0.05, -0.13, 1]) };
-  // One continuous move: first find the climber, then close in (distance
-  // shrinks evenly in log space, so the approach never seems to rush), and
-  // swing in from the side to end square to the wall.
-  const target = lerp3(wide.target, near.target, smoothstep(0, 0.55, t));
+  // One continuous move: first find the climber, then close in. Distance
+  // shrinks evenly in log space, so it never seems to rush.
+  const target = lerp3(wide.target, near.target, smoothstep(0, 0.6, t));
   const distance = wide.distance * Math.pow(near.distance / wide.distance, t);
-  const swing = Math.sin(Math.PI * t) * 0.34 * (j.frame === "glacier" ? -1 : 1);
+  const lift = 0.1 * Math.sin(Math.PI * t);
   const dir = normalize3([
-    lerp(wide.direction[0], near.direction[0], t) + swing,
-    lerp(wide.direction[1], near.direction[1], t) + 0.16 * Math.sin(Math.PI * t),
+    lerp(wide.direction[0], near.direction[0], t) + 1.5 * lift,
+    lerp(wide.direction[1], near.direction[1], t) + lift,
     lerp(wide.direction[2], near.direction[2], t),
   ]);
+  const [from, to] = TAKE_OVER[j.frame];
   return {
     position: [target[0] + dir[0] * distance, target[1] + dir[1] * distance, target[2] + dir[2] * distance],
     target,
-    fov: lerp(WIDE_FOV, FIRST_PERSON_FOV, smoothstep(0.35, 1, t)),
-    near: clamp(distance * 0.03, 0.01, 4),
-    shift: lensShift(viewport.width) * lerp(0.86, 1, t),
+    fov: lerp(WIDE_FOV, (2 * Math.atan(lensOf(view).up)) / DEG, smoothstep(0.35, 1, t)),
+    near: clamp(distance * 0.03, 0.25, 4),
+    shift: t >= 1 ? turned.shift * j.turn : 0.86 * lensShift(view.width) * smoothstep(0.75, 0.2, t),
     distance,
+    stage,
+    stageAlpha: smoothstep(from, to, distance),
+    yaw,
   };
 }
 
-/**
- * How the two drawings cross-dissolve during a fly-in. The wall starts as a
- * small round vignette at the climber and opens past the frame only once it
- * is close enough to fill it; the mountain stays behind it until then.
- */
-export function dissolveAt(firstPerson: number): { wide: number; patchRadius: number; figure: number } {
-  const t = firstPerson;
-  return {
-    wide: 1 - smoothstep(0.8, 0.95, t),
-    // Metres.
-    patchRadius: t <= 0.54 ? 0 : 4 * smoothstep(0.54, 0.86, t) + 8 * smoothstep(0.84, 0.96, t),
-    figure: 1 - smoothstep(0.6, 0.74, t),
-  };
+/** The figure is only on the wide mountain, and gone before it is close
+ *  enough to look out of place. */
+export function figureAlpha(pose: CameraPose): number {
+  return smoothstep(17, 30, pose.distance) * (1 - pose.stageAlpha);
+}
+
+/* ---------- the glacier cards ---------- */
+
+export interface ItemPlacement {
+  /** Centre of the card, px from the middle of the viewport. */
+  x: number;
+  y: number;
+  /** 1 while it is read. */
+  scale: number;
+  opacity: number;
+}
+
+/** Card `i` of `n` as the walker sees it: a sign standing by the track,
+ *  `width` px wide when read. Uses the same projection as the camera, which
+ *  looks straight ahead on the glacier. */
+export function itemPlacementAt(j: Journey, i: number, n: number, view: Viewport, width: number): ItemPlacement {
+  const { z, side } = cardStand(i, n);
+  const ahead = j.eye[2] - z;
+  const scale = ahead > 0.4 ? READING_DISTANCE / ahead : 0;
+  const { x, y, horizon } = readingSpot(side, view, width);
+  const seen = j.ground === "glacier" ? 1 : 0;
+  return { x: x * scale, y: horizon + (y - horizon) * scale, scale, opacity: seen * smoothstep(17, 12.5, ahead) * smoothstep(1.7, 2.3, ahead) };
+}
+
+function readingSpot(side: number, view: Viewport, width: number): { x: number; y: number; horizon: number } {
+  const x = side * Math.max(0, Math.min(0.2 * view.width, (view.width - width) / 2 - 32));
+  return { x, y: 0.02 * view.height, horizon: (Math.tan(PITCH.snow) / lensOf(view).up) * (view.height / 2) };
+}
+
+/** Where the marker wand of card `i` stands: at the card's outer edge. */
+export function wandAt(i: number, n: number, view: Viewport, width: number): { x: number; z: number } {
+  const { z, side } = cardStand(i, n);
+  const px = readingSpot(side, view, width).x + side * (width / 2 + 16);
+  return { x: (px / (view.width / 2)) * lensOf(view).across * READING_DISTANCE, z };
 }

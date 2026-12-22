@@ -1,21 +1,23 @@
 "use client";
 
-import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { type Group, MathUtils, type Mesh, type PerspectiveCamera, SphereGeometry } from "three";
 import { getTimeOfDay, skyColorAt, subscribeTimeOfDay } from "@/lib/timeOfDay";
 import { setClimbSegment } from "@/lib/scene/climbSegment";
 import { setJourney } from "@/lib/scene/climbView";
 import {
-  EYE_DISTANCE,
-  FACE_SCALE,
+  STAGE_SCALE,
+  STEPS_LAYOUT,
+  type Viewport,
   WIDE_FOV,
   cameraPoseAt,
-  dissolveAt,
+  figureAlpha,
   journeyAt,
-  stageAt,
+  progressionAt,
+  stepOf,
 } from "@/lib/scene/journey";
-import { DEFAULT_LAYOUT, type RouteLayout, layoutFromBoxes, segmentAt, steppedProgressAt } from "@/lib/scene/route";
+import { DEFAULT_LAYOUT, type RouteLayout, layoutFromBoxes, segmentAt } from "@/lib/scene/route";
 import {
   type ScenePalette,
   isLightRegime,
@@ -27,9 +29,12 @@ import { RESTORE_TIMEOUT_MS, createContextLossTracker } from "@/lib/scene/contex
 import { type Draftsman, createDraftsman } from "@/lib/scene/draftsman";
 import type { MountainDrawing } from "@/lib/scene/mountain";
 import { trailFrom } from "@/lib/scene/trail";
+import type { JourneyLayout } from "@/lib/scene/viewMode";
+import { viewerHeight } from "@/lib/scene/scenery";
 import { ClimberFigure } from "./ClimberFigure";
-import { CloseUpFace, DepthBreak } from "./CloseUpFace";
+import { DepthBreak, FirstPersonGround, SCENERY_SCALE, groundInView } from "./FirstPersonGround";
 import { WideMountain } from "./WideMountain";
+import { type ItemCards, createItemCards } from "./itemCards";
 import { applyPalette, applyView, createSceneUniforms, createSkyMaterial } from "./materials";
 
 type WebGLConfig = Extract<SceneConfig, { kind: "webgl" }>;
@@ -43,10 +48,10 @@ const FOLLOW_MS = 300;
  *  they coincide with the CSS text crossfade by design. */
 const CROSSFADE_MS = 220;
 /** Damping of the journey (1/s). Low = weighty and deliberate (SPEC §3). */
-const DAMPING = { smooth: 2.8, stepped: 2.6, static: 0 } as const;
-/** Jumps longer than this many screens (a click on "P5") cut to just short
- *  of the target instead of replaying every fly-in on the way. */
-const CUT_SCREENS = 2.5;
+const DAMPING = { walk: 5, steps: 2.4, wide: 2.8 } as const;
+/** Jumps longer than this many screens (a link to a card, a dragged scroll
+ *  bar) cut to just short of the target instead of racing up the route. */
+const CUT_SCREENS = { walk: 2.2, steps: 7, wide: Infinity } as const;
 const CUT_LEAD_SCREENS = 0.3;
 
 /** Everything the light uniforms are written from at `tod`, as a string:
@@ -58,18 +63,31 @@ function lightKey(tod: number): string {
   return [skyColorAt(tod), ...Object.values(p).filter((v) => typeof v === "string"), ...numbers].join();
 }
 
-/** Where every [data-segment] section sits in scroll progress. */
-function measureLayout(): RouteLayout {
+/** Where every section, its card, and in the walk every "Also built" item
+ *  sit in scroll progress; and the right edge of the cards. */
+function measurePage(walk: boolean): { layout: RouteLayout; cardRight: number } {
   const root = document.documentElement;
-  const boxes = [...document.querySelectorAll<HTMLElement>("[data-segment]")].map((el) => {
+  const boxOf = (el: Element) => {
     const r = el.getBoundingClientRect();
-    return { id: el.id, top: r.top + window.scrollY, height: r.height };
+    return { top: r.top + window.scrollY, height: r.height };
+  };
+  let cardRight = 0;
+  const boxes = [...document.querySelectorAll<HTMLElement>("[data-segment]")].map((el) => {
+    const card = el.querySelector("[data-card]");
+    if (card && el.id !== "glacier") cardRight = Math.max(cardRight, card.getBoundingClientRect().right);
+    return { id: el.id, ...boxOf(el), ...(card && { card: boxOf(card) }) };
   });
-  return layoutFromBoxes(boxes, window.innerHeight, root.scrollHeight - window.innerHeight);
+  const items = walk ? [...document.querySelectorAll("[data-also-item]")].map(boxOf) : [];
+  return {
+    layout: layoutFromBoxes(boxes, window.innerHeight, root.scrollHeight - window.innerHeight, items),
+    cardRight: cardRight / window.innerWidth,
+  };
 }
 
 interface SceneProps {
   config: WebGLConfig;
+  /** How the page is laid out: which view, and how it is driven. */
+  layout: JourneyLayout;
   onReady: () => void;
   onSlow: () => void;
   onContextLost: () => void;
@@ -145,6 +163,7 @@ function ClimbScene({ onContextLost, ...props }: SceneProps) {
 
 function Journey({
   config,
+  layout: pageLayout,
   onReady,
   onSlow,
   stage,
@@ -169,11 +188,19 @@ function Journey({
   const wideRef = useRef<Group>(null);
   const stageRef = useRef<Group>(null);
   const rigRef = useRef<Group>(null);
-  const depthBreakRef = useRef<Mesh>(null);
+  const sceneryRef = useRef<Group>(null);
+  const stageBreakRef = useRef<Mesh>(null);
+  const groundBreakRef = useRef<Mesh>(null);
+  const wallBreakRef = useRef<Mesh>(null);
   const figureOpacity = useRef(1);
   // Mutable per-frame state, never React state.
   const state = useRef({
     layout: DEFAULT_LAYOUT,
+    cardRight: undefined as number | undefined,
+    /** In first person now. Until its ground is drawn, the wide mountain
+     *  stands in. */
+    firstPerson: false,
+    itemCards: null as ItemCards | null,
     progress: -1,
     moving: false,
     target: 0,
@@ -205,11 +232,29 @@ function Journey({
     if (compiled) invalidate();
   }, [compiled, invalidate]);
 
+  // The ground is drawn the first time first person is asked for, and kept.
+  const wantsFirstPerson = pageLayout !== "wide";
+  const [groundWanted, setGroundWanted] = useState(wantsFirstPerson);
+  if (wantsFirstPerson && !groundWanted) setGroundWanted(true);
+  const [groundReady, setGroundReady] = useState(false);
+  const onGroundReady = useCallback(() => setGroundReady(true), []);
+  const mode = wantsFirstPerson && groundReady ? pageLayout : "wide";
+
   useEffect(() => {
     const s = state.current;
+    const view = (): Viewport => ({ width: window.innerWidth, height: window.innerHeight, cardRight: s.cardRight });
+    // A change of view is a cut, softened: the new picture fades in. At the
+    // top of the page both views are the same one.
+    if (s.progress >= 0 && (mode !== "wide") !== s.firstPerson && getTimeOfDay() > 0.01) {
+      get().gl.domElement.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 450, easing: "ease-out" });
+    }
+    s.firstPerson = mode !== "wide";
+    s.progress = -1;
+    s.itemCards = mode === "walk" ? createItemCards() : null;
     const retarget = (tod: number) => {
-      s.target = motion === "static" ? 0 : motion === "stepped" ? steppedProgressAt(tod, s.layout) : tod;
-      setClimbSegment(segmentAt(tod, s.layout));
+      const segment = segmentAt(tod, s.layout);
+      s.target = motion === "static" ? 0 : mode === "steps" ? stepOf(segment) : tod;
+      setClimbSegment(segment);
     };
     const onTod = (tod: number) => {
       retarget(tod);
@@ -225,7 +270,8 @@ function Journey({
       invalidate();
     };
     const remeasure = () => {
-      s.layout = measureLayout();
+      ({ layout: s.layout, cardRight: s.cardRight } = measurePage(pageLayout === "walk"));
+      s.itemCards?.measure(view());
       retarget(getTimeOfDay());
       invalidate();
     };
@@ -249,11 +295,13 @@ function Journey({
 
     return () => {
       unsubscribe();
+      s.itemCards?.release();
+      s.itemCards = null;
       resizeObserver.disconnect();
       window.removeEventListener("resize", remeasure);
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [motion, invalidate, setFrameloop]);
+  }, [motion, mode, pageLayout, get, invalidate, setFrameloop]);
 
   // Priority -1: before every other useFrame, so they all see this frame's
   // journey (children subscribe first). Only priorities > 0 take over
@@ -269,40 +317,54 @@ function Journey({
     // whole gap, which would make the camera jump. While already moving,
     // count the real time, so a slow device does not trail the scroll.
     const delta = Math.min(rawDelta, s.moving ? 1 / 4 : 1 / 30);
-    if (s.progress < 0 || motion === "static") {
+    const plan = mode === "steps" ? STEPS_LAYOUT : s.layout;
+    if (s.progress < 0 || motion === "static" || motion === "cut") {
       s.progress = s.target;
     } else {
       const gap = s.target - s.progress;
-      if (Math.abs(gap) > CUT_SCREENS * s.layout.screen) {
-        s.progress = s.target - Math.sign(gap) * CUT_LEAD_SCREENS * s.layout.screen;
+      if (Math.abs(gap) > CUT_SCREENS[mode] * plan.screen) {
+        s.progress = s.target - Math.sign(gap) * CUT_LEAD_SCREENS * plan.screen;
       }
-      s.progress = MathUtils.damp(s.progress, s.target, DAMPING[motion], delta);
+      s.progress = MathUtils.damp(s.progress, s.target, DAMPING[mode], delta);
       if (Math.abs(s.progress - s.target) > 2e-5) busy = true;
       else s.progress = s.target;
     }
     s.moving = busy;
 
-    const journey = journeyAt(s.progress, s.layout);
+    const journey = mode === "wide" ? progressionAt(s.progress, plan) : journeyAt(s.progress, plan);
     setJourney(journey);
-    const pose = cameraPoseAt(journey, trail, { width, height });
+    const view: Viewport = { width, height, cardRight: s.cardRight };
+    const pose = cameraPoseAt(journey, trail, view);
     camera.position.set(...pose.position);
     camera.lookAt(...pose.target);
     camera.fov = pose.fov;
     camera.near = pose.near;
     camera.setViewOffset(width, height, (-pose.shift * width) / 2, 0, width, height);
     camera.updateMatrixWorld();
+    s.itemCards?.place(journey, view);
 
     // The two drawings, and the cross-dissolve between them.
-    const placement = stageAt(journey, trail);
-    const dissolve = dissolveAt(journey.firstPerson);
-    figureOpacity.current = dissolve.figure;
+    const { stageAlpha } = pose;
+    const seen = groundInView(journey);
+    figureOpacity.current = figureAlpha(pose);
     const stageGroup = stageRef.current!;
-    stageGroup.position.set(...placement.origin);
-    stageGroup.visible = dissolve.patchRadius > 0;
-    rigRef.current!.position.set(0, journey.eyeV, EYE_DISTANCE);
-    wideRef.current!.visible = dissolve.wide > 0;
-    depthBreakRef.current!.visible = dissolve.wide > 0;
-    applyView(uniforms, three.gl, dissolve.wide, journey.eyeV, dissolve.patchRadius);
+    stageGroup.position.set(...pose.stage);
+    stageGroup.visible = stageAlpha > 0;
+    rigRef.current!.position.set(...journey.eye);
+    const scenery = sceneryRef.current!;
+    scenery.visible = stageAlpha > 0;
+    scenery.position.copy(camera.position);
+    scenery.position.y -= viewerHeight(journey.eye[1] / 36) * SCENERY_SCALE;
+    const wide = stageAlpha < 1;
+    wideRef.current!.visible = wide;
+    stageBreakRef.current!.visible = wide && stageAlpha > 0;
+    groundBreakRef.current!.visible = stageAlpha > 0 && seen.scenery;
+    wallBreakRef.current!.visible = stageAlpha > 0 && seen.handOver;
+    applyView(uniforms, three.gl, {
+      wide: wide ? 1 : 0,
+      stage: stageAlpha,
+      wall: stageAlpha * (journey.ground === "glacier" ? journey.upperWall : 1),
+    });
 
     // Light. Terrain colours follow the store's tod, with a short crossfade
     // when it crosses between the dark and light regimes.
@@ -350,12 +412,25 @@ function Journey({
         outlinePx={outlinePx}
       />
       <ClimberFigure trail={trail} uniforms={uniforms} opacity={figureOpacity} />
-      <DepthBreak meshRef={depthBreakRef} />
-      {/* The close-up face in its own metres: x = u, y = v, z = out of the
-          wall (lib/scene/face). `stage` is fixed to the wall; `rig` travels
-          with the climber: origin at the eye, -z towards the wall. */}
-      <group ref={stageRef} name="face-stage" scale={FACE_SCALE} visible={false}>
-        {motion !== "static" && <CloseUpFace detail={detail.face} draftsman={draftsman} uniforms={uniforms} outlinePx={outlinePx} />}
+      <DepthBreak meshRef={stageBreakRef} order={6} />
+      <group ref={sceneryRef} name="scenery" scale={SCENERY_SCALE} visible={false} />
+      <DepthBreak meshRef={groundBreakRef} order={10} />
+      <DepthBreak meshRef={wallBreakRef} order={13.5} />
+      {/* First person, in metres: x right, y up, -z into the mountain; on
+          the walls x = u and y = v (lib/scene/face), and the upper wall
+          stands at z = -wallSetback(v). `stage` is fixed to the ground;
+          `rig` travels with the climber: origin at the eye, not turned. */}
+      <group ref={stageRef} name="first-person-stage" scale={STAGE_SCALE} visible={false}>
+        {groundWanted && (
+          <FirstPersonGround
+            detail={detail}
+            draftsman={draftsman}
+            uniforms={uniforms}
+            outlinePx={outlinePx}
+            sceneryRef={sceneryRef}
+            onReady={onGroundReady}
+          />
+        )}
         {stage}
         <group ref={rigRef} name="first-person-rig">
           {rig}
@@ -367,15 +442,17 @@ function Journey({
 
 export default function MountainScene({
   config,
+  layout,
   onReady,
   onContextLost,
   stage,
   rig,
 }: {
   config: WebGLConfig;
+  layout: JourneyLayout;
   onReady: () => void;
   onContextLost: () => void;
-  /** Things fixed to the close-up face (placed gear), in face metres. */
+  /** Things fixed to the ground in first person (placed gear), in metres. */
   stage?: ReactNode;
   /** Things that move with the climber (hands, harness end of the rope). */
   rig?: ReactNode;
@@ -392,6 +469,7 @@ export default function MountainScene({
     >
       <ClimbScene
         config={config}
+        layout={layout}
         onReady={onReady}
         onSlow={() => setDpr((d) => lowerDpr(d))}
         onContextLost={onContextLost}

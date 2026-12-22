@@ -325,6 +325,96 @@
   margin: 0;
 }
 
+/* ---------- First person on a capable desktop (SPEC §16) ----------
+   <html data-journey="walk"> (lib/scene/viewMode.ts). The cards are spaced
+   out along the route, and "Also built" becomes one card per item: each
+   list item holds its place in the page while the scene moves its card
+   (components/scene/itemCards.ts). Until the scene does, the cards simply
+   stand in their places. */
+
+:global(html[data-journey="walk"]) .segment {
+  margin-top: 104svh;
+  padding-block: 0;
+  scroll-margin-top: 12svh;
+}
+
+:global(html[data-journey="walk"]) .segment#base {
+  margin-top: 0;
+  padding-block: 12vh;
+}
+
+:global(html[data-journey="walk"]) .segment.glacier {
+  margin-top: 140svh;
+}
+
+:global(html[data-journey="walk"]) .glacier .panel {
+  max-width: none;
+  overflow: visible;
+  background: none;
+  border: 0;
+  box-shadow: none;
+  /* A filter would make the fixed cards relative to this panel. */
+  backdrop-filter: none;
+}
+
+:global(html[data-journey="walk"]) .glacier .panel > svg {
+  display: none;
+}
+
+:global(html[data-journey="walk"]) .glacier .panelBody {
+  position: static;
+  padding: 0;
+}
+
+:global(html[data-journey="walk"]) .glacier h2 {
+  width: fit-content;
+  margin: 0;
+  padding: var(--space-3) var(--space-6);
+}
+
+:global(html[data-journey="walk"]) .glacier h2,
+:global(html[data-journey="walk"]) .alsoCard {
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--surface) 94%, transparent);
+  border: 1px solid color-mix(in srgb, var(--text-muted) 35%, transparent);
+  box-shadow: 0 10px 30px -18px rgb(0 0 0 / 0.45);
+}
+
+:global(html[data-journey="walk"]) .alsoBuilt {
+  display: block;
+  margin: 0;
+}
+
+:global(html[data-journey="walk"]) .alsoBuilt .alsoItem {
+  display: flex;
+  align-items: center;
+  height: 86svh;
+  padding: 0;
+  border: 0;
+  /* A link to an item centres it: where its card is read. */
+  scroll-margin-top: 7svh;
+}
+
+:global(html[data-journey="walk"]) .alsoCard {
+  width: 30rem;
+  padding: var(--space-5) var(--space-6);
+}
+
+:global(html[data-journey="walk"]) .alsoCard[data-placed] {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+}
+
+:global(html[data-journey="walk"]) .alsoCard[data-reading="false"] {
+  pointer-events: none;
+}
+
+:global(html[data-journey="walk"]) .segment#still-climbing {
+  margin-top: 150svh;
+  padding-bottom: 18svh;
+}
+
 /* ---------- Still climbing ---------- */
 
 .contactLinks {

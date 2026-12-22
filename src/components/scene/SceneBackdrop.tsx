@@ -1,9 +1,10 @@
 "use client";
 
-import { Component, type ReactNode, useState, useSyncExternalStore } from "react";
+import { Component, type ReactNode, useEffect, useState, useSyncExternalStore } from "react";
 import dynamic from "next/dynamic";
-import { useCoarsePointer, useMediaQuery, usePrefersReducedMotion } from "@/lib/useReducedMotion";
-import { SMALL_VIEWPORT_PX, selectSceneConfig } from "@/lib/scene/sceneMode";
+import { selectSceneConfig } from "@/lib/scene/sceneMode";
+import { setSceneAvailable, useJourneyView } from "@/lib/scene/viewStore";
+import { ViewToggle } from "./ViewToggle";
 import styles from "./SceneBackdrop.module.css";
 
 /** The 3D chunk (three, R3F, shaders) loads only on the client, after the
@@ -25,11 +26,6 @@ function probeWebGL(): boolean {
   return webglSupport;
 }
 
-function isLowPower(): boolean {
-  const nav = navigator as Navigator & { deviceMemory?: number };
-  return (nav.hardwareConcurrency ?? 8) <= 2 || (nav.deviceMemory ?? 8) <= 2;
-}
-
 const noSubscribe = () => () => {};
 
 /** Anything thrown while creating the renderer (blocked WebGL, driver
@@ -48,50 +44,55 @@ class SceneErrorBoundary extends Component<{ onError: () => void; children: Reac
 }
 
 /**
- * Fixed full-viewport backdrop behind the home page (SPEC §5, §9).
+ * Fixed full-viewport backdrop behind the home page (SPEC §5, §9, §16), and
+ * the control that switches its two views.
  *
- * - Desktop: the full scene; the camera follows scroll (damped).
+ * - First person or progression: lib/scene/viewMode picks the default, the
+ *   reader's own choice wins. Switching keeps the same canvas.
  * - Touch, narrow (< 768px) or low-power: lite scene (coarser meshes, fewer
- *   strokes, DPR <= 1.25); the camera moves only segment to segment.
- * - prefers-reduced-motion: the camera never moves; a frame is drawn only
- *   when the light uniforms would change.
+ *   strokes, DPR <= 1.25). Moving between qualities remounts the scene (new
+ *   Canvas); the context loss R3F forces on the old one is ignored.
+ * - prefers-reduced-motion: progression as a still picture; first person,
+ *   if picked, cuts from section to section.
  * - No WebGL, a renderer error, or a lost context the browser does not
- *   restore (MountainScene, lib/scene/contextLoss): the CSS gradient alone.
- *   A mode change remounts the scene (new Canvas); the loss R3F forces on
- *   the old one is ignored.
+ *   restore (MountainScene, lib/scene/contextLoss): the CSS gradient alone,
+ *   the page laid out plainly, and no view control.
  * - Hidden tab: rendering stops (MountainScene).
  */
 export function SceneBackdrop() {
-  const reducedMotion = usePrefersReducedMotion();
-  const coarsePointer = useCoarsePointer();
-  const smallViewport = useMediaQuery(`(max-width: ${SMALL_VIEWPORT_PX - 1}px)`, true);
-  // Server snapshot false: the canvas never renders on the server or during
-  // hydration, so the static HTML paints without waiting for WebGL.
+  // Null on the server and while hydrating: the canvas and the control
+  // appear only afterwards, so the static HTML paints without waiting.
+  const view = useJourneyView();
   const webgl = useSyncExternalStore(noSubscribe, probeWebGL, () => false);
-  const lowPower = useSyncExternalStore(noSubscribe, isLowPower, () => true);
   const dpr = useSyncExternalStore(noSubscribe, () => window.devicePixelRatio || 1, () => 1);
   const [failed, setFailed] = useState(false);
   const [ready, setReady] = useState(false);
+  const available = webgl && !failed;
+  const hydrated = view !== null;
+  useEffect(() => {
+    if (hydrated) setSceneAvailable(available);
+  }, [hydrated, available]);
 
-  const config = selectSceneConfig(
-    { webgl: webgl && !failed, reducedMotion, coarsePointer, smallViewport, lowPower },
-    dpr,
-  );
+  const config = view && selectSceneConfig({ webgl: available, ...view.env }, view.layout, dpr);
 
   return (
-    <div className={styles.backdrop} aria-hidden="true">
-      {config.kind === "webgl" && (
-        <SceneErrorBoundary onError={() => setFailed(true)}>
-          <div className={styles.canvas} data-ready={ready ? "" : undefined}>
-            <MountainScene
-              key={`${config.quality}-${config.motion}`}
-              config={config}
-              onReady={() => setReady(true)}
-              onContextLost={() => setFailed(true)}
-            />
-          </div>
-        </SceneErrorBoundary>
-      )}
-    </div>
+    <>
+      <div className={styles.backdrop} aria-hidden="true">
+        {view && config?.kind === "webgl" && (
+          <SceneErrorBoundary onError={() => setFailed(true)}>
+            <div className={styles.canvas} data-ready={ready ? "" : undefined}>
+              <MountainScene
+                key={config.quality}
+                config={config}
+                layout={view.layout}
+                onReady={() => setReady(true)}
+                onContextLost={() => setFailed(true)}
+              />
+            </div>
+          </SceneErrorBoundary>
+        )}
+      </div>
+      {view && available && <ViewToggle view={view.view} />}
+    </>
   );
 }

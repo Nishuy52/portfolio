@@ -6,12 +6,19 @@
 
 import { type Face, createFace } from "./face";
 import { type FaceChunk, type FaceDetail, buildFaceChunk } from "./faceMesh";
+import { type GlacierDrawing, drawGlacier } from "./glacier";
 import { type MountainDrawing, drawMountain } from "./mountain";
 import type { InkDetail } from "./mountainInk";
+import { createRidge, drawRidge } from "./ridge";
+import { type Drawing, drawScenery } from "./scenery";
 
 export interface DrawJobs {
   mountain: { ask: { terrainStep: number; ink: InkDetail }; answer: MountainDrawing };
   chunk: { ask: { chunk: number; detail: FaceDetail }; answer: FaceChunk };
+  /** First-person ground besides the wall. `coarse`: 1 = full detail. */
+  scenery: { ask: { coarse: number }; answer: Drawing };
+  glacier: { ask: { coarse: number }; answer: GlacierDrawing };
+  ridge: { ask: { coarse: number }; answer: Drawing };
 }
 export type DrawKind = keyof DrawJobs;
 export type DrawRequest = { [K in DrawKind]: { id: number; kind: K; ask: DrawJobs[K]["ask"] } }[DrawKind];
@@ -25,7 +32,10 @@ let face: Face | undefined;
 export function draw(request: DrawRequest): DrawReply {
   const { id } = request;
   if (request.kind === "mountain") return { id, answer: drawMountain(request.ask.terrainStep, request.ask.ink) };
+  if (request.kind === "scenery") return { id, answer: drawScenery(request.ask.coarse) };
   face ??= createFace();
+  if (request.kind === "glacier") return { id, answer: drawGlacier(face, request.ask.coarse) };
+  if (request.kind === "ridge") return { id, answer: drawRidge(createRidge(), face, request.ask.coarse) };
   return { id, answer: buildFaceChunk(face, request.ask.chunk, request.ask.detail) };
 }
 
