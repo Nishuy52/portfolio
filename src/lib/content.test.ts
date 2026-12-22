@@ -45,6 +45,10 @@ describe("content/ (the real files)", () => {
     }
   });
 
+  it("keeps Tserko Peak off the basecamp hub (trip place names)", () => {
+    for (const t of getAllTrips()) expect(t.frontmatter.place).not.toMatch(/Tserko/i);
+  });
+
   it("writes content gaps as TODO(jason): so they render as notes", () => {
     for (const file of files(CONTENT)) {
       const text = fs.readFileSync(file, "utf8");

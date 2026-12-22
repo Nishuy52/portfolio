@@ -27,6 +27,20 @@ export default async function TripPage({
 
   return (
     <PageShell eyebrow={`Guidebook · ${fm.dates}`} title={fm.place}>
+      {fm.routes.length > 0 && (
+        <>
+          <h2>Routes</h2>
+          <ul>
+            {fm.routes.map((r) => (
+              <li key={r.name}>
+                <strong>{r.name}</strong>
+                {r.grade && <span className="mono"> · {r.grade}</span>}
+                {r.notes && <> · {r.notes}</>}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
       <Mdx source={body} />
     </PageShell>
   );
