@@ -173,7 +173,7 @@ export function camPlacement(size: CamSize, progress: number, opts: CamPlacement
 export type IceScrewPhase = "approach" | "start" | "crank-open" | "drive" | "crank-fold" | "release";
 export const ICE_SCREW_PHASES = spans<IceScrewPhase>([["approach", 1.5], ["start", 2], ["crank-open", 0.7], ["drive", 6], ["crank-fold", 0.8], ["release", 0.6]]);
 
-/** Turns made by hand to get the teeth and first threads biting. */
+/** Turns made with the palm on the head to get the teeth and first threads biting, before the crank is opened. */
 export const ICE_SCREW_START_TURNS = 3;
 
 export interface IceScrewPlacementOptions {
@@ -206,7 +206,7 @@ export function iceScrewPlacement(size: IceScrewSize, progress: number, opts: Ic
     };
     const { knobGrip } = iceScrewPoints(crankOpen);
     const reach = smoothstep(0, 0.8, at("crank-open"));
-    const g = vLerp(place(pose, [0, 0, 0.012]), place(pose, knobGrip), reach);
+    const g = vLerp(place(pose, [0, 0, ICE_SCREW.plate + 0.0075]), place(pose, knobGrip), reach);
     const cutting = (n: "start" | "drive") => 4 * at(n) * (1 - at(n));
     return {
       state: { ...pose, drive, crankOpen, chips: Math.max(cutting("start") * 0.4, cutting("drive")) },

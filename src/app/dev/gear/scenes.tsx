@@ -34,6 +34,8 @@ interface Scene {
   label: string;
   camera: [number, number, number];
   target: [number, number, number];
+  /** Close-ups: ?view=name or the view menu. */
+  views?: Record<string, { camera: [number, number, number]; target: [number, number, number] }>;
   controls: Record<string, Control>;
   note?: (v: Values) => string;
   View: (p: { v: Values; still: boolean }) => ReactNode;
@@ -145,7 +147,7 @@ const camNote = (v: Values) => {
 };
 
 const iceMaterial = new MeshBasicMaterial({ color: ICE_TINT, transparent: true, opacity: 0.55, depthWrite: false });
-const iceBlock = new BoxGeometry(0.2, 0.2, 0.26).translate(0, 0, -0.13);
+const iceBlock = new BoxGeometry(0.24, 0.24, 0.26).translate(0, 0, -0.13);
 
 function ScrewView({ v }: { v: Values }) {
   const size = iceScrewSize(Number(v.length));
@@ -339,7 +341,7 @@ function RackView() {
         <Nut key={s.id} size={s} position={[-0.4 + 0.055 * i, -0.12, 0]} rotation={[0, 0.7, 0]} />
       ))}
       {ICE_SCREW_SIZES.map((s, i) => (
-        <IceScrew key={s.id} size={s} position={[0.05 + 0.09 * i, -0.13, 0]} rotation={[-Math.PI / 2, 0, 0]} crankOpen={0} />
+        <IceScrew key={s.id} size={s} position={[0.02 + 0.09 * i, -0.13, 0]} rotation={[-1.1, 0.5, 0.2]} crankOpen={0} />
       ))}
     </>
   );
@@ -386,7 +388,7 @@ export const SCENES: Record<string, Scene> = {
     label: "Ice screw",
     camera: [0.42, 0.14, 0.42],
     target: [0, 0, 0],
-    controls: { progress, length: pick(ICE_SCREW_SIZES.map((s) => String(s.lengthCm)), "17"), tilt: range(-20, 20, 0, 1) },
+    controls: { progress, length: pick(ICE_SCREW_SIZES.map((s) => String(s.lengthCm)), "16"), tilt: range(-20, 20, 0, 1) },
     note: (v) => {
       const f = iceScrewPlacement(iceScrewSize(Number(v.length)), Number(v.progress));
       const { depth, turns, rotation } = f.state.drive;
@@ -396,10 +398,23 @@ export const SCENES: Record<string, Scene> = {
   },
   "screw-alone": {
     label: "Ice screw, close",
-    camera: [0.26, 0.12, 0.16],
-    target: [0, 0, -0.05],
-    controls: { length: pick(ICE_SCREW_SIZES.map((s) => String(s.lengthCm)), "13"), crank: range(0, 1, 1), turn: range(0, 180, 0, 1) },
-    View: ({ v }) => <IceScrew size={Number(v.length)} crankOpen={Number(v.crank)} rotation={[0, Number(v.turn) * DEG, 0]} />,
+    camera: [0.34, 0.2, 0.3],
+    target: [0, 0, -0.045],
+    views: {
+      tip: { camera: [0.1, 0.05, -0.3], target: [0, 0, -0.14] },
+      hanger: { camera: [0.26, 0.05, 0.13], target: [0, -0.042, 0.02] },
+      side: { camera: [0.42, 0.02, -0.05], target: [0, -0.01, -0.05] },
+      face: { camera: [0.05, 0.03, 0.3], target: [0, -0.035, 0] },
+    },
+    controls: { length: pick(ICE_SCREW_SIZES.map((s) => String(s.lengthCm)), "16"), crank: range(0, 1, 1) },
+    View: ({ v }) => <IceScrew size={Number(v.length)} crankOpen={Number(v.crank)} />,
+  },
+  "screw-lengths": {
+    label: "Ice screws, all",
+    camera: [0.62, 0.3, 0.42],
+    target: [0, -0.02, -0.06],
+    controls: { crank: range(0, 1, 0) },
+    View: ({ v }) => ICE_SCREW_SIZES.map((s, i) => <IceScrew key={s.id} size={s} crankOpen={Number(v.crank)} position={[(i - 2) * 0.09, 0, 0]} rotation={[0, 0, 0]} />),
   },
   bolt: {
     label: "Bolt",

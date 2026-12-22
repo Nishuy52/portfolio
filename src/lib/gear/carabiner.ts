@@ -34,18 +34,21 @@ interface Profile {
 
 const PROFILES: Record<CarabinerKind, Profile> = {
   "offset-d": {
+    // The narrow end is nearly straight across, so webbing sits flat on it.
     frame: [
-      [15, 23],
-      [13.1, 32],
-      [8, 41.5],
-      [-1, 45],
-      [-12.5, 43],
-      [-20, 34.5],
-      [-22.5, 20],
-      [-23, 0],
-      [-23, -20],
-      [-20.5, -34],
-      [-12, -43],
+      [16.5, 23],
+      [15, 31.5],
+      [12.3, 38.5],
+      [6.5, 43.6],
+      [-3.5, 45],
+      [-13.5, 43.6],
+      [-20, 38],
+      [-22.8, 28],
+      [-23, 10],
+      [-23, -8],
+      [-22.5, -23],
+      [-19.5, -35.5],
+      [-11.5, -43.5],
       [0, -45.5],
       [11.5, -43],
       [20.5, -37.5],
@@ -115,6 +118,52 @@ export function carabinerSeat(kind: CarabinerKind, end: "wide" | "narrow", radiu
   const path = carabinerFramePath(kind);
   const tip = path.reduce((m, q) => (q[1] * sign > m[1] * sign ? q : m));
   return [tip[0], tip[1] - sign * (PROFILES[kind].inPlane / 1000 + radius), 0];
+}
+
+/** The bar at one end, as webbing or rope lying over it sees it. */
+export interface Bar {
+  /** Middle of the bar (centre of the rod at the tip of that end), carabiner frame. */
+  centre: Vec3;
+  /** Half-size of the rod towards the inside of the carabiner, and across it (Z). */
+  half: number;
+  depth: number;
+  /**
+   * How much a flat strip of half-width `a`, centred `x` along the bar from its
+   * middle, stands off beyond `half` because the bar curves up round it.
+   */
+  rise: (x: number, a: number) => number;
+}
+
+const bars = new Map<string, Bar>();
+
+export function carabinerBar(kind: CarabinerKind, end: "wide" | "narrow"): Bar {
+  const key = `${kind}|${end}`;
+  const hit = bars.get(key);
+  if (hit) return hit;
+  const sign = end === "wide" ? -1 : 1;
+  const p = PROFILES[kind];
+  const path = carabinerFramePath(kind, 400);
+  const at = path.reduce((m, q, i) => (q[1] * sign > path[m][1] * sign ? i : m), 0);
+  const centre = path[at];
+  const half = p.inPlane / 1000;
+  // The inside face, as (along the bar, height towards the inside).
+  const inside = path
+    .map((q, i): [number, number] => {
+      const a = path[Math.max(0, i - 1)], b = path[Math.min(path.length - 1, i + 1)];
+      const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+      // Left of the direction of travel is the inside (the path runs anticlockwise).
+      const nx = -(b[1] - a[1]) / l, ny = (b[0] - a[0]) / l;
+      return [q[0] + nx * half - centre[0], (centre[1] - (q[1] + ny * half)) * sign - half];
+    })
+    .filter(([, h]) => h < 0.012);
+  const bar: Bar = {
+    centre,
+    half,
+    depth: p.outOfPlane / 1000,
+    rise: (x, a) => inside.reduce((m, [u, h]) => (Math.abs(u - x) <= a ? Math.max(m, h) : m), 0),
+  };
+  bars.set(key, bar);
+  return bar;
 }
 
 /** Hinge to nose. */

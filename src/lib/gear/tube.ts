@@ -161,6 +161,11 @@ export function writeTube(pts: ArrayLike<number>, n: number, opts: TubeOptions, 
       const dot =
         T[N0 + i * 3] * T[N0 + (i - 1) * 3] + T[N0 + i * 3 + 1] * T[N0 + (i - 1) * 3 + 1] + T[N0 + i * 3 + 2] * T[N0 + (i - 1) * 3 + 2];
       if (dot > 0.2) continue;
+      // The section is symmetric, so a hint pointing the other way is the same strip.
+      if (dot < -0.2) {
+        for (let k = 0; k < 3; k++) T[N0 + i * 3 + k] *= -1;
+        continue;
+      }
     }
     // Parallel transport: project the previous normal onto this plane.
     const px = T[N0 + (i - 1) * 3], py = T[N0 + (i - 1) * 3 + 1], pz = T[N0 + (i - 1) * 3 + 2];
@@ -180,8 +185,12 @@ export function writeTube(pts: ArrayLike<number>, n: number, opts: TubeOptions, 
   const Nn = out.normals;
   const UV = out.uvs;
   let u = 0;
+  // A closed strip may come back to its start half a turn round.
+  const e0 = N0 + (n - 1) * 3;
+  const seam = T[N0] * T[e0] + T[N0 + 1] * T[e0 + 1] + T[N0 + 2] * T[e0 + 2] < 0 ? -1 : 1;
   for (let r = 0; r < rings; r++) {
     const i = r % n;
+    const flip = r === n ? seam : 1;
     if (r > 0) {
       const p = (r - 1) % n;
       u += Math.hypot(pts[i * 3] - pts[p * 3], pts[i * 3 + 1] - pts[p * 3 + 1], pts[i * 3 + 2] - pts[p * 3 + 2]);
@@ -201,8 +210,8 @@ export function writeTube(pts: ArrayLike<number>, n: number, opts: TubeOptions, 
       gy /= gl;
       const v = (r * ring + j) * 3;
       for (let k = 0; k < 3; k++) {
-        const nk = T[N0 + i * 3 + k];
-        const bk = T[B0 + i * 3 + k];
+        const nk = T[N0 + i * 3 + k] * flip;
+        const bk = T[B0 + i * 3 + k] * flip;
         P[v + k] = pts[i * 3 + k] + nk * x + bk * y;
         Nn[v + k] = nk * gx + bk * gy;
       }

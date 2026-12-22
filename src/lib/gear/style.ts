@@ -52,8 +52,8 @@ export const GEAR_COLORS = {
   rope: "#E4482A", // single dynamic rope, the strongest colour on the page
   ropeWeave: "#173E8C", // contrasting weave
   gateLock: "#D9A62E", // screwgate sleeve accent
-  iceHanger: "#3C6FB5",
-  crank: "#2A2E33",
+  screwTube: "#A3B2B9", // ice screw tube: cool polished aluminium
+  screwTip: "#B9B5AB", // its stainless tip
 } as const;
 
 export const ANODISED = {

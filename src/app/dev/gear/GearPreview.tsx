@@ -14,6 +14,7 @@ export function GearPreview({ initial }: { initial: Record<string, string> }) {
   const still = usePrefersReducedMotion();
   const [piece, setPiece] = useState(initial.piece && initial.piece in SCENES ? initial.piece : "cam");
   const [edits, setEdits] = useState<Values>(initial);
+  const [viewName, setViewName] = useState(initial.view ?? "");
   const [playing, setPlaying] = useState(false);
   const scene = SCENES[piece];
   const values = useMemo(() => {
@@ -42,6 +43,8 @@ export function GearPreview({ initial }: { initial: Record<string, string> }) {
   }, [run]);
 
   const { View } = scene;
+  const close = scene.views && viewName in scene.views ? viewName : "";
+  const shot = close && scene.views ? scene.views[close] : scene;
   const note = scene.note?.(values);
   return (
     <div className={styles.page} data-lenis-prevent>
@@ -54,6 +57,17 @@ export function GearPreview({ initial }: { initial: Record<string, string> }) {
             </button>
           ))}
         </div>
+        {scene.views && (
+          <label className={styles.field}>
+            view
+            <select value={close} onChange={(e) => setViewName(e.target.value)}>
+              <option value="">whole</option>
+              {Object.keys(scene.views).map((n) => (
+                <option key={n}>{n}</option>
+              ))}
+            </select>
+          </label>
+        )}
         {Object.entries(scene.controls).map(([k, c]) => (
           <label key={k} className={styles.field}>
             {k} {"options" in c ? null : Number(values[k]).toFixed(c.step < 0.1 ? 3 : 1)}
@@ -76,10 +90,10 @@ export function GearPreview({ initial }: { initial: Record<string, string> }) {
         {note && <p className={styles.note}>{note}</p>}
       </div>
       <div className={styles.canvas}>
-        <Canvas key={piece} flat frameloop="demand" dpr={[1, 2]} camera={{ fov: 30, near: 0.01, far: 20, position: scene.camera }} aria-label={scene.label}>
+        <Canvas key={`${piece}|${close}`} flat frameloop="demand" dpr={[1, 2]} camera={{ fov: 30, near: 0.01, far: 20, position: shot.camera }} aria-label={scene.label}>
           <color attach="background" args={["#F3EDE1"]} />
           <View v={values} still={still} />
-          <OrbitControls makeDefault target={scene.target} enableDamping={!still} />
+          <OrbitControls makeDefault target={shot.target} enableDamping={!still} />
         </Canvas>
       </div>
     </div>
