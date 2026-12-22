@@ -200,7 +200,6 @@ function Journey({
   const sceneryRef = useRef<Group>(null);
   const stageBreakRef = useRef<Mesh>(null);
   const groundBreakRef = useRef<Mesh>(null);
-  const wallBreakRef = useRef<Mesh>(null);
   const figureOpacity = useRef(1);
   // Mutable per-frame state, never React state.
   const state = useRef({
@@ -368,12 +367,7 @@ function Journey({
     wideRef.current!.visible = wide;
     stageBreakRef.current!.visible = wide && stageAlpha > 0;
     groundBreakRef.current!.visible = stageAlpha > 0 && seen.scenery;
-    wallBreakRef.current!.visible = stageAlpha > 0 && seen.handOver;
-    applyView(uniforms, three.gl, {
-      wide: wide ? 1 : 0,
-      stage: stageAlpha,
-      wall: stageAlpha * (journey.ground === "glacier" ? journey.upperWall : 1),
-    });
+    applyView(uniforms, three.gl, { wide: wide ? 1 : 0, stage: stageAlpha });
 
     // Light. Terrain colours follow the store's tod, with a short crossfade
     // when it crosses between the dark and light regimes.
@@ -424,7 +418,6 @@ function Journey({
       <DepthBreak meshRef={stageBreakRef} order={6} />
       <group ref={sceneryRef} name="scenery" scale={SCENERY_SCALE} visible={false} />
       <DepthBreak meshRef={groundBreakRef} order={10} />
-      <DepthBreak meshRef={wallBreakRef} order={13.5} />
       {/* First person, in metres: x right, y up, -z into the mountain; on
           the walls x = u and y = v (lib/scene/face), and the upper wall
           stands at z = -wallSetback(v). `stage` is fixed to the ground;

@@ -37,12 +37,18 @@ export function crestRise(s: number): number {
   const steps = 0.24 * smoothstep(3.6, 4, s) + 0.3 * smoothstep(8, 8.4, s) + 0.26 * smoothstep(12.6, 13, s);
   return 0.05 * s + steps + 34 * smoothstep(NOTCH_AT + 6, LENGTH - 8, s) + (s > NOTCH_AT + 3 ? 1.6 * (ridged(n1, s * 0.13, 2.5, 2) - 0.4) * smoothstep(NOTCH_AT + 3, NOTCH_AT + 10, s) : 0);
 }
+/** Beside the pillar of the upper wall the mountain runs back: how far
+ *  behind the wall its front is, `d` metres from the middle. */
+export function flankAt(d: number): number {
+  return 3.3 * clamp(d - 3.1, 0, 1.4) + 1.7 * clamp(d - 4.5, 0, 7);
+}
 /** Ground height at (x, s). */
 export function ridgeHeight(x: number, s: number): number {
   const d = Math.abs(x - crestX(s));
-  const flat = 0.75 + 0.2 * n2(s * 0.5, x > 0 ? 1 : 5);
+  // A shoulder as broad as the wall below it, narrowing to the crest.
+  const flat = 0.75 + 0.2 * n2(s * 0.5, x > 0 ? 1 : 5) + (2.2 + 0.5 * n1(x > 0 ? 3 : 7, 0.5)) * smoothstep(5.5, 0.4, s);
   const drop = Math.max(0, d - flat);
-  const ribs = (ridged(n2, s * 0.21, d * 0.05, 3) - 0.5) * Math.min(5, drop * 0.7);
+  const ribs = (ridged(n2, s * 0.21, d * 0.05, 3) - 0.5) * Math.min(5, drop * 0.7) + (ridged(n1, s * 0.05 + (x > 0 ? 4 : 0), d * 0.018, 2) - 0.45) * Math.min(11, drop * 0.75) * smoothstep(8, 22, s);
   const blocks = 0.1 * n2(Math.round(x * 2.2 + s * 0.6) * 1.7, Math.round(s * 1.7 - x) * 2.3) * smoothstep(0.35, 0.8, d);
   return RIDGE_START.y + crestRise(s) - 1.75 * drop + 0.55 * drop * smoothstep(6, 40, drop) + ribs + blocks + 0.03 * fbm(n1, x * 2, s * 2, 2);
 }
@@ -431,7 +437,7 @@ export function drawRidge(ridge: Ridge, face: Face, detail: number): Drawing {
     xs.length,
     ss.length,
     (i, j) => {
-      const s = ss[j];
+      const s = ss[j] + flankAt(Math.abs(xs[i]));
       const x = crestX(s) + xs[i];
       const lip = j === 0 && Math.abs(x) < 4.4 ? face.hullHeightAt(x, FACE_V.to) : 0;
       return { p: [x, ridgeHeight(x, s), RIDGE_START.z - s + lip], cover: [snowAt(x, s, normalAt(x, s)), 0, 0] };
@@ -446,7 +452,7 @@ export function drawRidge(ridge: Ridge, face: Face, detail: number): Drawing {
     const off = (0.3 + (6 + 0.5 * s) * hash01(i, 23, SEED) ** 1.4) * side;
     const x = crestX(s) + off;
     const n = normalAt(x, s);
-    if (snowAt(x, s, n) > -0.04 || (Math.abs(off) < CREST && s < 24)) continue;
+    if (s < flankAt(Math.abs(off)) || snowAt(x, s, n) > -0.04 || (Math.abs(off) < CREST && s < 24)) continue;
     const size = 0.09 + 0.028 * (s + Math.abs(off));
     const len = size * (0.8 + 1.8 * hash01(i, 24, SEED));
     const l = Math.hypot(n[0], n[2]) || 1;
@@ -467,6 +473,50 @@ export function drawRidge(ridge: Ridge, face: Face, detail: number): Drawing {
       const down = j === 0 ? 0.5 : 0;
       return { p: [p[0] + (i - 0.5) * (width + taper * down), p[1] - down, p[2] - 0.05], cover: [-1, 0, 1] };
     }, mesh);
+  }
+
+  // The flanks: from the front edge of the ridge down past the glacier.
+  for (const side of [-1, 1]) {
+    const COLUMNS = Math.round(26 / detail);
+    const LEVELS = Math.round(20 / detail);
+    const edge = (a: number): Vec3 => {
+      const d = 3.1 + 8.6 * a;
+      return [side * d, ridgeHeight(side * d, flankAt(d)), RIDGE_START.z - flankAt(d)];
+    };
+    const at = (a: number, h: number): Vec3 => {
+      const [x, top, z] = edge(clamp(a, 0, 1));
+      const y = lerp(WALL_BREAK.v - 1.5, Math.max(top, WALL_BREAK.v - 1), h);
+      const rough = smoothstep(0, 0.25, a) * smoothstep(1, 0.85, h);
+      const out = rough * (2.6 * fbm(n1, a * 4 + side * 9, y * 0.13, 3) + 0.35 * n2(Math.round(a * 11 + y * 0.2) * 1.7, Math.round(y * 0.6 + side) * 2.3)) + 0.12 * (top - y) * rough;
+      return [x + side * out * 0.75, y, z + out * 0.65];
+    };
+    const normal = (a: number, h: number): Vec3 => {
+      const [p, q, r] = [at(a, h), at(a + 0.02, h), at(a, h + 0.02)];
+      return side > 0 ? facetNormal(p, q, r) : facetNormal(p, r, q);
+    };
+    const snow = (a: number, h: number) => -0.6 + 1.2 * Math.max(0, normal(a, h)[1]) + 0.6 * fbm(n2, a * 6 + side * 3, h * 5, 2);
+    addGrid(COLUMNS + 1, LEVELS + 1, (i, j) => {
+      const [a, h] = [(side > 0 ? i : COLUMNS - i) / COLUMNS, j / LEVELS];
+      return { p: at(a, h), cover: [snow(a, h), 0, 0] };
+    }, mesh);
+    for (const [cell, width] of [[2.4, 0.05], [0.9, 0.016]]) {
+      addBlockInk(b, {
+        cell,
+        tall: cell * 1.3,
+        shear: 0.2 * side,
+        wide: 16,
+        high: 16,
+        width,
+        seed: SEED + 11 + side + Math.round(cell * 10),
+        at: (q, y) => at(q / 16, y / Math.max(1, edge(clamp(q / 16, 0, 1))[1] - WALL_BREAK.v + 1.5)).map((v, k) => v + (k === 2 ? 0.05 : k === 0 ? side * 0.03 : 0)) as Vec3,
+        normal: (q, y) => normal(q / 16, y / 16),
+        keep: (q, y) => {
+          const a = q / 16;
+          const h = y / Math.max(1, edge(clamp(a, 0, 1))[1] - WALL_BREAK.v + 1.5);
+          return a > 0.01 && a < 1 && h > 0 && h < 0.98 && snow(a, h) < -0.04;
+        },
+      });
+    }
   }
 
   // The crest itself, underfoot: cracked blocks.

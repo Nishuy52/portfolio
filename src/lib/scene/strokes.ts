@@ -17,6 +17,10 @@ export interface StrokeStyle {
    * Omit (or negative) for lines that are always drawn.
    */
   rank?: number;
+  /** A main line of the drawing, for seeing it from afar: `width` is how wide
+   *  it is then, it never gets thicker than a pen line on screen, and it
+   *  gives way to the finer lines along it as they become visible. */
+  feature?: boolean;
   /** Ink strength 0..1. */
   alpha?: number;
 }
@@ -26,7 +30,7 @@ export interface StrokeArrays {
   /** Direction of travel along the stroke (not normalised). */
   direction: Float32Array;
   normal: Float32Array;
-  /** side (-1 | 1), width, rank, alpha */
+  /** side (-1 | 1), width (negative: a `feature`), rank, alpha */
   info: Float32Array;
   index: Uint32Array;
 }
@@ -58,7 +62,7 @@ export class StrokeBuilder {
         this.position.push(p[0], p[1], p[2]);
         this.direction.push(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
         this.normal.push(nn[0], nn[1], nn[2]);
-        this.info.push(side, w, style.rank ?? -1, style.alpha ?? 1);
+        this.info.push(side, style.feature ? -w : w, style.rank ?? -1, style.alpha ?? 1);
       }
       if (i > 0) {
         const v = base + i * 2;

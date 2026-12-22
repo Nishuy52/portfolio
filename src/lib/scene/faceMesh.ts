@@ -6,13 +6,13 @@
  * can be spread over idle frames. Pure and deterministic.
  */
 
-import { type Vec3, lerp, lerp3, normalize3, smoothstep } from "./math";
+import { type Vec3, clamp, lerp, lerp3, normalize3, smoothstep } from "./math";
 import type { Surface } from "./mountain";
 import { type MeshLists, addSolid, emptyMesh, middleOf, toSurface } from "./solids";
 import { hash01, makeNoise2D } from "./noise";
 import type { HornForm } from "./horn";
 import { type IceCurtain, icicleRadius } from "./ice";
-import { type Block, CRACK_COUNT, FACE_HALF_WIDTH, FACE_V, type Face, fromLattice } from "./face";
+import { type Block, ARETE_U, CRACK_COUNT, FACE_HALF_WIDTH, FACE_V, WALL_BREAK, type Face, fromLattice } from "./face";
 import { CRACK_PLACEMENTS, ICE_PATCHES } from "./mixedLine";
 import { type StrokeArrays, StrokeBuilder } from "./strokes";
 
@@ -44,6 +44,8 @@ const INK_HALF_WIDTH = 4.3;
 /** Cracks narrower than this are only a line. */
 const MIN_OPEN = 0.004;
 
+/** Shadow at the foot of the upper wall, down in the bergschrund. */
+const inSchrund = (v: number) => (v >= WALL_BREAK.v ? smoothstep(1.75, 1, v - WALL_BREAK.v) : 0);
 /** How icy the wall looks: thin ice has an edge, thick ice is solid. */
 const iceCover = (thickness: number) => 0.55 * smoothstep(0.035, 0.06, thickness) + 0.45 * smoothstep(0.06, 0.2, thickness);
 
@@ -179,7 +181,7 @@ function buildMesh(face: Face, from: number, to: number, detail: FaceDetail) {
       const n = normalize3([ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx]);
       out.position.push(...p);
       out.normal.push(...n);
-      out.cover.push(face.snowAt(p[0], v), iceCover(face.iceThicknessAt(p[0], v)), columns[r + 1][c].inside ? 1 : 0);
+      out.cover.push(face.snowAt(p[0], v), iceCover(face.iceThicknessAt(p[0], v)), columns[r + 1][c].inside ? 1 : inSchrund(v));
       if (r < rows && c < nu - 1) {
         const i = r * nu + c;
         out.index.push(i, i + 1, i + nu, i + nu, i + 1, i + nu + 1);
@@ -255,7 +257,7 @@ function wallLine(
   from: [number, number],
   to: [number, number],
   normal: Vec3,
-  style: { width: number; rank?: number; alpha?: number; wobble?: number; crest?: boolean },
+  style: { width: number; rank?: number; alpha?: number; wobble?: number; crest?: boolean; feature?: boolean },
   id: number,
 ): void {
   const len = Math.hypot(to[0] - from[0], to[1] - from[1]);
@@ -678,6 +680,46 @@ function addHornInk(b: StrokeBuilder, form: HornForm, block: boolean, id: number
   for (let s = 0; s < n; s++) b.add([out(top[s], 0.003), out(lerp3(top[s], top[(s + 1) % n], 0.5), 0.003), out(top[(s + 1) % n], 0.003)], [0, 0.4, 1], { width: 0.0075, alpha: 0.95 });
 }
 
+/** The lines that make the wall recognisable from across the glacier: its
+ *  cracks, ledges and boldest joints. */
+function addFeatureLines(b: StrokeBuilder, face: Face, own: Block[], from: number, to: number): void {
+  for (let k = 0; k < CRACK_COUNT; k++) {
+    let run: Vec3[] = [];
+    let widths: number[] = [];
+    const lift = () => {
+      if (run.length > 1) b.add(run, [0, 0, 1], { width: widths, alpha: 1, feature: true });
+      run = [];
+      widths = [];
+    };
+    for (let v = from; v <= to + 0.01; v += 0.125) {
+      const c = face.crackAt(k, v);
+      if (c.width < 0.01) lift();
+      else {
+        run.push(face.pointAt(c.u, v, 0.004));
+        widths.push(0.05 + 1.6 * c.width);
+      }
+    }
+    lift();
+  }
+  for (const l of face.ledges) {
+    const v = l.position[1] + 0.03;
+    if (v < from || v >= to) continue;
+    const n = Math.max(3, Math.round((l.to - l.from) / 0.3));
+    b.add(Array.from({ length: n + 1 }, (_, i) => face.pointAt(clamp(lerp(l.from, l.to, i / n), -ARETE_U, ARETE_U), v - 0.03, 0.006)), [0, 0, 1], { width: 0.075, alpha: 0.9, feature: true });
+  }
+  const seen = new Set<string>();
+  for (const q of own) {
+    for (const e of blockOutline(face, q)) {
+      const key = [q, e.other].map((o) => `${o.i},${o.j}`).sort().join("|");
+      const step = Math.abs(face.hullHeightAt(q.u0, q.v0) - face.hullHeightAt(e.other.u0, e.other.v0));
+      if (seen.has(key) || step < 0.13 || Math.max(Math.abs(e.a[0]), Math.abs(e.b[0])) > ARETE_U + 0.2) continue;
+      seen.add(key);
+      if (face.iceThicknessAt(q.u0, q.v0) > 0.12 || face.snowAt(e.a[0], e.a[1]) > 0) continue;
+      wallLine(b, face, e.a, e.b, [0, 0, 1], { width: 0.2 * Math.min(0.2, step), alpha: 0.8, wobble: 0.009, crest: true, feature: true }, 0);
+    }
+  }
+}
+
 function drawInk(face: Face, from: number, to: number, detail: FaceDetail): StrokeArrays {
   const b = new StrokeBuilder();
   const blocks = new Map<Block, true>();
@@ -689,6 +731,7 @@ function drawInk(face: Face, from: number, to: number, detail: FaceDetail): Stro
     addFractures(b, face, q);
   }
   addJoints(b, face, own);
+  addFeatureLines(b, face, own, from, to);
   addLedges(b, face, from, to);
   addIce(b, face, from, to);
   addCracks(b, face, from, to);

@@ -20,7 +20,7 @@
  */
 
 import { ARETE_U, FACE_V, WALL_BREAK } from "./face";
-import { EYE_HEIGHT, READING_DISTANCE, cardStand } from "./glacier";
+import { EYE_HEIGHT, READING_DISTANCE, cardStand, snowHeightAt } from "./glacier";
 import { type Vec3, clamp, clamp01, lerp, lerp3, normalize3, progressIn, smoothstep } from "./math";
 import { NOTCH_AT, RIDGE_START, crestRise, crestX } from "./ridge";
 import { type RouteLayout, SEGMENT_IDS, type SegmentId, layoutFromBoxes } from "./route";
@@ -51,8 +51,6 @@ export interface Journey {
    *  the right. */
   turn: number;
   ground: Ground;
-  /** 0..1: how much of the upper wall has taken over from the headwall. */
-  upperWall: number;
 }
 
 /* ---------- when ---------- */
@@ -86,7 +84,10 @@ export interface Schedule {
   topOuts: readonly (readonly [number, number])[];
   /** Each glacier card is read over these. */
   items: readonly (readonly [number, number])[];
-  /** The upper wall fills the frame from here. */
+  /** At the snow ramp under the upper wall, at the brink of the gap, and
+   *  with the wall filling the frame. */
+  atRamp: number;
+  atGap: number;
   atUpperWall: number;
   /** On the glacier's edge, a look out at the sun coming up. */
   sunrise: CardWindow;
@@ -121,12 +122,12 @@ export function scheduleOf(layout: RouteLayout): Schedule {
   const [b0, b1, t0, t1] = split(cards.p3.back, items[0][0], 0.24, 0.3, 0.32, 0.48);
   const [l0, l1, l2, l3] = split(cards.p3.back, items[0][0], 0.46, 0.6, 0.72, 0.86);
   const [c0, c1, s0, s1] = split(cards.p5.back, cards["on-lead"].out, 0.34, 0.43, 0.46, 0.76);
-  const [atUpperWall] = split(items[items.length - 1][1], cards.p4.out, 0.6);
+  const [atRamp, atGap, atUpperWall] = split(items[items.length - 1][1], cards.p4.out, 0.34, 0.58, 0.8);
   const ending = layout.cards["still-climbing"].top;
   const outStart = Math.max(ending - 0.46 * sc, cards["on-lead"].back + 0.02 * sc);
   const pullOut = [outStart, Math.min(outStart + 0.95 * sc, lerp(outStart, 1, 0.9))] as const;
   const [o0, o1, o2, o3, atBelay] = split(cards["on-lead"].back, outStart, 0.12, 0.3, 0.38, 0.56, 0.8);
-  return { flyIn, pullOut, cards, bolts: [[b0, b1], [c0, c1]], topOuts: [[t0, t1], [s0, s1]], items, atUpperWall, atBelay, sunrise: { out: l0, read: l1, leave: l2, back: l3 }, overlook: { out: o0, read: o1, leave: o2, back: o3 } };
+  return { flyIn, pullOut, cards, bolts: [[b0, b1], [c0, c1]], topOuts: [[t0, t1], [s0, s1]], items, atRamp, atGap, atUpperWall, atBelay, sunrise: { out: l0, read: l1, leave: l2, back: l3 }, overlook: { out: o0, read: o1, leave: o2, back: o3 } };
 }
 
 /* ---------- where ---------- */
@@ -141,7 +142,7 @@ const LEAN = { u: 0.9, z: -0.5 } as const;
 const DEG = Math.PI / 180;
 /** Looking up the wall; out over the valley; over the glacier; along the
  *  crest; at the last belay. */
-const PITCH = { wall: 5 * DEG, bolt: 9 * DEG, out: -12 * DEG, sunrise: -5 * DEG, lip: -20 * DEG, snow: -7 * DEG, foot: 14 * DEG, crest: -11 * DEG, belay: -10 * DEG } as const;
+const PITCH = { wall: 5 * DEG, bolt: 9 * DEG, out: -12 * DEG, sunrise: -5 * DEG, lip: -20 * DEG, snow: -7 * DEG, ramp: -13 * DEG, gap: -20 * DEG, foot: 12 * DEG, crest: -11 * DEG, belay: -10 * DEG } as const;
 /** The climber stands here at the last belay, along the ridge. */
 export const BELAY_STAND = NOTCH_AT - 1.75;
 const RIDGE_EYE = 1.55;
@@ -172,8 +173,8 @@ function plan(layout: RouteLayout) {
     [s.bolts[0][0], top - 1.4],
     [s.bolts[0][1], top - 1.32],
     [mid(lip1), top + 0.95],
-    [lip1[1], top + 0.1 + EYE_HEIGHT],
-    [s.atUpperWall, top + 0.1 + EYE_HEIGHT],
+    [lip1[1], snowHeightAt(0, start) + EYE_HEIGHT],
+    [s.atUpperWall, snowHeightAt(0, far + near) + EYE_HEIGHT],
     ...pitch(c.p4, 22.6),
     ...pitch(c.p5, 28),
     [s.bolts[1][0], FACE_V.to - 1.45],
@@ -187,6 +188,8 @@ function plan(layout: RouteLayout) {
     [lip1[1], start],
     [s.sunrise.leave, start - 0.15],
     ...s.items.flatMap(([a, b], i): Knot[] => [[a, stand[i]], [b, stand[i]]]),
+    [s.atRamp, far + 7.6],
+    [s.atGap, far + 3.3],
     [s.atUpperWall, far + near],
     [s.bolts[1][1], far + near],
     [mid(lip2), far + 1.5],
@@ -210,6 +213,8 @@ function plan(layout: RouteLayout) {
     [s.sunrise.leave, PITCH.sunrise],
     [s.sunrise.back, PITCH.snow],
     [s.items[s.items.length - 1][1], PITCH.snow],
+    [s.atRamp, PITCH.ramp],
+    [s.atGap, PITCH.gap],
     [s.atUpperWall, PITCH.foot],
     ...out(c.p4, PITCH.wall),
     ...out(c.p5, PITCH.wall),
@@ -255,6 +260,7 @@ export function journeyAt(progress: number, layout: RouteLayout): Journey {
   const eyeZ = z(p);
   const along2 = RIDGE_START.z - eyeZ;
   const onRidge = p >= lip2[1];
+  const onSnow = p > lip1[1] && p < s.atUpperWall;
   const x = ground === "ridge" ? lerp(LINE_U, crestX(along2), smoothstep(-0.5, 3, along2)) : LINE_U * (1 - glacierWalk(eyeZ));
   const trail = along(
     [
@@ -276,12 +282,10 @@ export function journeyAt(progress: number, layout: RouteLayout): Journey {
     gait: gaitAt(trail),
     frame: leaving ? "end" : "approach",
     drift: leaving ? progressIn(s.pullOut[0], 1, p) : progressIn(0, s.flyIn[1], p),
-    eye: [lerp(x, Math.sign(facing) * LEAN.u, lean), onRidge ? ridgeEyeY(along2) : y(p), eyeZ + LEAN.z * lean],
+    eye: [lerp(x, Math.sign(facing) * LEAN.u, lean), onRidge ? ridgeEyeY(along2) : onSnow ? snowHeightAt(0, eyeZ) + EYE_HEIGHT : y(p), eyeZ + LEAN.z * lean],
     pitch: tilt(p),
     turn: facing,
     ground,
-    // The coarse headwall gives way once the detailed wall fills the frame.
-    upperWall: p < lip1[1] ? 0 : smoothstep(EYE_DISTANCE + 0.75, EYE_DISTANCE + 0.1, eyeZ + WALL_BREAK.setback),
   };
 }
 

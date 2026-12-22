@@ -1,14 +1,16 @@
 /**
  * The glacier crossing in first person (SPEC §16): a snow plateau from the
  * lip of the lower wall to the foot of the upper one, crevasses beside the
- * track, and the headwall ahead. Stage metres: the lip is z = 0, the walk
+ * track, and at the far side a snow ramp and the bergschrund
+ * under the upper wall. The wall itself is the real one (faceMesh.ts), and
+ * the mountain behind it the real ridge (ridge.ts). Stage metres: the lip is z = 0, the walk
  * goes towards -z, the snow lies at y = WALL_BREAK.v.
  */
 
 import { type Face, WALL_BREAK } from "./face";
-import { addBlockInk } from "./blockInk";
-import { type Vec3, lerp, normalize3, smoothstep } from "./math";
-import { fbm, hash01, makeNoise2D, ridged } from "./noise";
+import { type Vec3, clamp, clamp01, lerp, smoothstep } from "./math";
+import { fbm, hash01, makeNoise2D } from "./noise";
+import { flankAt } from "./ridge";
 import type { Drawing } from "./scenery";
 import { addGrid, emptyMesh, spreadAxis, toSurface } from "./solids";
 import { StrokeBuilder } from "./strokes";
@@ -19,10 +21,24 @@ const n2 = makeNoise2D(SEED + 1);
 const BASE = WALL_BREAK.v;
 const END = -WALL_BREAK.setback;
 
-/** Height of the snow. Flat where the climber walks. */
+/** Where the glacier ends: the foot of the upper wall, and to either side
+ *  the line along which the mountain runs back from it (ridge.ts). */
+export function footZ(x: number): number {
+  const d = Math.abs(x);
+  return END - flankAt(d) - 7 * clamp(d - 10, 0, 14);
+}
+/** The bergschrund: the gap between the ice and the rock, metres. */
+const schrund = (x: number) => 1.5 + (0.6 * n1(x * 0.35, 3.3) + 0.8 * n1(x * 0.13, 8.8)) * smoothstep(1, 5, Math.abs(x)) + 0.16 * n2(x * 1.7, 5) + 0.05 * Math.min(12, Math.abs(x));
+/** The snow steepens into a ramp under the wall, this high and long. */
+const RAMP = { rise: 1.45, length: 6.5 } as const;
+
+/** Height of the snow. Nearly flat where the climber walks. */
 export function snowHeightAt(x: number, z: number): number {
   const off = smoothstep(3, 14, Math.abs(x));
-  return BASE + 0.1 + 0.07 * n2(x * 0.4, z * 0.3) + off * (1.1 * fbm(n1, x * 0.035, z * 0.05, 3) + 0.035 * Math.max(0, Math.abs(x) - 14));
+  const flat = 0.1 + 0.07 * n2(x * 0.4, z * 0.3) + off * (1.1 * fbm(n1, x * 0.035, z * 0.05, 3) + 0.035 * Math.max(0, Math.abs(x) - 14));
+  const toWall = z - footZ(x);
+  const ramp = clamp01((RAMP.length + 1.2 - toWall) / RAMP.length);
+  return BASE + flat + RAMP.rise * (1 + 0.35 * off * n1(x * 0.2, 9)) * ramp * ramp * (3 - 2 * ramp);
 }
 
 export interface Crevasse {
@@ -40,30 +56,8 @@ export const CREVASSES: readonly Crevasse[] = Array.from({ length: 44 }, (_, i):
   const side = i % 2 ? 1 : -1;
   const half = 1.6 + 6.5 * hash01(i, 1, SEED) ** 1.6;
   const x = side * (3.6 + half * 0.85 + 26 * hash01(i, 2, SEED) ** 1.5);
-  return { x, z: -4.5 - (WALL_BREAK.setback - 9) * hash01(i, 3, SEED), half, gape: 0.1 + 0.09 * half * (0.5 + hash01(i, 4, SEED)), turn: side * (0.1 + 0.3 * hash01(i, 5, SEED)) };
+  return { x, z: -4.5 - (WALL_BREAK.setback - 16) * hash01(i, 3, SEED), half, gape: 0.1 + 0.09 * half * (0.5 + hash01(i, 4, SEED)), turn: side * (0.1 + 0.3 * hash01(i, 5, SEED)) };
 });
-
-/** Skyline of the headwall over the glacier, metres. */
-function skyline(x: number): number {
-  const d = Math.abs(x - 9);
-  return 58 * Math.max(0, 1 - (d / 105) ** 1.15) + 9 * (ridged(n1, x * 0.045, 5.5, 3) - 0.5) * smoothstep(0, 12, d) + 3;
-}
-/** The ice face in the middle of the headwall: 0 rock, 1 ice. */
-function headwallIce(x: number, h: number): number {
-  const mid = 4 + 0.12 * h + 2 * n1(h * 0.09, 2.2);
-  const half = 7.5 - 0.05 * h + 1.6 * n1(h * 0.16, 7.7);
-  return smoothstep(half + 0.7, half - 0.7, Math.abs(x - mid)) * smoothstep(7.5, 9.5, h + 1.6 * n2(x * 0.5, 3)) * smoothstep(46, 41, h);
-}
-/** How far the headwall stands out from its foot line; ~0 near the route,
- *  where the detailed wall takes over. */
-function headwallOut(x: number, h: number): number {
-  const near = smoothstep(11, 3.5, Math.hypot(x, h * 0.8));
-  const ice = headwallIce(x, h);
-  const ribs = (ridged(n1, x * 0.05 + 0.02 * h, h * 0.014, 3) - 0.55) * 11 + (ridged(n2, x * 0.17, h * 0.05, 3) - 0.5) * 3;
-  const steps = 0.9 * n2(Math.round(x * 0.45 + 0.1 * h) * 1.7, Math.round(h * 0.3 - 0.1 * x) * 2.3);
-  return lerp((ribs + steps) * (1 - 0.85 * ice) + ice * 0.8 * n1(x * 0.22, h * 0.09), 0.1 * n2(x, h), near) - 0.36 * Math.max(0, h - 7);
-}
-const headwallPoint = (x: number, h: number): Vec3 => [x, BASE - 0.3 + h, END + headwallOut(x, h)];
 
 export type GlacierDrawing = Drawing;
 
@@ -72,21 +66,45 @@ export function drawGlacier(face: Face, detail: number): GlacierDrawing {
   const b = new StrokeBuilder();
 
   /* Snow. The first rows roll over the lip of the wall below. */
-  const xs = spreadAxis(0.3 * detail, 7, 170, 1.1);
+  const xs = spreadAxis(0.3 * detail, 11, 170, 1.1);
+  // Rows by share of the way across, so that the last follows the foot of
+  // the mountain; then down into the gap.
   const zs: number[] = [0, 0.12, 0.3, 0.6, 1];
-  while (zs[zs.length - 1] < WALL_BREAK.setback + 2) zs.push(zs[zs.length - 1] + 0.42 * detail);
+  while (zs[zs.length - 1] < WALL_BREAK.setback) zs.push(Math.min(WALL_BREAK.setback, zs[zs.length - 1] + 0.42 * detail));
+  const edgeZ = (x: number) => footZ(x) + schrund(x);
   addGrid(
     xs.length,
-    zs.length,
+    zs.length + 1,
     (i, j) => {
       const x = xs[i];
+      if (j === zs.length) return { p: [x, snowHeightAt(x, edgeZ(x)) - 2.6, edgeZ(x) - 0.12], cover: [-1, 1, 0] };
       const lip = Math.abs(x) < 4.4 ? face.hullHeightAt(x, BASE - 0.001) : -0.4;
-      const z = lip * smoothstep(3, 0, zs[j]) - zs[j];
+      const z = lip * smoothstep(3, 0, zs[j]) + (edgeZ(x) * zs[j]) / WALL_BREAK.setback;
       const roll = smoothstep(0, 1, zs[j]);
-      return { p: [x, lerp(BASE - 0.02, snowHeightAt(x, z), roll), z], cover: [0.6, 0.25 * smoothstep(-0.1, 0.5, n1(x * 0.05, z * 0.07)), 0] };
+      const brink = j === zs.length - 1 ? -0.1 : 0;
+      return { p: [x, lerp(BASE - 0.02, snowHeightAt(x, z), roll) + brink, z], cover: [0.6, 0.25 * smoothstep(-0.1, 0.5, n1(x * 0.05, z * 0.07)), 0] };
     },
     mesh,
   );
+  // It is dark down there.
+  addGrid(xs.length, 2, (i, j) => ({ p: [xs[i], BASE + (j ? 0.35 : -0.5), j ? footZ(xs[i]) - 0.3 : edgeZ(xs[i])], cover: [-1, 0, 1] }), mesh);
+  /* The brink, drawn, and the crack's lesser branches in the ramp. */
+  for (let k = 0; k + 1 < xs.length; k += 6) {
+    const run = xs.slice(k, k + 7).filter((x) => Math.abs(x) < 60);
+    if (run.length < 3) continue;
+    b.add(run.map((x): Vec3 => [x, snowHeightAt(x, edgeZ(x)) - 0.08, edgeZ(x)]), [0, 0.6, 0.8], { width: run.map((x, i) => (0.035 + 0.03 * hash01(k, i, SEED)) * (1 + 0.04 * Math.abs(x))), alpha: 0.95 });
+  }
+  for (let i = 0; i < 26; i++) {
+    const x0 = (hash01(i, 61, SEED) - 0.5) * 34;
+    const back = 0.5 + 3.4 * hash01(i, 62, SEED);
+    const len = 0.7 + 2.4 * hash01(i, 63, SEED);
+    const pts = [0, 1, 2, 3, 4, 5].map((k): Vec3 => {
+      const x = x0 + len * (k / 5 - 0.5);
+      const z = edgeZ(x) + back + 0.2 * n2(x * 1.3, i);
+      return [x, snowHeightAt(x, z) + 0.02, z];
+    });
+    b.add(pts, [0, 1, 0.3], { width: 0.03 + 0.025 * hash01(i, 64, SEED), alpha: 0.85 });
+  }
 
   /* Crevasses: a dark lens with a band of ice down its far wall. */
   for (const c of CREVASSES) {
@@ -117,7 +135,7 @@ export function drawGlacier(face: Face, detail: number): GlacierDrawing {
 
   /* Sastrugi: the wind cuts the snow in short curved lips, in patches. */
   for (let i = 0; i < 900 / detail; i++) {
-    const z = -1 - (WALL_BREAK.setback - 3) * hash01(i, 11, SEED);
+    const z = -1 - (WALL_BREAK.setback - 6) * hash01(i, 11, SEED);
     const x = (hash01(i, 12, SEED) - 0.5) * (14 + 1.5 * -z);
     if (n2(x * 0.16, z * 0.13) < 0.05) continue;
     const len = 0.25 + 1.5 * hash01(i, 13, SEED) ** 2;
@@ -143,70 +161,7 @@ export function drawGlacier(face: Face, detail: number): GlacierDrawing {
     b.add(pts, [0, 1, 0], { width: pts.map((p, k) => 0.026 * smoothstep(-0.25, 0.35, n1(p[0] * 0.3, i * 3.1)) * Math.sin((Math.PI * (k + 0.2)) / 24.4)), alpha: 0.45 });
   }
 
-  drawHeadwall(mesh, b, detail);
   return { surface: toSurface(mesh), strokes: b.build() };
-}
-
-function drawHeadwall(mesh: ReturnType<typeof emptyMesh>, b: StrokeBuilder, detail: number): void {
-  const xs = spreadAxis(0.45 * detail, 14, 118, 1.055);
-  const rows = Math.round(84 / detail);
-  const normalAt = (x: number, h: number): Vec3 => {
-    const e = 0.3;
-    return normalize3([-(headwallOut(x + e, h) - headwallOut(x - e, h)) / (2 * e), -(headwallOut(x, h + e) - headwallOut(x, h - e)) / (2 * e), 1]);
-  };
-  const snowAt = (x: number, h: number, n: Vec3) =>
-    headwallIce(x, h) > 0.3 ? -1 : -0.62 + 1.25 * Math.max(0, n[1]) + 0.55 * fbm(n2, x * 0.09 + 5, h * 0.13, 3) + 0.5 * smoothstep(2.4, 0, h + n1(x * 0.4, 0));
-  addGrid(
-    xs.length,
-    rows + 1,
-    (i, j) => {
-      const h = skyline(xs[i]) * (j / rows) ** 1.25;
-      const p = headwallPoint(xs[i], h);
-      return { p, cover: [snowAt(xs[i], h, normalAt(xs[i], h)), headwallIce(xs[i], h), 0] };
-    },
-    mesh,
-  );
-
-  const lift = (x: number, h: number): Vec3 => {
-    const p = headwallPoint(x, h);
-    return [p[0], p[1], p[2] + 0.06];
-  };
-  const bare = (x: number, h: number) => h > 0.1 && h < skyline(x) - 0.6 && headwallIce(x, h) < 0.3 && snowAt(x, h, normalAt(x, h)) < -0.05;
-  // Broken blocks, as on the wall that is climbed: coarse over the whole
-  // face, finer near the route, where the climber walks right up to it.
-  const passes = [
-    { cell: 7.5, wide: 100, high: 56, width: 0.085, inner: 15 },
-    { cell: 2.6, wide: 26, high: 22, width: 0.034, inner: 7 },
-    { cell: 0.95, wide: 8, high: 9, width: 0.013, inner: 0 },
-  ];
-  passes.forEach(({ cell, wide, high, width, inner }, pass) =>
-    addBlockInk(b, {
-      cell,
-      tall: cell * 1.35,
-      shear: 0.22,
-      wide,
-      high,
-      width,
-      seed: SEED + pass,
-      at: lift,
-      normal: () => [0, 0.1, 1],
-      keep: (x, h) => bare(x, h) && Math.hypot(x, h) > inner,
-    }),
-  );
-  // Ice: long lines that keep to the same few grooves.
-  for (let i = 0; i < 240; i++) {
-    const x0 = -5 + 22 * hash01(i, 41, SEED);
-    if (n1(x0 * 0.9, 1.5) < 0) continue;
-    const h0 = 8 + 36 * hash01(i, 42, SEED);
-    const run: Vec3[] = [];
-    for (let k = 0; k < 8 + 16 * hash01(i, 43, SEED); k++) {
-      const h = h0 - k * 0.6;
-      const x = x0 + 0.12 * (h - 8) + 0.35 * n2(h * 0.12, x0);
-      if (h < 7 || headwallIce(x, h) < 0.5) break;
-      run.push(lift(x, h));
-    }
-    if (run.length > 3) b.add(run, [0, 0, 1], { width: 0.05 + 0.09 * hash01(i, 44, SEED) ** 2, alpha: 0.8 });
-  }
 }
 
 /* ---------- the walk ---------- */
@@ -220,7 +175,7 @@ const CARD_SPACING = 9;
 
 /** Where card `i` of `n` stands: distance along the walk and its side. */
 export function cardStand(i: number, n: number): { z: number; side: 1 | -1 } {
-  const spacing = Math.min(CARD_SPACING, (WALL_BREAK.setback - FIRST_CARD - 8) / Math.max(1, n - 1));
+  const spacing = Math.min(CARD_SPACING, (WALL_BREAK.setback - FIRST_CARD - 13) / Math.max(1, n - 1));
   return { z: -FIRST_CARD - spacing * i, side: i % 2 ? 1 : -1 };
 }
 

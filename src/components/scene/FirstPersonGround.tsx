@@ -38,25 +38,26 @@ type GroundSet = "scenery" | "glacier" | "ridge" | LandmarkId;
 const ORDER = { scenery: 7, ground: 11, wall: 14 } as const;
 
 /** What can be seen from where the climber is. */
-export function groundInView({ ground, eye, turn, upperWall }: Readonly<Journey>) {
+export function groundInView({ ground, eye, turn }: Readonly<Journey>) {
   const onWall = ground === "lower-wall" || ground === "upper-wall";
   const lip = ground === "lower-wall" ? WALL_BREAK.v : FACE_V.to;
   const lipShows = onWall && eye[1] > lip - LIP_IN_VIEW;
   return {
     // Squarely at the wall there is nothing else in the frame.
     scenery: !onWall || turn !== 0 || lipShows,
-    glacier: ground === "glacier" || (ground === "lower-wall" && lipShows),
-    ridge: ground === "ridge" || (ground === "upper-wall" && lipShows),
+    // From P4 it is still close below; P5 looks down past it.
+    glacier: ground === "glacier" || (ground === "lower-wall" && lipShows) || (ground === "upper-wall" && eye[1] < 24.6),
+    // From the glacier it is the mountain behind the upper wall.
+    ridge: ground === "ridge" || ground === "glacier" || lipShows,
     // Each landmark only while its own look can show it.
     aiguille: ground === "lower-wall" && turn < 0,
     "ice-dagger": ground === "upper-wall" && turn < 0,
     serac: ground === "upper-wall" && turn > 0 && eye[1] > 25.5,
-    wall: onWall || upperWall > 0,
-    /** v of the part of the wall in front of the climber. */
-    wallFrom: ground === "lower-wall" ? FACE_V.from : WALL_BREAK.v,
+    /** From across the glacier all of the upper wall is in view. */
+    upperWall: ground === "glacier" || (ground === "lower-wall" && lipShows),
+    /** v of the wall the climber is on. */
+    wallFrom: ground === "lower-wall" ? FACE_V.from : onWall ? WALL_BREAK.v : Infinity,
     wallTo: ground === "lower-wall" ? WALL_BREAK.v : FACE_V.to,
-    /** The detailed wall is fading in over the coarse one. */
-    handOver: ground === "glacier" && upperWall > 0,
   };
 }
 
@@ -67,7 +68,7 @@ function showGround(root: Group, sets: Partial<Record<GroundSet, Object3D>>): vo
   const seen = groundInView(j);
   for (const c of root.children) {
     const v = c.userData.v as number;
-    c.visible = seen.wall && v > seen.wallFrom && v < seen.wallTo && Math.abs(v - j.eye[1]) < VIEW_RANGE;
+    c.visible = (v > seen.wallFrom && v < seen.wallTo && Math.abs(v - j.eye[1]) < VIEW_RANGE) || (seen.upperWall && v > WALL_BREAK.v);
   }
   for (const [kind, set] of Object.entries(sets)) set.visible = seen[kind as GroundSet];
 }
