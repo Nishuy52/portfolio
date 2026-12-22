@@ -22,6 +22,7 @@ import {
   scenePaletteAt,
 } from "@/lib/scene/scenePalette";
 import { type SceneConfig, createFrameMonitor, lowerDpr } from "@/lib/scene/sceneMode";
+import { RESTORE_TIMEOUT_MS, createContextLossTracker } from "@/lib/scene/contextLoss";
 import { createTerrain, gridCoordinate } from "@/lib/scene/terrain";
 import { applyPalette, createSkyMaterial, createTerrainMaterial } from "./materials";
 
@@ -67,9 +68,58 @@ interface SceneProps {
   config: WebGLConfig;
   onReady: () => void;
   onSlow: () => void;
+  onContextLost: () => void;
 }
 
-function ClimbScene({ config, onReady, onSlow }: SceneProps) {
+/**
+ * Genuine context losses wait for one restore before falling back; the loss
+ * R3F forces when it tears the Canvas down (a mode change remounts it) is
+ * ignored. This cleanup runs before R3F's teardown calls forceContextLoss().
+ */
+function useContextLossGuard(onContextLost: () => void) {
+  const gl = useThree((s) => s.gl);
+  const invalidate = useThree((s) => s.invalidate);
+  // Latest callback without re-running the effect (which resets the tracker).
+  const fallback = useRef(onContextLost);
+  useEffect(() => {
+    fallback.current = onContextLost;
+  }, [onContextLost]);
+  useEffect(() => {
+    const onContextLost = () => fallback.current();
+    const canvas = gl.domElement;
+    const tracker = createContextLossTracker();
+    let timer = 0;
+    const onLost = (e: Event) => {
+      const action = tracker.lost();
+      if (action === "ignore") return;
+      if (action === "fallback") {
+        onContextLost();
+        return;
+      }
+      // Without preventDefault the browser never restores the context.
+      e.preventDefault();
+      timer = window.setTimeout(() => {
+        if (tracker.timedOut() === "fallback") onContextLost();
+      }, RESTORE_TIMEOUT_MS);
+    };
+    const onRestored = () => {
+      window.clearTimeout(timer);
+      // three re-initialises its GL state on restore; draw a fresh frame.
+      if (tracker.restored()) invalidate();
+    };
+    canvas.addEventListener("webglcontextlost", onLost);
+    canvas.addEventListener("webglcontextrestored", onRestored);
+    return () => {
+      tracker.dispose();
+      window.clearTimeout(timer);
+      canvas.removeEventListener("webglcontextlost", onLost);
+      canvas.removeEventListener("webglcontextrestored", onRestored);
+    };
+  }, [gl, invalidate]);
+}
+
+function ClimbScene({ config, onReady, onSlow, onContextLost }: SceneProps) {
+  useContextLossGuard(onContextLost);
   const invalidate = useThree((s) => s.invalidate);
   const setFrameloop = useThree((s) => s.setFrameloop);
   const camera = useThree((s) => s.camera);
@@ -231,15 +281,14 @@ export default function MountainScene({
       flat
       gl={{ antialias: config.quality === "full", alpha: false, powerPreference: "default" }}
       camera={{ fov: CAMERA_FOV, near: 1, far: 4000 }}
-      onCreated={({ gl }) => {
-        gl.domElement.addEventListener("webglcontextlost", (e) => {
-          e.preventDefault();
-          onContextLost();
-        });
-      }}
       aria-hidden="true"
     >
-      <ClimbScene config={config} onReady={onReady} onSlow={() => setDpr((d) => lowerDpr(d))} />
+      <ClimbScene
+        config={config}
+        onReady={onReady}
+        onSlow={() => setDpr((d) => lowerDpr(d))}
+        onContextLost={onContextLost}
+      />
     </Canvas>
   );
 }

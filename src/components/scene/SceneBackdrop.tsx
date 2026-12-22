@@ -54,8 +54,11 @@ class SceneErrorBoundary extends Component<{ onError: () => void; children: Reac
  * - Touch, narrow (< 768px) or low-power: lite scene (coarser terrain, no
  *   ink outlines, DPR <= 1); the camera moves only segment to segment.
  * - prefers-reduced-motion: the camera never moves; a frame is drawn only
- *   when the light changes.
- * - No WebGL, a renderer error or a lost context: the CSS gradient alone.
+ *   when the light uniforms would change.
+ * - No WebGL, a renderer error, or a lost context the browser does not
+ *   restore (MountainScene, lib/scene/contextLoss): the CSS gradient alone.
+ *   A mode change remounts the scene (new Canvas); the loss R3F forces on
+ *   the old one is ignored.
  * - Hidden tab: rendering stops (MountainScene).
  */
 export function SceneBackdrop() {
