@@ -12,7 +12,7 @@
  */
 
 import { useSyncExternalStore } from "react";
-import { TOD_STORAGE_KEY } from "./todRestore";
+import { TOD_STORAGE_KEY, TOD_VAR_NAMES } from "./todRestore";
 
 export { TOD_STORAGE_KEY };
 
@@ -202,14 +202,7 @@ export function skyColorAt(tod: number): string {
   return paletteAt(tod).sky;
 }
 
-const VARS = [
-  "--tod",
-  "--sky",
-  "--surface",
-  "--text",
-  "--text-muted",
-  "--accent",
-] as const;
+const VARS = TOD_VAR_NAMES;
 
 export function applyTodToDocument(tod: number, root: HTMLElement): void {
   const p = paletteAt(tod);
