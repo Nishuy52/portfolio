@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
+import { Email } from "@/components/Email";
 import { PageShell } from "@/components/PageShell";
 import { getContact } from "@/lib/content";
+import { splitEmail } from "@/lib/email";
 import styles from "./page.module.css";
 
 export const metadata: Metadata = {
@@ -13,12 +15,6 @@ export const metadata: Metadata = {
 export default function ContactPage() {
   const contact = getContact();
   const channels = [
-    {
-      label: "Email",
-      href: `mailto:${contact.email}`,
-      text: contact.email,
-      external: false,
-    },
     {
       label: "LinkedIn",
       href: contact.linkedin,
@@ -38,6 +34,10 @@ export default function ContactPage() {
     <PageShell eyebrow="Basecamp · Radio" title="Call base">
       <p>The quickest way to reach me is email.</p>
       <ul className={styles.channels}>
+        <li>
+          <span className={`${styles.channel} mono`}>Email</span>
+          <Email {...splitEmail(contact.email)} />
+        </li>
         {channels.map((c) => (
           <li key={c.label}>
             <span className={`${styles.channel} mono`}>{c.label}</span>

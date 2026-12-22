@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { Email } from "@/components/Email";
 import { MaybeTodo, Mdx } from "@/components/Mdx";
 import { Topo } from "@/components/Topo";
 import { SceneBackdrop } from "@/components/scene/SceneBackdrop";
@@ -14,6 +15,7 @@ import {
   getSummit,
   pitchLabel,
 } from "@/lib/content";
+import { splitEmail } from "@/lib/email";
 import styles from "./page.module.css";
 
 /**
@@ -266,7 +268,7 @@ export default function Home() {
               <p className={styles.summary}>{summit.closing}</p>
               <ul className={`${styles.contactLinks} mono`}>
                 <li>
-                  <a href={`mailto:${contact.email}`}>{contact.email}</a>
+                  <Email {...splitEmail(contact.email)} />
                 </li>
                 <li>
                   <a href={contact.linkedin} target="_blank" rel="noopener">
