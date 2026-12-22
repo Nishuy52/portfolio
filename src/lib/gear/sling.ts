@@ -143,7 +143,14 @@ export function alpineSpans(wrap: (x: number) => number): { tripled: number; ext
 }
 
 /** `m` is the length of a spare loop, from the top of the upper bar to its fold. */
-function alpinePoints({ span, hooked, sideways, wrap }: AlpineSlingPose, m: number): Vec3[] {
+function alpinePoints({ span, hooked, sideways, wrap: bearing }: AlpineSlingPose, m: number): Vec3[] {
+  // Asked for at every point, but only ever in three lanes.
+  const known = new Map<number, number>();
+  const wrap = (x: number) => {
+    let r = known.get(x);
+    if (r === undefined) known.set(x, (r = bearing(x)));
+    return r;
+  };
   const h = clamp(hooked);
   const apart = smoothstep(0.012, 0.026, m); // lanes open
   const short = 1 - smoothstep(0.03, 0.055, m); // loops stack as plies

@@ -162,12 +162,14 @@ export function hexSling(size: HexSize, rotation: number, lean = 0): { points: V
   const exit = (s: 1 | -1) => at(-ends - 0.001, s * z);
   const mid = vScale(vAdd(exit(1), exit(-1)), 0.5);
   // Pulled down the middle of the crack.
-  const clip = vAdd([mid[0] * 0.2, mid[1], mid[2]], vScale(pull, REACH));
+  const clip = vAdd([0, mid[1], mid[2]], vScale(pull, REACH));
   const across = vNorm(vSub([0, 0, 1], vScale(pull, pull[2])));
   const side = (s: 1 | -1): Vec3[] => {
     const e = exit(s);
     const eye = vAdd(vAdd(clip, vScale(pull, -0.012)), vScale(across, s * 0.0085));
-    return [at(out - 0.001, s * z * 0.8), at(ends - 0.003, s * z), at(0, s * z), e, vAdd(vAdd(e, vScale(up, -0.004)), vScale(pull, 0.006)), vLerp(vAdd(e, vScale(up, -0.0045)), eye, 0.25), vLerp(e, eye, 0.6), eye];
+    // Back to the middle early: a crack that holds a hex pinches below it.
+    const bend = vLerp(vAdd(e, vScale(up, -0.0045)), eye, 0.25), low = vLerp(e, eye, 0.6);
+    return [at(out - 0.001, s * z * 0.8), at(ends - 0.003, s * z), at(0, s * z), e, vAdd(vAdd(e, vScale(up, -0.003)), vScale(pull, 0.006)), [bend[0] * 0.75, bend[1], bend[2]], [low[0] * 0.35, low[1], low[2]], eye];
   };
   return { points: catmullRom([at(out, 0), ...side(1), clip, ...side(-1).reverse()], 120, true), clip };
 }
