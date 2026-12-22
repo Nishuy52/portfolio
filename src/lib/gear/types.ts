@@ -67,3 +67,6 @@ export interface PlacementFrame<P extends string, S> {
   state: S;
   grips: Grips;
 }
+
+/** A point in a plane: the caller says which. */
+export type Vec2 = readonly [number, number];

@@ -8,16 +8,14 @@ import { Rope } from "@/components/rope/Rope";
 import { hangerSeat } from "@/lib/gear/bolt";
 import { CAM_SIZES, camDims, camLobeAngleForWidth, camSize, camWidthAtLobeAngle } from "@/lib/gear/cam";
 import type { CarabinerKind, GateKind } from "@/lib/gear/carabiner";
-import { alpineDraw, sportDraw } from "@/lib/gear/draw";
+import { ROPE_BAR, alpineDraw, sportDraw } from "@/lib/gear/draw";
+import { HORN_EXAMPLES, hornPlacement, hornSections, type Horn } from "@/lib/gear/horn";
 import { ICE_SCREW_SIZES, iceScrewSize } from "@/lib/gear/iceScrew";
-import { DEG, clamp, lerp, quatRotate, vAdd } from "@/lib/gear/math";
+import { DEG, clamp, lerp, quatRotate, vAdd, vScale } from "@/lib/gear/math";
 import { NUT_SIZES, nutSeatOffset, nutSize } from "@/lib/gear/nut";
 import {
-  DEFAULT_HORN,
   alpineExtension,
   camPlacement,
-  hornPlacement,
-  hornSection,
   iceScrewPlacement,
   nutPlacement,
   ropeClip,
@@ -25,7 +23,7 @@ import {
 import { hangingLoop } from "@/lib/gear/sling";
 import { GEAR_COLORS, ICE_TINT } from "@/lib/gear/style";
 import type { Grips, Vec3 } from "@/lib/gear/types";
-import { RopeSim } from "@/lib/rope/ropeSim";
+import { CLIP_SLACK, LEAD_SLACK, RopeSim, ropeLengthFor } from "@/lib/rope/ropeSim";
 
 export type Values = Record<string, number | string>;
 type Control = { min: number; max: number; step: number; value: number } | { options: string[]; value: string };
@@ -166,35 +164,30 @@ function ScrewView({ v }: { v: Values }) {
 const faceGeometry = () => new PlaneGeometry(0.5, 0.7);
 const Face = ({ y = -0.12 }: { y?: number }) => <Part shape="face" build={faceGeometry} color={ROCK} hatch={false} position={[0, y, 0]} creases={false} />;
 
-function HornShape() {
+/** The rock of a horn, from its slices: rooted in the wall, with the notch behind it. */
+function HornShape({ horn, id }: { horn: Horn; id: string }) {
   return (
     <Part
-      shape="horn"
+      shape={`horn|${id}`}
       build={() => {
-        // Sections parallel to the face are circles, as the timeline assumes.
-        const rows = 14, around = 28;
-        const pos: number[] = [], index: number[] = [];
-        for (let i = 0; i <= rows; i++) {
-          const z = (DEFAULT_HORN.height * i) / rows;
-          const s = hornSection(DEFAULT_HORN, z);
-          const r = i === rows ? 0 : i === rows - 1 ? s.radius * 0.75 : s.radius;
-          for (let j = 0; j < around; j++) {
-            const a = (j / around) * Math.PI * 2;
-            const rough = 1 - 0.07 * (0.5 + 0.5 * Math.sin(a * 3 + i * 0.9));
-            pos.push(r * rough * Math.cos(a), s.centre[1] + r * rough * Math.sin(a), z);
+        const slices = hornSections(horn).map(({ y, outline }) => outline.map(([x, z]): Vec3 => [x, y, z]));
+        const top = slices[slices.length - 1];
+        const mid = vScale(top.reduce(vAdd), 1 / top.length);
+        const peak = vAdd(mid, [0, horn.height * 0.05, 0]);
+        const pos: number[] = [];
+        for (let r = 0; r <= slices.length - 1; r++) {
+          const a = slices[r], b = slices[r + 1];
+          for (let i = 0; i < a.length; i++) {
+            const j = (i + 1) % a.length;
+            // Outline runs anticlockwise in (x, z), which is clockwise seen from above.
+            if (b) pos.push(...a[i], ...b[i], ...b[j], ...a[i], ...b[j], ...a[j]);
+            else pos.push(...a[i], ...peak, ...a[j]);
           }
         }
-        for (let i = 0; i < rows; i++)
-          for (let j = 0; j < around; j++) {
-            const a = i * around + j, b = i * around + ((j + 1) % around);
-            index.push(a, b, a + around, b, b + around, a + around);
-          }
         const g = new BufferGeometry();
         g.setAttribute("position", new BufferAttribute(new Float32Array(pos), 3));
-        g.setIndex(index);
-        const flat = g.toNonIndexed();
-        flat.computeVertexNormals();
-        return flat;
+        g.computeVertexNormals();
+        return g;
       }}
       color={ROCK}
     />
@@ -202,18 +195,33 @@ function HornShape() {
 }
 
 function HornView({ v }: { v: Values }) {
-  const f = hornPlacement(Number(v.progress), { sling: Number(v.sling) / 100 });
+  const id = String(v.horn) as keyof typeof HORN_EXAMPLES;
+  const horn = HORN_EXAMPLES[id];
+  const f = hornPlacement(Number(v.progress), { horn });
+  const wall = Math.min(...horn.outline.map((p) => p[1])) - horn.gap;
+  // Small horns are shown larger.
+  const scale = id === "spike" ? 1.9 : id === "flake" ? 1.05 : 0.62;
   return (
-    <>
-      <Face y={-0.2} />
-      <HornShape />
-      <Sling points={f.state.sling} across={f.state.slingAcross} />
-      <Posed pose={f.state.carabiner}>
-        <Carabiner />
-      </Posed>
+    <group scale={scale}>
+      <Part shape={`hornwall|${id}`} build={() => new PlaneGeometry(1.5 / scale, 1.7 / scale)} color={ROCK} hatch={false} creases={false} position={[0, -0.35 / scale, wall]} />
+      <HornShape horn={horn} id={id} />
+      {f.state.carabiner && (
+        <>
+          <Sling points={f.state.sling} across={f.state.slingAcross} />
+          <Posed pose={f.state.carabiner}>
+            <Carabiner />
+          </Posed>
+        </>
+      )}
       <GripMarks grips={f.grips} />
-    </>
+    </group>
   );
+}
+
+function hornNote(v: Values) {
+  const f = hornPlacement(Number(v.progress), { horn: HORN_EXAMPLES[String(v.horn) as keyof typeof HORN_EXAMPLES] });
+  const { fit } = f.state;
+  return fit.fits ? `phase ${f.phase} · ${fit.sling * 100} cm sling · ${Math.round(fit.angle / DEG)}° between strands` : `does not fit: ${fit.reason}`;
 }
 
 function ExtendView({ v }: { v: Values }) {
@@ -249,17 +257,21 @@ function ClipView({ v, still }: { v: Values; still: boolean }) {
   const biner = vAdd(hang, layout.bottom.position);
   const strand = vAdd(biner, f.state.strand);
   const { clipped } = f.state;
+  // The belayer is below the picture; the climber's knot is off to the right, at waist height.
+  const start: Vec3 = [-0.05, -1.7, 0.12], end: Vec3 = [0.8, -0.72, 0.45];
+  const length = ropeLengthFor([start, strand, end], lerp(LEAD_SLACK, CLIP_SLACK, f.state.slackOut));
   const sim = useRope(() => {
-    const start: Vec3 = [0.02, -0.95, 0.03], end: Vec3 = [0.12, -0.75, 0.3];
-    const s = new RopeSim({ points: 80, length: 1.75, route: [start, [0.06, -0.8, 0.12], end], surface: flatFace });
+    const s = new RopeSim({ points: 110, length, route: [start, strand, end], surface: flatFace });
     s.pin(0, start);
     s.pin(-1, end);
     return s;
   });
   useRopeState(sim, still, () => {
     // Held in the hand, or running through the carabiner: the same crossing point.
-    sim.thread("clip", strand, 40);
-  }, [sim, strand[0], strand[1], strand[2]]);
+    if (!clipped) sim.unthread("clip");
+    sim.thread("clip", strand, undefined, clipped ? ROPE_BAR : undefined);
+    sim.setLength(length);
+  }, [sim, strand[0], strand[1], strand[2], length, clipped ? 1 : 0]);
   return (
     <>
       <Face y={-0.45} />
@@ -290,29 +302,29 @@ function useRopeState(sim: RopeSim, still: boolean, apply: () => void, deps: unk
 /** Lumpy rock, as the rope's collision surface and as a mesh. */
 const bumps = (x: number, y: number) => 0.012 * Math.sin(9 * x + 1) * Math.cos(7 * y) + 0.02 * Math.exp(-(((x - 0.02) / 0.09) ** 2) - ((y + 0.62) / 0.07) ** 2) - 0.012;
 const bumpyFace = () => {
-  const g = new PlaneGeometry(1.1, 1.9, 60, 100);
+  const g = new PlaneGeometry(1.5, 3.4, 80, 170);
   const p = g.attributes.position;
   for (let i = 0; i < p.count; i++) p.setZ(i, bumps(p.getX(i), p.getY(i)));
   g.computeVertexNormals();
   return g;
 };
 
+/** A lead rope through a sport draw and an alpine draw: belayer below the picture, leader above it. */
 function RopeView({ v, still }: { v: Values; still: boolean }) {
   const lower = useMemo(() => sportDraw(), []);
-  const upper = useMemo(() => alpineDraw(1), []);
-  const a: Vec3 = useMemo(() => vAdd([-0.2, 0.05, 0], hangerSeat(0)), []);
-  const b: Vec3 = useMemo(() => vAdd([0.14, 0.72, 0], hangerSeat(0)), []);
+  const upper = useMemo(() => alpineDraw(0), []);
+  const a: Vec3 = useMemo(() => vAdd(LOWER_BOLT, hangerSeat(0)), []);
+  const b: Vec3 = useMemo(() => vAdd(UPPER_BOLT, hangerSeat(0)), []);
   const low = vAdd(a, lower.ropeSeat), high = vAdd(b, upper.ropeSeat);
-  const swing = Number(v.climber);
-  const end: Vec3 = [0.02 + swing, 0.92, 0.28];
-  const start: Vec3 = [-0.05, -0.85, 0.1];
-  const length = lerp(2.36, 3.2, clamp(Number(v.slack)));
+  const end: Vec3 = [0.12 + Number(v.climber), 1.75, 0.2];
+  const start: Vec3 = [-0.12, -1.6, 0.12];
+  const length = ropeLengthFor([start, low, high, end], Number(v.slack) / 100);
   const sim = useRope(() => {
-    const s = new RopeSim({ points: 110, length, route: [start, low, high, end], surface: bumps });
+    const s = new RopeSim({ points: 120, length, route: [start, low, high, end], surface: bumps });
     s.pin(0, start);
     s.pin(-1, end);
-    s.thread("low", low);
-    s.thread("high", high);
+    s.thread("low", low, undefined, lower.ropeBar);
+    s.thread("high", high, undefined, upper.ropeBar);
     return s;
   });
   useRopeState(sim, still, () => {
@@ -322,14 +334,16 @@ function RopeView({ v, still }: { v: Values; still: boolean }) {
   return (
     <>
       <Part shape="bumpy" build={bumpyFace} color={ROCK} hatch={false} creases={false} />
-      <BoltHanger position={[-0.2, 0.05, 0]} />
+      <BoltHanger position={LOWER_BOLT} />
       <SportDraw position={[...a]} />
-      <BoltHanger position={[0.14, 0.72, 0]} />
-      <AlpineDraw position={[...b]} extend={1} />
+      <BoltHanger position={UPPER_BOLT} />
+      <AlpineDraw position={[...b]} />
       <Rope sim={sim} running={!still} />
     </>
   );
 }
+
+const LOWER_BOLT: Vec3 = [-0.12, -0.05, 0], UPPER_BOLT: Vec3 = [0.1, 0.95, 0];
 
 function RackView() {
   return (
@@ -346,6 +360,13 @@ function RackView() {
     </>
   );
 }
+
+const ALPINE_VIEWS: Scene["views"] = {
+  tripled: { camera: [0.3, -0.1, 0.72], target: [0, -0.17, 0] },
+  top: { camera: [0.13, -0.03, 0.17], target: [0, -0.095, 0] },
+  bottom: { camera: [0.13, -0.19, 0.17], target: [0, -0.262, 0] },
+  "bottom-extended": { camera: [0.13, -0.6, 0.17], target: [0, -0.667, 0] },
+};
 
 export const SCENES: Record<string, Scene> = {
   rack: { label: "Rack", camera: [0, 0.1, 1.9], target: [0, 0, 0], controls: {}, View: RackView },
@@ -439,6 +460,10 @@ export const SCENES: Record<string, Scene> = {
     label: "Sport draw",
     camera: [0.2, -0.02, 0.62],
     target: [0, -0.13, 0.02],
+    views: {
+      top: { camera: [0.14, -0.02, 0.2], target: [0.01, -0.1, 0.02] },
+      bottom: { camera: [0.14, -0.14, 0.2], target: [0.01, -0.21, 0.02] },
+    },
     controls: { open: range(0, 1, 0) },
     View: ({ v }) => (
       <>
@@ -447,22 +472,29 @@ export const SCENES: Record<string, Scene> = {
       </>
     ),
   },
-  alpine: { label: "Alpine draw", camera: [0.35, -0.1, 1.75], target: [0, -0.39, 0], controls: { progress }, note: (v) => `phase ${alpineExtension(Number(v.progress)).phase}`, View: ExtendView },
+  alpine: { label: "Alpine draw", camera: [0.35, -0.1, 1.75], target: [0, -0.39, 0], views: ALPINE_VIEWS, controls: { progress }, note: (v) => `phase ${alpineExtension(Number(v.progress)).phase}`, View: ExtendView },
   slings: { label: "Slings, cord", camera: [-0.05, -0.3, 3.3], target: [-0.05, -0.35, 0], controls: {}, View: SlingsView },
   horn: {
     label: "Horn sling",
-    camera: [0.55, 0.2, 1.5],
-    target: [0, -0.2, 0.04],
-    controls: { progress, sling: pick(["60", "120"]) },
-    note: (v) => `phase ${hornPlacement(Number(v.progress)).phase}`,
+    camera: [0.9, 0.5, 2.5],
+    target: [0, -0.4, 0],
+    views: { above: { camera: [0.35, 1.3, 0.9], target: [0, -0.05, 0] }, front: { camera: [0.05, 0.1, 1.5], target: [0, -0.15, 0] }, side: { camera: [1.4, 0.15, 0.35], target: [0, -0.15, 0] } },
+    controls: { progress, horn: pick(Object.keys(HORN_EXAMPLES)) },
+    note: hornNote,
     View: HornView,
   },
   clip: { label: "Rope clip", camera: [0.4, -0.2, 1.5], target: [0.02, -0.4, 0.08], controls: { progress }, note: (v) => `phase ${ropeClip(Number(v.progress)).phase}`, View: ClipView },
   rope: {
     label: "Rope, two draws",
-    camera: [0.75, 0.1, 3],
-    target: [0, 0, 0.05],
-    controls: { slack: range(0, 1, 0.45), climber: range(-0.4, 0.4, 0.1) },
+    camera: [0.95, 0.45, 3.1],
+    target: [0, 0.36, 0.05],
+    views: {
+      lower: { camera: [0.2, -0.18, 0.4], target: [-0.12, -0.27, 0.03] },
+      upper: { camera: [0.42, 0.78, 0.4], target: [0.1, 0.63, 0.03] },
+      "upper-side": { camera: [0.55, 0.66, 0.1], target: [0.1, 0.66, 0.02] },
+      "lower-side": { camera: [0.38, -0.25, 0.06], target: [-0.12, -0.27, 0.03] },
+    },
+    controls: { slack: range(0, 12, LEAD_SLACK * 100, 0.1), climber: range(-0.4, 0.4, 0.1) },
     View: RopeView,
   },
 };

@@ -6,7 +6,7 @@ import type { Mesh } from "three";
 import { GEAR_COLORS, createLiveTube, outlineMaterial, refreshLiveTube, toonMaterial, type LiveTube } from "@/lib/gear/style";
 import type { RopeSim } from "@/lib/rope/ropeSim";
 
-const SUBDIVISIONS = 2;
+const SUBDIVISIONS = 3;
 
 /**
  * Draws a RopeSim as an inked, woven rope, and steps it in fixed steps while

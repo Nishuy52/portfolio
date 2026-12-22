@@ -16,7 +16,7 @@
  * of weight, which stands in for the friction of a real one.
  */
 
-import { bisect, vDist, vLerp } from "@/lib/gear/math";
+import { bisect, clamp, vDist, vLerp } from "@/lib/gear/math";
 import type { Vec3 } from "@/lib/gear/types";
 
 export const ROPE_DT = 1 / 60;
@@ -45,6 +45,31 @@ export interface RopeOptions {
   iterations?: number;
 }
 
+/**
+ * The carabiner bar a threaded rope lies on, along X. The rope comes up
+ * behind it (−Z, the rock side) and leaves over it in front, as it must from
+ * the belayer to the leader.
+ */
+export interface RopeBar {
+  /** Centre of the bar, relative to the point the rope is threaded through. */
+  offset: Vec3;
+  /** Half-size of the bar. */
+  radius: number;
+  /** How far in front of the carabiner's plane the leader's side has to run to clear the draw, and for what length of rope. */
+  front: number;
+  frontLength: number;
+}
+
+/** Spare rope on lead, as a share of the straight route: a belayer giving a snug but free rope. */
+export const LEAD_SLACK = 0.0025;
+/** Spare rope while a loop is pulled up to clip. */
+export const CLIP_SLACK = 0.09;
+
+/** Rope length for a route (ends and carabiners in order) with a given share of slack. */
+export function ropeLengthFor(route: readonly Vec3[], slack = LEAD_SLACK): number {
+  return route.reduce((l, p, i) => (i ? l + vDist(route[i - 1], p) : 0), 0) * (1 + slack);
+}
+
 interface Pin {
   from: Vec3;
   to: Vec3;
@@ -56,6 +81,7 @@ interface Ring {
   to: Vec3;
   /** Where along the rope it currently is, in point spacings from the start. */
   at: number;
+  bar?: RopeBar;
 }
 
 export class RopeSim {
@@ -150,15 +176,16 @@ export class RopeSim {
     return best;
   }
 
-  /** Run the rope through a carabiner, or move one it already runs through. `near` is the point index to thread first (default: the nearest). */
-  thread(id: string, at: Vec3, near?: number): void {
+  /** Run the rope through a carabiner, or move one it already runs through. `near` is the point index to thread first (default: the nearest). Give the `bar` for the drawn rope to wrap round it. */
+  thread(id: string, at: Vec3, near?: number, bar?: RopeBar): void {
     const had = this.rings.find((r) => r.id === id);
     if (had) {
       had.to = at;
+      had.bar = bar ?? had.bar;
       return;
     }
     const start = near ?? this.nearest(at, 1, this.count - 2);
-    this.rings.push({ id, from: at, to: at, at: start });
+    this.rings.push({ id, from: at, to: at, at: start, bar });
     this.rings.sort((a, b) => a.at - b.at);
   }
 
@@ -255,6 +282,7 @@ export class RopeSim {
         this.solveLinks();
       }
       this.solveRings(t);
+      this.solveFronts();
       this.collide();
     }
     for (const pin of this.pins.values()) pin.from = pin.to;
@@ -371,6 +399,22 @@ export class RopeSim {
     }
   }
 
+  /** Past a carabiner the rope runs in front of the draw it hangs from. */
+  private solveFronts(): void {
+    const { positions: P, prev: Q, invMass: W, rest } = this;
+    for (const { at, to, bar } of this.rings) {
+      if (!bar) continue;
+      const end = Math.min(this.count - 1, Math.floor(at + bar.frontLength / rest));
+      for (let i = Math.ceil(at + 0.35); i <= end; i++) {
+        const k = i * 3 + 2;
+        const z = to[2] + bar.front * Math.min(1, ((i - at) * rest) / 0.05);
+        if (W[i] === 0 || P[k] >= z) continue;
+        P[k] = z;
+        Q[k] = Math.max(Q[k], z);
+      }
+    }
+  }
+
   private collide(): void {
     const f = this.surface;
     if (!f) return;
@@ -427,6 +471,58 @@ export class RopeSim {
       }
     }
     for (let x = 0; x < 3; x++) out[k++] = P[(n - 1) * 3 + x];
+    for (const r of this.rings) if (r.bar) this.wrap(out, subdivisions, r, r.bar);
+  }
+
+  /**
+   * Redraw the few segments round a carabiner as what a taut rope does there:
+   * straight on to the bar, round it, and straight off. The points of the
+   * simulation are too far apart to bend that tightly themselves.
+   */
+  private wrap(out: Float32Array | Float64Array, sub: number, ring: Ring, bar: RopeBar): void {
+    const last = (this.count - 1) * sub;
+    const mid = Math.round(ring.at * sub);
+    const reach = Math.min(2 * sub, mid, last - mid);
+    if (reach < 3) return;
+    const i0 = mid - reach, i1 = mid + reach;
+    const R = bar.radius + this.radius;
+    const cy = ring.to[1] + bar.offset[1], cz = ring.to[2] + bar.offset[2];
+    // In the plane across the bar: angle 0 in front (+Z), 90° above.
+    const end = (i: number) => {
+      const y = out[i * 3 + 1] - cy, z = out[i * 3 + 2] - cz;
+      return { x: out[i * 3], y, z, a: Math.atan2(y, z), d: Math.hypot(y, z) };
+    };
+    const p = end(i0), q = end(i1);
+    if (p.d <= R || q.d <= R) return;
+    // On to the bar from behind, turning over the top towards the front.
+    const on = p.a - Math.acos(R / p.d);
+    const off = q.a + Math.acos(R / q.d);
+    const TAU = Math.PI * 2;
+    let turn = (((on - off) % TAU) + TAU) % TAU;
+    if (turn > 1.5 * Math.PI) turn = 0; // passes above without touching
+    const legs = turn > 0 ? Math.max(1, Math.floor(reach * 0.45)) : reach;
+    const n = i1 - i0;
+    const touch = (a: number): [number, number] => [R * Math.sin(a), R * Math.cos(a)];
+    const at = (a: readonly [number, number], b: readonly [number, number], t: number): [number, number] => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+    for (let j = 1; j < n; j++) {
+      let yz: [number, number];
+      if (turn === 0) yz = at([p.y, p.z], [q.y, q.z], j / n);
+      else if (j < legs) yz = at([p.y, p.z], touch(on), j / legs);
+      else if (j > n - legs) yz = at(touch(off), [q.y, q.z], (j - (n - legs)) / legs);
+      else yz = touch(on - (turn * (j - legs)) / (n - 2 * legs));
+      const k = (i0 + j) * 3;
+      // Across the bar it settles to where the carabiner holds it.
+      const t = j / n;
+      const x = t < 0.5 ? p.x + (ring.to[0] - p.x) * clamp(t * 2) : ring.to[0] + (q.x - ring.to[0]) * clamp(t * 2 - 1);
+      out[k] = x;
+      out[k + 1] = cy + yz[0];
+      out[k + 2] = cz + yz[1];
+    }
+    // Ease the corners where the straight lines meet the rest of the rope.
+    for (let pass = 0; pass < 3; pass++)
+      for (const [lo, hi] of [[i0 - 3, i0 + 1], [i1 - 1, i1 + 3]])
+        for (let i = Math.max(1, lo); i <= Math.min(last - 1, hi); i++)
+          for (let x = 0; x < 3; x++) out[i * 3 + x] += 0.5 * ((out[i * 3 - 3 + x] + out[i * 3 + 3 + x]) / 2 - out[i * 3 + x]);
   }
 }
 

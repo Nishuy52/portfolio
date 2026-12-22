@@ -39,7 +39,15 @@ export interface DrawLayout {
   sling: Vec3[];
   /** Centre of a rope sitting in the bottom carabiner's basket. */
   ropeSeat: Vec3;
+  /** The bar under it, for RopeSim.thread. */
+  ropeBar: typeof ROPE_BAR;
 }
+
+/**
+ * The basket bar relative to the centre of a rope resting on it, and how the
+ * leader's side passes in front of the carabiner and the sling above it.
+ */
+export const ROPE_BAR = { offset: [0, -(carabinerPoints(KIND).rodRadius + ROPE_RADIUS), 0] as Vec3, radius: carabinerPoints(KIND).rodRadius, front: 0.0158, frontLength: 0.24 };
 
 function layout(span: number, sling: Vec3[], sway: Vec3 = [0, 0, 0]): DrawLayout {
   const rod = narrowRod();
@@ -57,6 +65,7 @@ function layout(span: number, sling: Vec3[], sway: Vec3 = [0, 0, 0]): DrawLayout
     lowerRod,
     sling: sling.map((p) => [p[0] + upperRod[0], p[1] + upperRod[1], p[2]]),
     ropeSeat: [bottom[0] + seat[0], bottom[1] + seat[1], bottom[2]],
+    ropeBar: ROPE_BAR,
   };
 }
 

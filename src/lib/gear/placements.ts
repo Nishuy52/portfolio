@@ -12,19 +12,13 @@
 
 import { camDims, camLobeAngleForWidth, camLobeAngleToEnter, camPose, type CamFit, type CamSize } from "./cam";
 import { carabinerPoints, carabinerSeat, gateOpenForStrand } from "./carabiner";
-import { ALPINE_SPANS, ROPE_RADIUS, alpineDraw, narrowRod, type DrawLayout } from "./draw";
+import { ALPINE_SPANS, ROPE_RADIUS, alpineDraw, type DrawLayout } from "./draw";
 import { ICE_SCREW, iceScrewDrive, iceScrewPoints, type IceScrewDrive, type IceScrewSize } from "./iceScrew";
 import {
   DEG,
-  QUAT_IDENTITY,
-  bisect,
-  clamp,
   easeInOut,
   easeOut,
-  handQuat,
   lerp,
-  phaseAt,
-  phaseProgress,
   quatAxisAngle,
   quatMul,
   quatRotate,
@@ -34,33 +28,13 @@ import {
   vLerp,
   vScale,
 } from "./math";
+import { grip, timelineFrame } from "./timeline";
 import { nutPoints, nutSeatOffset, type NutSize } from "./nut";
-import { WEBBING, beltLoop } from "./sling";
-import { polylineLength } from "./tube";
-import type { GripPoint, HandPose, PhaseSpan, PlacementFrame, Pose, Quat, Vec3 } from "./types";
+import type { PlacementFrame, Pose, Quat, Vec3 } from "./types";
 
 const place = (pose: Pose, p: Vec3): Vec3 => vAdd(pose.position, quatRotate(pose.orientation, p));
 const X: Vec3 = [1, 0, 0];
 const Z: Vec3 = [0, 0, 1];
-
-function frame<P extends string, S>(
-  table: readonly PhaseSpan<P>[],
-  progress: number,
-  build: (at: (name: P) => number) => { state: S; left?: Omit<GripPoint, "phase"> | null; right?: Omit<GripPoint, "phase"> | null },
-): PlacementFrame<P, S> {
-  const p = clamp(progress);
-  const { phase, t } = phaseAt(table, p);
-  const { state, left, right } = build((name) => phaseProgress(table, name, p));
-  return {
-    progress: p,
-    phase,
-    phaseProgress: t,
-    state,
-    grips: { ...(left && { left: { ...left, phase } }), ...(right && { right: { ...right, phase } }) },
-  };
-}
-
-const grip = (position: Vec3, palm: Vec3, fingers: Vec3, pose: HandPose) => ({ position, orientation: handQuat(palm, fingers), pose });
 
 // ---- Nut ---------------------------------------------------------------------
 
@@ -88,7 +62,7 @@ export const NUT_BITE = 0.0015;
 
 export function nutPlacement(size: NutSize, progress: number, opts: NutPlacementOptions = {}): PlacementFrame<NutPhase, NutPlacementState> {
   const { crackWidth = (size.minWidth + size.maxWidth) / 2, slide = 0.045, depth = size.breadth / 2 + 0.003, standoff = 0.11 } = opts;
-  return frame(NUT_PHASES, progress, (at) => {
+  return timelineFrame(NUT_PHASES, progress, (at) => {
     const seat = nutSeatOffset(size, crackWidth);
     const insert = easeInOut(at("insert"));
     const down = easeInOut(at("slide"));
@@ -140,7 +114,7 @@ export function camPlacement(size: CamSize, progress: number, opts: CamPlacement
   const d = camDims(size);
   const { crackWidth, stemTilt = 35 * DEG, standoff = 0.16, clearance = 0.0008 } = opts;
   const { depth = (d.headWidth / 2) * Math.cos(stemTilt) + 0.3 * d.rMax * Math.sin(stemTilt) + 0.004 } = opts;
-  return frame(CAM_PHASES, progress, (at) => {
+  return timelineFrame(CAM_PHASES, progress, (at) => {
     const fit = camLobeAngleForWidth(size, crackWidth);
     // Retract past the contact angle, just enough for the head to clear the walls.
     const enter = Math.max(fit.lobeAngle, camLobeAngleToEnter(size, crackWidth - 2 * clearance));
@@ -194,7 +168,7 @@ export interface IceScrewPlacementState extends Pose {
 
 export function iceScrewPlacement(size: IceScrewSize, progress: number, opts: IceScrewPlacementOptions = {}): PlacementFrame<IceScrewPhase, IceScrewPlacementState> {
   const { tilt = 0, standoff = 0.08 } = opts;
-  return frame(ICE_SCREW_PHASES, progress, (at) => {
+  return timelineFrame(ICE_SCREW_PHASES, progress, (at) => {
     const startShare = (ICE_SCREW_START_TURNS * ICE_SCREW.pitch) / size.length;
     const drive = iceScrewDrive(size, startShare * easeInOut(at("start")) + (1 - startShare) * smoothstep(0, 1, at("drive")));
     const crankOpen = easeInOut(at("crank-open")) * (1 - easeInOut(at("crank-fold")));
@@ -212,90 +186,6 @@ export function iceScrewPlacement(size: IceScrewSize, progress: number, opts: Ic
       state: { ...pose, drive, crankOpen, chips: Math.max(cutting("start") * 0.4, cutting("drive")) },
       // The hand keeps facing the ice and circles with the knob; it does not turn with it.
       right: at("release") >= 1 ? null : grip(g, vScale(out, -1), [0, 1, 0], "grip"),
-    };
-  });
-}
-
-// ---- Horn sling ------------------------------------------------------------------
-
-export type HornPhase = "raise" | "drop" | "settle" | "tension";
-export const HORN_PHASES = spans<HornPhase>([["raise", 2], ["drop", 3], ["settle", 2.5], ["tension", 1.5]]);
-
-/**
- * The horn, for this timeline: sections parallel to the face are circles,
- * `baseRadius` at the face narrowing to `tipRadius` at `height`, leaning up.
- */
-export interface Horn {
-  baseRadius: number;
-  tipRadius: number;
-  height: number;
-  /** Rise of the horn's axis per metre out from the face. */
-  rise: number;
-}
-
-export const DEFAULT_HORN: Horn = { baseRadius: 0.048, tipRadius: 0.022, height: 0.13, rise: 0.75 };
-
-export function hornSection(h: Horn, z: number): { centre: Vec3; radius: number } {
-  return { centre: [0, z * h.rise, z], radius: lerp(h.baseRadius, h.tipRadius, clamp(z / h.height)) };
-}
-
-export interface HornPlacementOptions {
-  horn?: Horn;
-  /** Nominal (laid flat) sling length. */
-  sling?: number;
-}
-
-export interface HornPlacementState {
-  /** Sling centreline, closed; circumference 2 × nominal length throughout. */
-  sling: Vec3[];
-  /** Direction the webbing's width lies along at each point. */
-  slingAcross: Vec3[];
-  /** Carabiner in the low point, narrow end up, lying flat to the rock. */
-  carabiner: Pose;
-  tension: number;
-}
-
-export function hornPlacement(progress: number, opts: HornPlacementOptions = {}): PlacementFrame<HornPhase, HornPlacementState> {
-  const { horn = DEFAULT_HORN, sling = 0.6 } = opts;
-  return frame(HORN_PHASES, progress, (at) => {
-    const raise = easeInOut(at("raise"));
-    const drop = easeInOut(at("drop"));
-    const settle = easeInOut(at("settle"));
-    const pull = easeInOut(at("tension"));
-    const half = WEBBING.dyneema.a, thick = WEBBING.dyneema.b;
-    // Held clear above the tip, then down the horn's axis to lie against the face.
-    const z = lerp(horn.height + 0.05, half + 0.002, drop);
-    const sec = hornSection(horn, z);
-    const snug = hornSection(horn, half + 0.002).radius + thick;
-    const top = lerp(snug * 1.75, snug, settle);
-    const rod = carabinerPoints("offset-d").rodRadius + thick;
-    // Round the horn the webbing lies flat to it; on the way down each side makes
-    // a quarter turn, so that the carabiner hangs flat against the face.
-    const circumference = sling * 2;
-    const turned = (length: number) => {
-      const belt = beltLoop(length, top, rod);
-      const turns = belt.points.map(([, y]) => 90 * DEG * smoothstep(0.5, 0.97, -y / belt.drop));
-      return {
-        drop: belt.drop,
-        turns,
-        points: belt.points.map(([x, y], i): Vec3 => [x * Math.cos(turns[i]), y, clamp(x, -rod, rod) * Math.sin(turns[i])]),
-      };
-    };
-    const loop = turned(bisect((l) => polylineLength(turned(l).points, true) - circumference, circumference * 0.97, circumference * 1.05));
-    const low = rod + thick + 0.002; // rod centre off the rock at the bottom
-    // Before it settles the loop hangs from its top edge; the last of the slack goes as it is weighted.
-    const slack = 0.012 * (1 - pull) * (0.3 + 0.7 * (1 - settle));
-    const cy = sec.centre[1] + (1 - raise) * -0.12 + (snug - top) * drop + slack * drop;
-    const lowZ = Math.max(z, low);
-    const points = loop.points.map((p, i): Vec3 => [p[0], p[1] + cy, p[2] + lerp(z, lowZ, loop.turns[i] / (90 * DEG))]);
-    const across = loop.turns.map((a): Vec3 => [-Math.sin(a), 0, Math.cos(a)]);
-    const carabiner: Pose = { position: vAdd([0, cy - loop.drop, lowZ], vScale(narrowRod(), -1)), orientation: QUAT_IDENTITY };
-    const holding = at("settle") < 1;
-    const side = (s: 1 | -1) => grip([s * top, cy, z], [-s, 0, 0], [0, 1, 0.2], "grip");
-    return {
-      state: { sling: points, slingAcross: across, carabiner, tension: pull },
-      left: holding ? side(-1) : null,
-      right: holding ? side(1) : grip(carabiner.position, [0, 0, -1], [0, -1, 0], "grip"),
     };
   });
 }
@@ -323,7 +213,7 @@ const EXTEND_ASIDE = 0.056;
  * sling's full length. Draw frame.
  */
 export function alpineExtension(progress: number): PlacementFrame<ExtendPhase, ExtendState> {
-  return frame(EXTEND_PHASES, progress, (at) => {
+  return timelineFrame(EXTEND_PHASES, progress, (at) => {
     const gather = easeInOut(at("gather"));
     const out = easeInOut(at("unclip"));
     const drop = easeInOut(at("drop"));
@@ -349,14 +239,20 @@ export function alpineExtension(progress: number): PlacementFrame<ExtendPhase, E
 
 // ---- Rope clip -----------------------------------------------------------------------
 
-export type ClipPhase = "reach" | "lift" | "push" | "snap" | "release";
-export const CLIP_PHASES = spans<ClipPhase>([["reach", 1], ["lift", 4], ["push", 2], ["snap", 0.6], ["release", 0.8]]);
+export type ClipPhase = "reach" | "lift" | "push" | "snap" | "release" | "take-in";
+export const CLIP_PHASES = spans<ClipPhase>([["reach", 1], ["lift", 4], ["push", 2], ["snap", 0.6], ["release", 0.8], ["take-in", 2]]);
 
 export interface ClipState {
   /** Centre of the rope strand where it crosses the carabiner's plane, carabiner frame. Pin the rope here until `clipped`. */
   strand: Vec3;
   gateOpen: number;
   clipped: boolean;
+  /**
+   * How much of the pulled-up slack is still out, 1 to 0. Rope length should
+   * run from ropeLengthFor(route, CLIP_SLACK) at 1 to LEAD_SLACK at 0: the
+   * belayer takes it back in once the rope is clipped.
+   */
+  slackOut: number;
 }
 
 /**
@@ -377,7 +273,7 @@ export function ropeClip(progress: number, opts: { from?: Vec3; radius?: number 
   const gap: Vec3 = [nose[0] - (rodRadius + radius + 0.001), nose[1] + 0.0015, 0];
   const inside: Vec3 = [nose[0] - 0.0175, nose[1] - 0.0055, 0];
   const seat = carabinerSeat(kind, "wide", radius);
-  return frame(CLIP_PHASES, progress, (at) => {
+  return timelineFrame(CLIP_PHASES, progress, (at) => {
     const push = smoothstep(0, 1, at("push"));
     const snap = at("snap");
     let strand = vLerp(from, outside, easeInOut(at("lift")));
@@ -389,7 +285,7 @@ export function ropeClip(progress: number, opts: { from?: Vec3; radius?: number 
     }
     const holding = at("release") < 1;
     return {
-      state: { strand, gateOpen, clipped: snap >= 1 },
+      state: { strand, gateOpen, clipped: snap >= 1, slackOut: 1 - easeInOut(at("take-in")) },
       right: holding ? grip(vAdd(strand, [0.012, 0, 0.02]), [-1, 0, 0], [0, 1, -0.3], at("lift") < 1 ? "pull-rope" : "clip") : null,
     };
   });

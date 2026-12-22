@@ -7,4 +7,5 @@ export * from "./carabiner";
 export * from "./sling";
 export * from "./draw";
 export * from "./placements";
+export * from "./horn";
 export { ANODISED, GEAR_COLORS, GEAR_LIGHT, INK, PAPER, ICE_TINT, outlineMaterial, toonMaterial } from "./style";

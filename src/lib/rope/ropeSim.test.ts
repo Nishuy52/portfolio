@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { vDist } from "@/lib/gear/math";
+import { sportDraw } from "@/lib/gear/draw";
+import { vAdd, vDist, vDot, vNorm, vSub } from "@/lib/gear/math";
 import type { Vec3 } from "@/lib/gear/types";
-import { ROPE_DT, RopeSim, saggingPath } from "./ropeSim";
+import { LEAD_SLACK, ROPE_DT, RopeSim, ropeLengthFor, saggingPath } from "./ropeSim";
 
 const A: Vec3 = [-0.5, 1, 0.05];
 const B: Vec3 = [0.5, 1, 0.05];
@@ -173,5 +174,58 @@ describe("RopeSim", () => {
     // Target is < 0.5 ms on a desktop; the limit here is looser so a busy machine does not fail it.
     expect(ms).toBeLessThan(2);
     if (process.env.ROPE_BENCH) process.stderr.write(`rope: ${ms.toFixed(3)} ms per step\n`);
+  });
+
+  describe("on lead", () => {
+    const top = sportDraw(), hang: Vec3 = [0, 0, 0.012];
+    const low = vAdd(vAdd([-0.12, -0.05, 0], hang), top.ropeSeat), high = vAdd(vAdd([0.1, 0.95, 0], hang), top.ropeSeat);
+    const route: Vec3[] = [[-0.12, -1.6, 0.12], low, high, [0.22, 1.75, 0.2]];
+    const make = (slack: number) => {
+      const s = new RopeSim({ points: 120, length: ropeLengthFor(route, slack), route });
+      s.pin(0, route[0]);
+      s.pin(-1, route[3]);
+      s.thread("low", low, undefined, top.ropeBar);
+      s.thread("high", high, undefined, top.ropeBar);
+      s.settle(400);
+      return s;
+    };
+    const curve = (s: RopeSim) => {
+      const out = new Float64Array(s.curveSize(3) * 3);
+      s.writeCurve(out, 3);
+      return Array.from({ length: out.length / 3 }, (_, i): Vec3 => [out[i * 3], out[i * 3 + 1], out[i * 3 + 2]]);
+    };
+    /** Furthest the rope between the draws strays from the straight line, as a share of the span. */
+    const sag = (s: RopeSim) => {
+      const span = vDist(low, high);
+      const u = vNorm(vSub(high, low));
+      return Math.max(...curve(s).filter((p) => p[1] > low[1] && p[1] < high[1]).map((p) => {
+        const d = vSub(p, low), t = vDot(d, u);
+        return Math.hypot(d[0] - u[0] * t, d[1] - u[1] * t, d[2] - u[2] * t);
+      })) / span;
+    };
+
+    it("runs nearly straight from draw to draw by default, and sags with more slack", () => {
+      const lead = sag(make(LEAD_SLACK));
+      expect(lead).toBeLessThan(0.05);
+      expect(sag(make(0.08))).toBeGreaterThan(2 * lead);
+    });
+
+    it("lies on the bar of each carabiner without entering it, and passes through from behind to in front", () => {
+      for (const slack of [LEAD_SLACK, 0.03, 0.08]) {
+        const pts = curve(make(slack));
+        for (const at of [low, high]) {
+          const bar = vAdd(at, top.ropeBar.offset);
+          const near = pts.filter((p) => vDist(p, bar) < 0.03);
+          const d = near.map((p) => Math.hypot(p[1] - bar[1], p[2] - bar[2]) - top.ropeBar.radius - 0.00475);
+          expect(Math.min(...d)).toBeGreaterThan(-0.0003);
+          expect(Math.min(...d)).toBeLessThan(0.002);
+          // Where it bears on the bar it stays in the basket, clear of gate and spine.
+          for (const p of near.filter((q) => Math.abs(q[1] - bar[1]) < 0.01)) expect(Math.abs(p[0] - at[0])).toBeLessThan(0.014);
+          // Belayer's side behind the bar, leader's side in front of the plane once above it.
+          expect(near[0][2]).toBeLessThan(bar[2]);
+          expect(pts.find((p) => p[1] > at[1] + 0.06)![2]).toBeGreaterThan(bar[2] + 0.009);
+        }
+      }
+    });
   });
 });
