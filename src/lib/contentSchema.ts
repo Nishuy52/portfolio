@@ -12,6 +12,9 @@ import type {
   AlsoBuiltFrontmatter,
   ApproachFrontmatter,
   ContactFrontmatter,
+  KnowledgeFrontmatter,
+  KnowledgeModule,
+  KnowledgeSemester,
   LeadFrontmatter,
   ProjectFrontmatter,
   SummitFrontmatter,
@@ -124,7 +127,14 @@ function checker(file: string, data: Data, prefix = "") {
     return v;
   };
 
-  return { only, has, string, optString, integer, stringArray, objectArray, httpsUrl, optHttpsUrl, sitePath };
+  const optBoolean = (field: string): boolean | undefined => {
+    if (!has(field)) return undefined;
+    const v = data[field];
+    if (typeof v !== "boolean") fail(field, "true or false", v);
+    return v as boolean;
+  };
+
+  return { only, has, string, optString, optBoolean, integer, stringArray, objectArray, httpsUrl, optHttpsUrl, sitePath };
 }
 
 function checkSlug(file: string, slug: string, expectedSlug: string): void {
@@ -283,6 +293,110 @@ export function validateContact(file: string, data: Data): ContactFrontmatter {
   const email = c.string("email");
   if (!EMAIL_RE.test(email)) throw new ContentError(file, `field "email" must be an email address (got "${email}")`);
   return { email, linkedin: c.httpsUrl("linkedin"), github: c.httpsUrl("github") };
+}
+
+/* ---------- knowledge (modules by semester) ---------- */
+
+/** NUS module codes, e.g. CS1010, CG1111A, NGN2001I, GEA1000N. */
+const NUS_CODE_RE = /^[A-Z]{2,4}\d{4}[A-Z]{0,2}$/;
+/** Host course codes, e.g. TEK4030, IN3050, CMPE 3220. */
+const HOST_CODE_RE = /^[A-Z]{2,5} ?\d{3,4}[A-Z]{0,2}$/;
+const YEAR_RE = /^AY(\d{2})\/(\d{2})$/;
+/** Where a module's related[] may point; resolved against real slugs by
+ *  validateKnowledgeLinks. */
+const RELATED_RE = /^\/(?:projects\/|#also-built-)[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
+export function validateKnowledge(file: string, data: Data): KnowledgeFrontmatter {
+  const c = checker(file, data);
+  c.only(["title", "semesters"]);
+  const semesters = c.objectArray("semesters");
+  if (semesters.length === 0) throw new ContentError(file, 'field "semesters" must list at least one semester');
+
+  const fm: KnowledgeFrontmatter = {
+    title: c.string("title"),
+    semesters: semesters.map((s, i) => {
+      const at = `semesters[${i}].`;
+      const sc = checker(file, s, at);
+      sc.only(["year", "term", "host", "modules"]);
+      const year = sc.string("year");
+      const m = YEAR_RE.exec(year);
+      if (!m || Number(m[2]) !== (Number(m[1]) + 1) % 100) {
+        throw new ContentError(file, `field "${at}year" must look like "AY24/25" (got "${year}")`);
+      }
+      const semester: KnowledgeSemester = { year, term: sc.integer("term", 1, 2) as 1 | 2, modules: [] };
+      const host = sc.optString("host");
+      if (host !== undefined) semester.host = host;
+
+      const seen = new Set<string>();
+      semester.modules = sc.objectArray("modules").map((mod, j) => {
+        const mat = `${at}modules[${j}].`;
+        const mc = checker(file, mod, mat);
+        mc.only(["code", "title", "nusEquivalent", "continues", "takeaway", "related"]);
+        const code = mc.string("code");
+        if (!(host ? HOST_CODE_RE : NUS_CODE_RE).test(code)) {
+          throw new ContentError(file, `field "${mat}code" "${code}" is not a valid ${host ? "course" : "NUS module"} code`);
+        }
+        if (seen.has(code)) throw new ContentError(file, `duplicate module code "${code}" in ${year} semester ${semester.term}`);
+        seen.add(code);
+
+        const entry: KnowledgeModule = {
+          code,
+          title: mc.string("title"),
+          takeaway: mc.string("takeaway"),
+          related: mc.has("related") ? mc.stringArray("related") : [],
+        };
+        const nus = mc.optString("nusEquivalent");
+        if (nus !== undefined) {
+          if (!host) throw new ContentError(file, `field "${mat}nusEquivalent" is only allowed in an exchange semester (one with "host")`);
+          if (!NUS_CODE_RE.test(nus)) throw new ContentError(file, `field "${mat}nusEquivalent" "${nus}" is not a valid NUS module code`);
+          entry.nusEquivalent = nus;
+        }
+        if (mc.optBoolean("continues")) entry.continues = true;
+        for (const link of entry.related) {
+          if (!RELATED_RE.test(link)) {
+            throw new ContentError(file, `field "${mat}related" entry "${link}" must be "/projects/<slug>" or "/#also-built-<slug>"`);
+          }
+        }
+        return entry;
+      });
+      if (semester.modules.length === 0) throw new ContentError(file, `field "${at}modules" must list at least one module`);
+      return semester;
+    }),
+  };
+
+  // Oldest first, no repeats: compare (year, term) as one ordinal.
+  const ordinal = (s: KnowledgeSemester) => Number(s.year.slice(2, 4)) * 2 + s.term;
+  fm.semesters.forEach((s, i) => {
+    const prev = fm.semesters[i - 1];
+    if (prev && ordinal(s) <= ordinal(prev)) {
+      throw new ContentError(file, `semesters must be in order, oldest first, without repeats (${s.year} semester ${s.term} follows ${prev.year} semester ${prev.term})`);
+    }
+  });
+  fm.semesters.forEach((s, i) => {
+    const next = fm.semesters[i + 1];
+    for (const mod of s.modules.filter((x) => x.continues)) {
+      if (!next || ordinal(next) !== ordinal(s) + 1) {
+        throw new ContentError(file, `module "${mod.code}" continues, but ${s.year} semester ${s.term} has no following semester listed`);
+      }
+      if (next.modules.some((x) => x.code === mod.code)) {
+        throw new ContentError(file, `module "${mod.code}" continues from ${s.year} semester ${s.term}; list it once, not again in the next semester`);
+      }
+    }
+  });
+  return fm;
+}
+
+/** Every related[] link must point at an existing project or also-built entry. */
+export function validateKnowledgeLinks(file: string, fm: KnowledgeFrontmatter, targets: ReadonlySet<string>): void {
+  for (const s of fm.semesters) {
+    for (const m of s.modules) {
+      for (const link of m.related) {
+        if (!targets.has(link)) {
+          throw new ContentError(file, `module "${m.code}" links to "${link}", which is not an existing project or also-built entry`);
+        }
+      }
+    }
+  }
 }
 
 /* ---------- cross-file checks ---------- */

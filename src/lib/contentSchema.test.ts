@@ -6,6 +6,8 @@ import {
   validateAlsoBuilt,
   validateApproach,
   validateContact,
+  validateKnowledge,
+  validateKnowledgeLinks,
   validateLead,
   validateProject,
   validateSummit,
@@ -249,5 +251,108 @@ describe("assertUnique", () => {
         { file: "content/projects/b.mdx", value: 2 },
       ]),
     ).toThrow("[content] content/projects/b.mdx: duplicate pitch 2 (also used by content/projects/a.mdx)");
+  });
+});
+
+describe("validateKnowledge", () => {
+  const KFILE = "content/knowledge.mdx";
+  const mod = (code: string, patch: Record<string, unknown> = {}) => ({
+    code,
+    title: `Module ${code}`,
+    takeaway: "TODO(jason): one-line takeaway.",
+    ...patch,
+  });
+  const valid = () => ({
+    title: "Knowledge",
+    semesters: [
+      { year: "AY24/25", term: 1, modules: [mod("CS1010"), mod("CDE2605R", { continues: true })] },
+      { year: "AY24/25", term: 2, modules: [mod("CDE2310", { related: ["/projects/demo"] })] },
+      {
+        year: "AY26/27",
+        term: 2,
+        host: "University of Vermont",
+        modules: [mod("CMPE 3220", { nusEquivalent: "CG3207", related: ["/#also-built-demo"] })],
+      },
+    ],
+  });
+  const k = (data: Record<string, unknown>) => validateKnowledge(KFILE, data);
+  const withSem = (i: number, patch: Record<string, unknown>) => {
+    const d = valid();
+    d.semesters[i] = { ...d.semesters[i], ...patch } as (typeof d.semesters)[number];
+    return d;
+  };
+
+  it("accepts valid data, defaulting related to []", () => {
+    const fm = k(valid());
+    expect(fm.semesters[0].modules[0]).toEqual(mod("CS1010", { related: [] }));
+    expect(fm.semesters[0].modules[1].continues).toBe(true);
+    expect(fm.semesters[2].modules[0].nusEquivalent).toBe("CG3207");
+  });
+
+  it("rejects unknown keys at every level", () => {
+    expect(() => k({ ...valid(), grades: true })).toThrow('unknown field "grades"');
+    expect(() => k(withSem(0, { gpa: 5 }))).toThrow('unknown field "semesters[0].gpa"');
+    expect(() => k(withSem(0, { modules: [mod("CS1010", { grade: "A" })] }))).toThrow(
+      'unknown field "semesters[0].modules[0].grade"',
+    );
+  });
+
+  it.each(["2024/25", "AY24/26", "AY24-25", "ay24/25"])("rejects year %j", (year) => {
+    expect(() => k(withSem(0, { year }))).toThrow('field "semesters[0].year" must look like "AY24/25"');
+  });
+
+  it.each([0, 3, "1"])("rejects term %j", (term) => {
+    expect(() => k(withSem(0, { term }))).toThrow('field "semesters[0].term" must be an integer from 1 to 2');
+  });
+
+  it("requires semesters oldest first, without repeats", () => {
+    const d = valid();
+    d.semesters.reverse();
+    expect(() => k(d)).toThrow("semesters must be in order, oldest first");
+    expect(() => k(withSem(1, { term: 1 }))).toThrow("semesters must be in order, oldest first, without repeats");
+  });
+
+  it("rejects duplicate codes within a semester", () => {
+    expect(() => k(withSem(0, { modules: [mod("CS1010"), mod("CS1010")] }))).toThrow(
+      'duplicate module code "CS1010" in AY24/25 semester 1',
+    );
+  });
+
+  it("rejects malformed NUS codes and host codes", () => {
+    expect(() => k(withSem(0, { modules: [mod("cs1010")] }))).toThrow("is not a valid NUS module code");
+    expect(() => k(withSem(2, { modules: [mod("Computer Architecture")] }))).toThrow("is not a valid course code");
+  });
+
+  it("allows nusEquivalent only on exchange semesters, as an NUS code", () => {
+    expect(() => k(withSem(0, { modules: [mod("CS1010", { nusEquivalent: "CS1010" })] }))).toThrow(
+      "only allowed in an exchange semester",
+    );
+    expect(() => k(withSem(2, { modules: [mod("CMPE 3220", { nusEquivalent: "CMPE 3220" })] }))).toThrow(
+      "is not a valid NUS module code",
+    );
+  });
+
+  it("checks continuing modules against the next semester", () => {
+    expect(() => k(withSem(1, { modules: [mod("CDE2605R")] }))).toThrow("list it once, not again");
+    const d = valid();
+    d.semesters.splice(1, 1);
+    expect(() => k(d)).toThrow('module "CDE2605R" continues, but AY24/25 semester 1 has no following semester');
+  });
+
+  it.each(["/projects/../x", "https://example.com", "/basecamp", "#also-built-x", "/projects/Demo"])(
+    "rejects related link %j",
+    (link) => {
+      expect(() => k(withSem(0, { modules: [mod("CS1010", { related: [link] })] }))).toThrow(
+        'must be "/projects/<slug>" or "/#also-built-<slug>"',
+      );
+    },
+  );
+
+  it("rejects related links that do not resolve", () => {
+    const fm = k(valid());
+    expect(() => validateKnowledgeLinks(KFILE, fm, new Set(["/projects/demo", "/#also-built-demo"]))).not.toThrow();
+    expect(() => validateKnowledgeLinks(KFILE, fm, new Set(["/projects/demo"]))).toThrow(
+      'module "CMPE 3220" links to "/#also-built-demo", which is not an existing project or also-built entry',
+    );
   });
 });

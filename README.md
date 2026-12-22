@@ -27,11 +27,13 @@ content/                 MDX content with frontmatter (validated strictly at bui
   lead.mdx               On lead
   summit.mdx             closing line
   contact.mdx            email, LinkedIn, GitHub (no phone number)
+  knowledge.mdx          /knowledge: modules per semester (codes and titles only)
   trips/*.mdx            basecamp guidebooks
 src/app/                 routes (App Router)
   page.tsx               the climb: every segment, with data-* hooks for gear/rope
   basecamp/              gear wall, /basecamp/contact, /basecamp/[item], trips
   projects/[slug]/       case studies (unknown slugs 404)
+  knowledge/             modules by semester, from content/knowledge.mdx
   topo/[seed]/           build-time contour SVGs (/topo/<seed>.svg), used as masks
   globals.css            design tokens + time-of-day CSS variables
 src/components/          Nav, SmoothScroll (Lenis + ScrollTrigger),
@@ -51,6 +53,37 @@ On `/`, scroll progress (0..1) is written to `--tod` on `<html>` once per animat
 together with derived `--sky`, `--surface`, `--text`, `--text-muted` and `--accent`
 (night, alpenglow, day, summit glare). React and the 3D scene read the same value via
 `useTimeOfDay()` / `subscribeTimeOfDay()`. Every other route uses a fixed paper/day state.
+
+### Knowledge page
+
+`content/knowledge.mdx` lists semesters oldest first. Each module has `code`, `title`,
+`takeaway` (one line; `TODO(jason): ...` until written) and optional `related` links,
+which must be `/projects/<slug>` or `/#also-built-<slug>` (the glacier-crossing anchor)
+and must resolve to a real entry. A module that runs over two semesters (UREx) is listed
+once with `continues: true`; the next semester shows it as "Continuing". Never add
+grades, units or the student number.
+
+An exchange semester sets `host`. Its modules use the host course code, and may add the
+mapped NUS module once confirmed:
+
+```yaml
+  - year: "AY26/27"
+    term: 2
+    host: University of Vermont
+    modules:
+      - code: CMPE 3220
+        title: "Computer Architecture"
+        nusEquivalent: CG3207
+        takeaway: "TODO(jason): one-line takeaway."
+```
+
+The Vermont semester (AY26/27 Semester 2) is added only once it begins.
+
+### Email
+
+The address is never in server HTML: pages pass `splitEmail(contact.email)` to
+`<Email>`, which renders "email: user [at] gmail [dot] com" until hydration and then a
+normal mailto link.
 
 ### Reduced motion
 

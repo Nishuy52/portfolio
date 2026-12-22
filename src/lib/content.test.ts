@@ -8,6 +8,7 @@ import {
   getAlsoBuilt,
   getApproach,
   getContact,
+  getKnowledge,
   getLead,
   getSummit,
 } from "./content";
@@ -45,8 +46,17 @@ describe("content/ (the real files)", () => {
     }
   });
 
+  it("loads the knowledge page, every related link resolving", () => {
+    const fm = getKnowledge().frontmatter;
+    expect(fm.semesters.length).toBeGreaterThan(0);
+  });
+
   it("keeps Tserko Peak off the basecamp hub (trip place names)", () => {
     for (const t of getAllTrips()) expect(t.frontmatter.place).not.toMatch(/Tserko/i);
+  });
+
+  it("contains no student number", () => {
+    for (const file of files(CONTENT)) expect(fs.readFileSync(file, "utf8"), file).not.toMatch(/A0\d{6}[A-Z]/i);
   });
 
   it("writes content gaps as TODO(jason): so they render as notes", () => {

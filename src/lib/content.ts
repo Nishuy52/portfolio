@@ -15,6 +15,8 @@ import {
   validateAlsoBuilt,
   validateApproach,
   validateContact,
+  validateKnowledge,
+  validateKnowledgeLinks,
   validateLead,
   validateProject,
   validateSummit,
@@ -118,6 +120,35 @@ export interface ContactFrontmatter {
   github: string;
 }
 
+export interface KnowledgeModule {
+  /** Module code: an NUS code, or the host course code on exchange. */
+  code: string;
+  title: string;
+  /** NUS module the host course maps to (exchange semesters only). */
+  nusEquivalent?: string;
+  /** True if the module runs on into the next semester (e.g. UREx). */
+  continues?: boolean;
+  /** One line on what Jason took from it. */
+  takeaway: string;
+  /** Site links: "/projects/<slug>" or "/#also-built-<slug>". */
+  related: string[];
+}
+
+export interface KnowledgeSemester {
+  /** Academic year, e.g. "AY24/25". */
+  year: string;
+  term: 1 | 2;
+  /** Host institution for an exchange semester; absent means NUS. */
+  host?: string;
+  modules: KnowledgeModule[];
+}
+
+export interface KnowledgeFrontmatter {
+  title: string;
+  /** In order, oldest first. */
+  semesters: KnowledgeSemester[];
+}
+
 export interface ContentEntry<T> {
   frontmatter: T;
   /** MDX body with the frontmatter block stripped. */
@@ -210,6 +241,22 @@ export const getAbout = () => loadOne("about", validateAbout);
 export const getLead = () => loadOne("lead", validateLead);
 export const getSummit = () => loadOne("summit", validateSummit);
 export const getContact = () => loadOne("contact", validateContact).frontmatter;
+
+/* ---------- knowledge (modules by semester) ---------- */
+
+/** Every link target a knowledge module may point at. */
+export function knowledgeLinkTargets(): Map<string, string> {
+  const targets = new Map<string, string>();
+  for (const p of getAllProjects()) targets.set(`/projects/${p.frontmatter.slug}`, p.frontmatter.title);
+  for (const a of getAlsoBuilt()) targets.set(`/#also-built-${a.slug}`, a.title);
+  return targets;
+}
+
+export function getKnowledge(): ContentEntry<KnowledgeFrontmatter> {
+  const entry = loadOne("knowledge", validateKnowledge);
+  validateKnowledgeLinks("content/knowledge.mdx", entry.frontmatter, new Set(knowledgeLinkTargets().keys()));
+  return entry;
+}
 
 /* ---------- trips ---------- */
 
