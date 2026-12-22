@@ -37,13 +37,15 @@ src/app/                 routes (App Router)
   topo/[seed]/           build-time contour SVGs (/topo/<seed>.svg), used as masks
   globals.css            design tokens + time-of-day CSS variables
 src/components/          Nav, SmoothScroll (Lenis + ScrollTrigger),
-                         TimeOfDayController, scene/ (R3F canvas, client-only)
+                         TimeOfDayController, scene/ (3D backdrop, client-only)
 src/lib/
   timeOfDay.ts           0..1 time-of-day store, palette stops, CSS variable writer
   content.ts             typed MDX/frontmatter loader
   contentSchema.ts       strict frontmatter validation (unknown keys fail the build)
   topo.ts                deterministic contour generator
   basecamp.ts            gear wall item list
+  scene/                 pure 3D-backdrop logic: terrain heightfield and zones, route
+                         and camera path, scene palette, device mode, current segment
 public/                  static assets: cv.pdf (no phone number); tracks/, photos/ later
 ```
 
@@ -79,6 +81,32 @@ mapped NUS module once confirmed:
 
 The Vermont semester (AY26/27 Semester 2) is added only once it begins.
 
+### 3D backdrop
+
+`/` has a pinned R3F scene behind the panels (`components/scene/`): a generated peak
+(`lib/scene/terrain.ts`, deterministic seed, not a real mountain) in a toon,
+technical-illustration style: three hard light steps, topographic contours, inked snow
+lines, glacier crevasses and silhouette outlines, hazed into the horizon. Terrain zones
+by altitude echo the route: rock (P1–P2), mixed (P3), the glacier band, mixed (P4), the
+ice headwall (P5), summit. The camera rises with scroll: `lib/scene/route.ts` measures
+where each `data-segment` section is centred and eases the camera between segment
+altitudes (damped). It reads the time-of-day store; there is no second scroll listener.
+The current segment is published by `lib/scene/climbSegment.ts` for the gear layer, and
+the scene graph root is the `climb-root` group.
+
+All colours come from `lib/scene/scenePalette.ts`, split at the same crossover as the
+CSS palette; the sky zenith follows the live computed `--sky`, so it stays in step with
+the CSS crossfade. `scenePalette.test.ts` bounds every scene pixel by the per-channel
+envelope of that palette and checks every text role on every panel (and the hero, which
+sits on the scene while tod <= 0.2) over its darkest and brightest end.
+
+Modes (`lib/scene/sceneMode.ts`): full on desktop (DPR <= 1.5); lite on touch, < 768px
+or low-power devices (coarser terrain, no outlines, DPR <= 1, camera moves segment to
+segment); under reduced motion the camera never moves and a frame is drawn only when
+the light changes; without WebGL, after a renderer error or a lost context, the CSS
+gradient in `SceneBackdrop.module.css` (same variables). Rendering is on demand, stops
+while the tab is hidden, and resolution steps down if animated frames run slow.
+
 ### Email
 
 The address is never in server HTML: pages pass `splitEmail(contact.email)` to
@@ -87,8 +115,9 @@ normal mailto link.
 
 ### Reduced motion
 
-With `prefers-reduced-motion: reduce`, Lenis is not mounted (native scroll) and the WebGL
-canvas is not mounted (static CSS sky instead).
+With `prefers-reduced-motion: reduce`, Lenis is not mounted (native scroll), the 3D
+camera stays still and nothing animates continuously (see 3D backdrop). Lenis is also
+off on touch-first devices, which use native momentum scrolling.
 
 ## Notes
 

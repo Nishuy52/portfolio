@@ -160,7 +160,9 @@
   max-width: 46rem;
   overflow: hidden;
   border-radius: var(--radius);
-  background: color-mix(in srgb, var(--surface) 90%, transparent);
+  /* 94%: the 3D scene behind (snow, glow) is brighter than the flat sky;
+     scenePalette.test.ts checks text over its brightest and darkest pixel. */
+  background: color-mix(in srgb, var(--surface) 94%, transparent);
   border: 1px solid color-mix(in srgb, var(--text-muted) 35%, transparent);
   box-shadow: 0 10px 30px -18px rgb(0 0 0 / 0.45);
   color: var(--text);

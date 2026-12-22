@@ -1,0 +1,159 @@
+import fs from "node:fs";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+import { contrastRatio, luminance, mixHex, paletteAt } from "../timeOfDay";
+import { isLightRegime, sceneColorsAt, scenePaletteAt } from "./scenePalette";
+
+/**
+ * Contrast over the 3D backdrop. The scene is no longer a flat --sky: the
+ * panels, the nav and the hero sit over terrain, snow and haze. Every pixel
+ * the shaders write is a blend of the colours in sceneColorsAt(tod) (the
+ * shaders mix them in linear light, then encode to sRGB; both steps are
+ * monotonic per channel). So each channel of any scene pixel lies between the
+ * per-channel minimum and maximum of that list, and so does its luminance:
+ * the "darkest" and "brightest" bound colours below are a strict envelope,
+ * not a sample. Panels are composited over both ends of that envelope.
+ */
+
+const STEPS = 2000;
+const SRC = path.join(process.cwd(), "src");
+const CSS = fs.readFileSync(path.join(SRC, "app", "globals.css"), "utf8");
+
+function cssFiles(dir: string): string[] {
+  return fs.readdirSync(dir, { withFileTypes: true }).flatMap((d) => {
+    const full = path.join(dir, d.name);
+    if (d.isDirectory()) return cssFiles(full);
+    return d.name.endsWith(".css") ? [full] : [];
+  });
+}
+
+const PANEL_OPACITIES = [
+  ...new Set(
+    cssFiles(SRC).flatMap((f) =>
+      [
+        ...fs
+          .readFileSync(f, "utf8")
+          .matchAll(/color-mix\(\s*in srgb,\s*var\(--surface\)\s*(\d+(?:\.\d+)?)%,\s*transparent\s*\)/g),
+      ].map((m) => Number(m[1]) / 100),
+    ),
+  ),
+].sort();
+
+const CONTOUR_OPACITY = Number(CSS.match(/--contour-opacity:\s*([\d.]+);/)![1]);
+
+/** Bottom of the CSS fallback backdrop (SceneBackdrop.module.css): --sky
+ *  mixed with this much --surface. */
+const FALLBACK_SURFACE_MIX =
+  Number(
+    fs
+      .readFileSync(path.join(SRC, "components", "scene", "SceneBackdrop.module.css"), "utf8")
+      .match(/color-mix\(in srgb, var\(--sky\) \d+%, var\(--surface\) (\d+)%\)/)![1],
+  ) / 100;
+
+/** The hero text sits directly on the scene (no panel) until it has
+ *  scrolled out of view. On the shortest layout (wide desktop) that happens
+ *  before this tod; checked in the browser, see README "3D backdrop". */
+const HERO_TOD_MAX = 0.2;
+
+function rgb(hex: string): [number, number, number] {
+  const n = parseInt(hex.slice(1), 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+function hex([r, g, b]: number[]): string {
+  return "#" + [r, g, b].map((c) => Math.round(c).toString(16).padStart(2, "0")).join("");
+}
+
+/** Per-channel envelope of every colour behind the page at `tod`. */
+function envelopeAt(tod: number) {
+  const p = paletteAt(tod);
+  const colours = [...sceneColorsAt(tod), mixHex(p.sky, p.surface, FALLBACK_SURFACE_MIX)].map(rgb);
+  const lo = [0, 1, 2].map((i) => Math.min(...colours.map((c) => c[i])));
+  const hi = [0, 1, 2].map((i) => Math.max(...colours.map((c) => c[i])));
+  return { darkest: hex(lo), brightest: hex(hi) };
+}
+
+const ROLES = [
+  { role: "text", min: 7, pick: (tod: number) => paletteAt(tod).text },
+  { role: "textMuted", min: 4.5, pick: (tod: number) => paletteAt(tod).textMuted },
+  { role: "accent", min: 4.5, pick: (tod: number) => paletteAt(tod).accent },
+] as const;
+
+/**
+ * Worst contrast of `fg` against any background whose luminance lies between
+ * the two given ends. Contrast against a luminance range is smallest at one
+ * of its ends unless fg's own luminance falls inside it (then it is ~1:1).
+ */
+function worstAgainstRange(fg: string, a: string, b: string): number {
+  const [l1, l2] = [luminance(a), luminance(b)].sort((x, y) => x - y);
+  const lf = luminance(fg);
+  if (lf >= l1 && lf <= l2) return 1;
+  return Math.min(contrastRatio(fg, a), contrastRatio(fg, b));
+}
+
+describe("scene palette", () => {
+  it("is dark below the crossover and light above it, like the CSS surfaces", () => {
+    for (let i = 0; i <= STEPS; i++) {
+      const tod = i / STEPS;
+      const { darkest, brightest } = envelopeAt(tod);
+      if (isLightRegime(tod)) expect(luminance(darkest), `darkest at ${tod}`).toBeGreaterThan(0.01);
+      else expect(luminance(brightest), `brightest at ${tod}`).toBeLessThan(0.15);
+    }
+  });
+
+  it("interpolates smoothly within each regime (no jumps except the crossover)", () => {
+    let prev = scenePaletteAt(0);
+    for (let i = 1; i <= STEPS; i++) {
+      const tod = i / STEPS;
+      const next = scenePaletteAt(tod);
+      if (isLightRegime(tod) === isLightRegime((i - 1) / STEPS)) {
+        const jump = contrastRatio(prev.snowLit, next.snowLit);
+        expect(jump, `snowLit jump at ${tod}`).toBeLessThan(1.05);
+      }
+      prev = next;
+    }
+  });
+});
+
+describe("contrast over the 3D backdrop", () => {
+  it("finds the translucent panels", () => {
+    expect(PANEL_OPACITIES.length).toBeGreaterThan(0);
+  });
+
+  for (const { role, min, pick } of ROLES) {
+    it(`${role} on every panel stays >= ${min}:1 over the darkest and brightest scene pixel`, () => {
+      let worst = { ratio: Infinity, tod: 0, bg: "" };
+      for (let i = 0; i <= STEPS; i++) {
+        const tod = i / STEPS;
+        const p = paletteAt(tod);
+        const fg = pick(tod);
+        const { darkest, brightest } = envelopeAt(tod);
+        for (const a of PANEL_OPACITIES) {
+          const over = (bg: string) => mixHex(bg, p.surface, a);
+          const withContour = (c: string) => mixHex(c, p.textMuted, CONTOUR_OPACITY);
+          const cases = [
+            { name: `panel ${a * 100}%`, lo: over(darkest), hi: over(brightest) },
+            { name: `panel ${a * 100}% + contour`, lo: withContour(over(darkest)), hi: withContour(over(brightest)) },
+          ];
+          for (const c of cases) {
+            const ratio = worstAgainstRange(fg, c.lo, c.hi);
+            if (ratio < worst.ratio) worst = { ratio, tod, bg: c.name };
+          }
+        }
+      }
+      console.log(`min ${role} on panels over scene: ${worst.ratio.toFixed(2)}:1 at tod=${worst.tod.toFixed(4)} on ${worst.bg}`);
+      expect(worst.ratio, `${role} at tod=${worst.tod} on ${worst.bg}`).toBeGreaterThanOrEqual(min);
+    });
+
+    it(`${role} in the hero (no panel) stays >= ${min}:1 over the whole scene while it is in view`, () => {
+      let worst = { ratio: Infinity, tod: 0 };
+      for (let i = 0; i <= STEPS * HERO_TOD_MAX; i++) {
+        const tod = i / STEPS;
+        const { darkest, brightest } = envelopeAt(tod);
+        const ratio = worstAgainstRange(pick(tod), darkest, brightest);
+        if (ratio < worst.ratio) worst = { ratio, tod };
+      }
+      console.log(`min ${role} in hero over scene: ${worst.ratio.toFixed(2)}:1 at tod=${worst.tod.toFixed(4)}`);
+      expect(worst.ratio, `${role} at tod=${worst.tod}`).toBeGreaterThanOrEqual(min);
+    });
+  }
+});
