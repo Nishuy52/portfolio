@@ -10,7 +10,7 @@
  */
 
 import { type Noise2D, fbm, makeNoise2D, ridged } from "./noise";
-import { smoothstep } from "./math";
+import { lerp, smoothstep } from "./math";
 
 export const TERRAIN_SEED = 5252;
 /** Summit height in world units. */
@@ -47,6 +47,20 @@ function angleDiff(a: number, b: number): number {
   while (d > Math.PI) d -= Math.PI * 2;
   while (d < -Math.PI) d += Math.PI * 2;
   return d;
+}
+
+/**
+ * The two pieces of ground the route needs (SPEC §16b), as masks in plan:
+ * a rock buttress on the lower face for P1–P2, and a steep ice face hung
+ * between rock ribs under the east ridge for P5. Both change the shape of
+ * the mountain, not just its colour.
+ */
+export function routeGround(x: number, z: number): { buttress: number; ice: number } {
+  const buttress = Math.exp(-(((x - 7) / 5.2) ** 2)) * smoothstep(82, 72, z) * smoothstep(47, 55, z);
+  // Narrower and further back as it rises; the edges wander.
+  const across = (x - 34.5 - 0.35 * (38 - z)) / (10.5 + 1.4 * Math.sin(z * 0.9) + 0.9 * Math.sin(z * 2.3 + 1));
+  const ice = smoothstep(1.08, 0.82, Math.abs(across)) * smoothstep(37, 35.2, z + 0.7 * Math.sin(x * 1.1)) * smoothstep(25.4, 27.2, z);
+  return { buttress, ice };
 }
 
 export interface Terrain {
@@ -108,7 +122,12 @@ function rawHeight(n: Noise2D, nWarp: Noise2D, nDetail: Noise2D, x: number, z: n
   const dist = Math.hypot(x, z);
   const ranges = ridged(n, x * 0.0045 + 7.1, z * 0.0045 - 3.3, 3) * 70 * smoothstep(260, 420, dist) * smoothstep(150, 0, z);
 
-  return PEAK_HEIGHT * body + foreSummit + spurs + detail + foothills + ranges;
+  const ground = PEAK_HEIGHT * body + foreSummit + spurs + detail + foothills + ranges;
+  const { buttress, ice } = routeGround(x, z);
+  if (buttress < 0.001 && ice < 0.001) return ground;
+  // The ice lies on a clean slab, swelling a little where it bulges.
+  const slab = 48 + 1.95 * (38 - z) - 0.05 * (x - 36) + 0.7 * Math.sin(x * 0.55 + 1) + 0.9 * nDetail(x * 0.16, z * 0.22);
+  return lerp(ground + 8 * buttress, Math.min(slab, ground + 5), 0.9 * ice);
 }
 
 export function createTerrain(seed: number = TERRAIN_SEED): Terrain {

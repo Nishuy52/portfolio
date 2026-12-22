@@ -8,8 +8,8 @@
  */
 
 import { fbm, makeNoise2D } from "./noise";
-import { clamp, clamp01, smoothstep } from "./math";
-import { PEAK_HEIGHT, SHELF, TERRAIN_SEED, TERRAIN_SIZE, type Terrain } from "./terrain";
+import { clamp, clamp01, lerp, smoothstep } from "./math";
+import { PEAK_HEIGHT, SHELF, TERRAIN_SEED, TERRAIN_SIZE, type Terrain, routeGround } from "./terrain";
 
 export interface Survey {
   /** Grid lines, ascending. */
@@ -25,7 +25,7 @@ export interface Survey {
   normal: Float32Array;
   /** Snow cover field: snow where > 0. Zero-crossing is the snow line. */
   snow: Float32Array;
-  /** Glacier ice in 0..1 (the shelf and hanging ice on the upper face). */
+  /** Ice in 0..1: the glacier shelf (under snow) and the ice face (bare). */
   ice: Float32Array;
   /** log2 of the area that climbs through each point: large on ridges. */
   ridge: Float32Array;
@@ -96,8 +96,12 @@ export function surveyTerrain(terrain: Terrain, step: number): Survey {
       snow[i] =
         glacier + 0.95 - 0.8 * steep + 0.62 * hollow + 0.35 * lee + 0.35 * patch + 0.5 * smoothstep(0.1, 0.7, alt) - 0.35 * smoothstep(0.25, 0.02, alt);
 
-      const hanging = smoothstep(0.6, 0.72, alt) * smoothstep(0.9, 0.82, alt) * smoothstep(0.05, 0.35, patch);
-      ice[i] = zs[j] > -10 ? clamp01(glacier * 0.8 + hanging) : 0;
+      // The route's own ground: the buttress is blown clear, the ice face is
+      // too steep for snow to stay on.
+      const route = routeGround(xs[k], zs[j]);
+      snow[i] -= 2.2 * route.buttress;
+      snow[i] = lerp(snow[i], -0.8, smoothstep(0.2, 0.6, route.ice));
+      ice[i] = zs[j] > -10 ? clamp01(Math.max(glacier * 0.8, route.ice)) : 0;
     }
   }
 
@@ -129,4 +133,18 @@ export function surveyTerrain(terrain: Terrain, step: number): Survey {
   const ridge = count.map(Math.log2);
 
   return { xs, zs, nx, nz, step, height, normal, snow, ice, ridge, uphill };
+}
+
+export type GroundCover = "rock" | "snow" | "glacier" | "ice";
+
+/** What the drawing shows at the survey point nearest (x, z). */
+export function coverAt(s: Survey, x: number, z: number): GroundCover {
+  const nearest = (axis: Float32Array, v: number) => {
+    let i = axis.findIndex((q) => q >= v);
+    if (i < 0) i = axis.length - 1;
+    return i > 0 && v - axis[i - 1] < axis[i] - v ? i - 1 : i;
+  };
+  const i = nearest(s.zs, z) * s.nx + nearest(s.xs, x);
+  if (s.snow[i] > 0) return s.ice[i] > 0.35 ? "glacier" : "snow";
+  return s.ice[i] > 0.5 ? "ice" : "rock";
 }

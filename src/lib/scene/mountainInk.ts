@@ -150,6 +150,7 @@ function addHatching(b: StrokeBuilder, s: Survey, spacing: number): void {
       const alt = at.height(px, pz) / PEAK_HEIGHT;
       if (alt < 0.015) continue;
       const snow = at.snow(px, pz);
+      if (snow < 0 && at.ice(px, pz) > 0.3) continue;
       const steep = Math.hypot(n[0], n[2]) / n[1];
       const r = hash01(id, 3, SEED);
       const rock = snow < 0;
@@ -186,6 +187,31 @@ function addHatching(b: StrokeBuilder, s: Survey, spacing: number): void {
         b.add(pts, n, { width: 0.09, rank: 0.42 + 0.55 * r, alpha: 0.6 });
       }
     }
+  }
+}
+
+/** The ice face: long flow lines running together down the fall line, a few
+ *  strokes over its bulges, and bare ice between. */
+function addIceFace(b: StrokeBuilder, s: Survey): void {
+  const at = surveySampler(s);
+  const isIce = (p: Vec3) => at.ice(p[0], p[2]) > 0.45 && at.snow(p[0], p[2]) < 0;
+  for (let i = 0; i < 420; i++) {
+    const [x, z] = [20 + 32 * hash01(i, 71, SEED), 24 + 15 * hash01(i, 72, SEED)];
+    // In families: lines crowd into some grooves and leave the rest plain.
+    if (Math.sin(x * 1.15) + 0.5 * Math.sin(x * 2.9 + 1) < 0) continue;
+    const pts = fallLine(at, x, z, 1.1, 3 + Math.floor(9 * hash01(i, 73, SEED)), 0).filter(isIce);
+    if (pts.length < 3) continue;
+    b.add(pts, at.normal(x, z), { width: 0.08 + 0.2 * hash01(i, 74, SEED) ** 2, alpha: 0.8 });
+  }
+  for (let i = 0; i < 46; i++) {
+    const [x, z] = [24 + 24 * hash01(i, 81, SEED), 25 + 13 * hash01(i, 82, SEED)];
+    const len = 1.2 + 3.2 * hash01(i, 83, SEED) ** 2;
+    const pts = [0, 1, 2, 3, 4].map((k): Vec3 => {
+      const t = k / 4 - 0.5;
+      const [px, pz] = [x + len * t, z + 0.55 * t * t * len + 0.3 * t];
+      return [px, at.height(px, pz) + LIFT, pz];
+    });
+    if (pts.every(isIce)) b.add(pts, at.normal(x, z), { width: 0.13, alpha: 0.75 });
   }
 }
 
@@ -227,6 +253,7 @@ export function drawMountainInk(survey: Survey, detail: InkDetail): StrokeArrays
   const b = new StrokeBuilder();
   addHatching(b, survey, detail.hatchSpacing);
   addCrevasses(b, survey);
+  addIceFace(b, survey);
   addRidges(b, survey, detail.ridgeThreshold);
   return b.build();
 }

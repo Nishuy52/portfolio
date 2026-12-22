@@ -6,7 +6,8 @@
  */
 
 import { clamp01 } from "./math";
-import { type FaceTerrain } from "./face";
+import type { FaceTerrain } from "./face";
+import type { KeyWaypoint } from "./trail";
 
 /** Page segments in order, matching the `id`s of the `data-segment` sections. */
 export const SEGMENT_IDS = [
@@ -24,14 +25,29 @@ export const SEGMENT_IDS = [
 
 export type SegmentId = (typeof SEGMENT_IDS)[number];
 
-/** The ground each pitch is on (SPEC §5), in page order. */
-export const SEGMENT_TERRAIN: Partial<Record<SegmentId, FaceTerrain>> = {
+export type SegmentTerrain = FaceTerrain | "glacier" | "ridge";
+
+/** The ground of each part of the climb (SPEC §16b), in page order. */
+export const SEGMENT_TERRAIN: Partial<Record<SegmentId, SegmentTerrain>> = {
   p1: "rock",
   p2: "rock",
   p3: "mixed",
+  glacier: "glacier",
   p4: "mixed",
   p5: "ice",
+  "on-lead": "ridge",
 };
+
+/** Which leg of the trail each part of the climb is, on the wide mountain. */
+export const SEGMENT_LEG = {
+  p1: ["foot", "mixed"],
+  p2: ["foot", "mixed"],
+  p3: ["mixed", "glacier-in"],
+  glacier: ["glacier-in", "glacier-out"],
+  p4: ["glacier-out", "ice"],
+  p5: ["ice", "ridge"],
+  "on-lead": ["ridge", "last-belay"],
+} as const satisfies Partial<Record<SegmentId, readonly [KeyWaypoint, KeyWaypoint]>>;
 
 /** Where a segment is in scroll progress (0..1). */
 export interface SegmentStop {

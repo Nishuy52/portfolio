@@ -1,8 +1,8 @@
 /**
  * The climber's trail on the wide mountain (SPEC §13): from the valley to
  * the foot of the south face, up the lower face to the glacier shelf, across
- * it, up the upper face to the point three-quarters of the way up where the
- * page ends, and on (dashed, not yet climbed) to the summit.
+ * it, up the ice face onto the east ridge, along the ridge to the last belay
+ * about three-quarters of the way up, where the page ends, and on (dashed, not yet climbed) to the summit.
  *
  * Positions along the trail are given in "key space": the integer k is the
  * k-th KEY_WAYPOINT, and the fraction between two keys is arc length along
@@ -14,7 +14,17 @@ import { PEAK_HEIGHT, type Terrain } from "./terrain";
 import { type Vec3, lerp3 } from "./math";
 
 /** The keyed points of the trail, in order (key space index = position). */
-export const KEY_WAYPOINTS = ["valley", "foot", "glacier-in", "glacier-out", "three-quarters", "summit"] as const;
+export const KEY_WAYPOINTS = [
+  "valley",
+  "foot",
+  "mixed",
+  "glacier-in",
+  "glacier-out",
+  "ice",
+  "ridge",
+  "last-belay",
+  "summit",
+] as const;
 export type KeyWaypoint = (typeof KEY_WAYPOINTS)[number];
 
 /** Key-space position of a keyed waypoint. */
@@ -24,7 +34,7 @@ export function keyOf(id: KeyWaypoint): number {
 
 /** Where the page ends: about three-quarters of the way up (fraction of
  *  PEAK_HEIGHT). The trail goes on to the summit; the climber does not. */
-export const THREE_QUARTERS_ALTITUDE = 0.74;
+export const THREE_QUARTERS_ALTITUDE = 0.76;
 
 /**
  * Off the mountain a waypoint is a fixed (x, z). On the face it is (x,
@@ -43,13 +53,15 @@ const WAYPOINTS: readonly Waypoint[] = [
   { x: 6, altitude: 0.17 },
   { x: 12, altitude: 0.24 },
   { key: "foot", x: 6, altitude: 0.31 },
-  { x: 9, altitude: 0.38 },
+  { key: "mixed", x: 7, altitude: 0.405 },
   { key: "glacier-in", x: 6, altitude: 0.45 },
-  { x: 20, altitude: 0.475 },
-  { key: "glacier-out", x: 36, altitude: 0.495 },
-  { x: 33, altitude: 0.58 },
-  { x: 24, altitude: 0.66 },
-  { key: "three-quarters", x: 21, altitude: THREE_QUARTERS_ALTITUDE },
+  { x: 21, z: 44 },
+  { key: "glacier-out", x: 37, z: 42 },
+  { key: "ice", x: 37, altitude: 0.55 },
+  { x: 37, altitude: 0.61 },
+  { key: "ridge", x: 35, altitude: 0.7 },
+  { key: "last-belay", x: 29, altitude: THREE_QUARTERS_ALTITUDE },
+  { x: 20, altitude: 0.8 },
   { x: 11, altitude: 0.86 },
   { x: 5, altitude: 0.93 },
   { key: "summit", x: 0, altitude: 1 },

@@ -68,14 +68,16 @@ describe.each(LAYOUTS)("camera plan (%s)", (_, layout) => {
       expect(next.eyeV).toBeGreaterThanOrEqual(prev.eyeV);
       prev = next;
     }
-    expect(prev.trail).toBe(keyOf("three-quarters"));
+    expect(prev.trail).toBe(keyOf("last-belay"));
     expect(prev.trail).toBeLessThan(keyOf("summit"));
   });
 
   it("walks the approach and the glacier and climbs the rest", () => {
     expect(j(0).gait).toBe("walk");
     expect(j(at("glacier")).gait).toBe("walk");
-    for (const id of ["p1", "p3", "p5", "still-climbing"] as const) expect(j(at(id)).gait, id).toBe("climb");
+    for (const id of ["p1", "p3", "p5"] as const) expect(j(at(id)).gait, id).toBe("climb");
+    // Scrambling along the ridge at the end.
+    expect(j(at("still-climbing")).gait).toBe("walk");
   });
 
   it("is one continuous move: no jumps in the pose anywhere", () => {

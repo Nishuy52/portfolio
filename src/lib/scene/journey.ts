@@ -104,11 +104,12 @@ export function journeyAt(progress: number, layout: RouteLayout): Journey {
       [inside(m.flyIn, 0.45), keyOf("foot")],
       [inside(m.pullBack, 0.35), keyOf("glacier-in")],
       [inside(m.flyInAgain, 0.6), keyOf("glacier-out")],
-      [inside(m.pullOut, 0.5), keyOf("three-quarters")],
+      [inside(m.pullOut, 0.5), keyOf("last-belay")],
     ],
     p,
   );
-  const gait = trail < keyOf("foot") || (trail >= keyOf("glacier-in") && trail < keyOf("glacier-out")) ? "walk" : "climb";
+  const onFoot = trail < keyOf("foot") || (trail >= keyOf("glacier-in") && trail < keyOf("glacier-out")) || trail > keyOf("ridge");
+  const gait = onFoot ? "walk" : "climb";
 
   return { firstPerson: clamp01(firstPerson), trail, eyeV, frame, drift, gait };
 }

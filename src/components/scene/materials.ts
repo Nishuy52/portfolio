@@ -161,7 +161,7 @@ void main() {
   vec3 rock = mix(uRockShade, uRockLit, light);
   vec3 snow = mix(uSnowShade, uSnowLit, light);
   snow = mix(snow, uIce, vCover.y * (0.85 - 0.6 * light) * (0.8 + wobble));
-  rock = mix(rock, mix(uIce, uSnowLit, light * 0.75), vCover.y);
+  rock = mix(rock, mix(uIce, uSnowLit, light * ICE_LIT), vCover.y);
 
   float s = vCover.x + wobble * SNOW_WOBBLE;
   float sw = fwidth(s) + 1e-4;
@@ -176,6 +176,10 @@ void main() {
   // Contours as fine texture on the snow, every 5 units; dropped where they
   // would crowd into a tone.
   float h = vWorld.y;
+  // Where bare ice meets rock.
+  float iw = fwidth(vCover.y) + 1e-4;
+  float rim = (1.0 - smoothstep(0.5 * uDpr, 1.2 * uDpr, abs(vCover.y - 0.4) / iw)) * (1.0 - cover) * step(iw, 0.6);
+  col = mix(col, uInk, rim * 0.7);
   float hw = fwidth(h);
   float d = abs(fract(h / 5.0 + 0.5) - 0.5) * 5.0;
   float contour = (1.0 - smoothstep(0.35 * hw, 1.1 * hw, d)) * (1.0 - smoothstep(0.35, 0.9, hw));
@@ -358,6 +362,7 @@ export function createWashMaterial(u: SceneUniforms, subject: Subject): ShaderMa
     defines: {
       ...(closeUp ? { CLOSE_UP: "" } : {}),
       SNOW_WOBBLE: closeUp ? "0.12" : "0.5",
+      ICE_LIT: closeUp ? "0.75" : "0.3",
       TONE_EDGE: closeUp ? "0.025" : "0.07",
     },
     transparent: closeUp,
