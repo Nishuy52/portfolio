@@ -35,7 +35,7 @@ export default async function ProjectPage({ params }: PageProps<"/projects/[slug
         <div className={styles.headerBody}>
           <p className={styles.back}>
             <Link href={`/#p${fm.pitch}`}>
-              <span aria-hidden="true">← </span>Back to P{fm.pitch} on the climb
+              <span aria-hidden="true">← </span>Back to My journey, P{fm.pitch}
             </Link>
           </p>
           <p className={`${styles.eyebrow} mono`}>{pitchLabel(fm)}</p>
