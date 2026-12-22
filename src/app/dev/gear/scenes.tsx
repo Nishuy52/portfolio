@@ -3,7 +3,7 @@
 import { useThree } from "@react-three/fiber";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { BoxGeometry, BufferAttribute, BufferGeometry, MeshBasicMaterial, PlaneGeometry } from "three";
-import { AlpineDraw, Ball, BoltHanger, Cam, Carabiner, ChockstoneCord, Cordelette, IceScrew, MunterBelay, Nut, Part, Posed, Sling, SoftTube, SportDraw, hmsAt } from "@/components/gear";
+import { AlpineDraw, Ball, BoltHanger, Cam, Carabiner, ChockstoneCord, Cordelette, Hex, IceScrew, MunterBelay, Nut, Part, Posed, ProgressCapture, Sling, SoftTube, SportDraw, Tricam, hmsAt } from "@/components/gear";
 import { Rope } from "@/components/rope/Rope";
 import { hangerSeat } from "@/lib/gear/bolt";
 import { CAM_SIZES, camDims, camLobeAngleForWidth, camSize, camWidthAtLobeAngle } from "@/lib/gear/cam";
@@ -12,6 +12,9 @@ import { munterBelay, munterPath, type Strand } from "@/lib/gear/munter";
 import type { CarabinerKind, GateKind } from "@/lib/gear/carabiner";
 import { ROPE_BAR, alpineDraw, sportDraw } from "@/lib/gear/draw";
 import { HORN_EXAMPLES, hornPlacement, hornSections, type Horn } from "@/lib/gear/horn";
+import { HEX_SIZES, hexCrack, hexFit, hexPlacement, hexSize } from "@/lib/gear/hex";
+import { pulleyPlacement } from "@/lib/gear/progressCapture";
+import { TRICAM_SIZES, tricamContacts, tricamFit, tricamPlacement, tricamSize } from "@/lib/gear/tricam";
 import { ICE_SCREW_SIZES, iceScrewSize } from "@/lib/gear/iceScrew";
 import { DEG, lerp, quatRotate, vAdd, vScale } from "@/lib/gear/math";
 import { NUT_SIZES, nutSeatOffset, nutSize } from "@/lib/gear/nut";
@@ -63,6 +66,76 @@ function CrackWalls({ width, height = 0.26, taper = 0 }: { width: number; height
     <>
       <Part shape={key} build={build} color={ROCK} hatch={false} />
       <Part shape={key} build={build} color={ROCK} hatch={false} scale={[-1, 1, 1]} />
+    </>
+  );
+}
+
+/** A width in the piece's range, or beyond it, from a slider that runs a little past both ends. */
+const inRange = (min: number, max: number, t: number) => lerp(min, max, t);
+
+function TricamView({ v }: { v: Values }) {
+  const size = tricamSize(String(v.size));
+  const width = inRange(size.minWidth, size.maxWidth, Number(v.width));
+  const f = tricamPlacement(size, Number(v.progress), { crackWidth: width });
+  const c = tricamContacts(f.state);
+  const cut = v.view === "section";
+  return (
+    <>
+      {cut ? <SectionWalls half={() => width / 2} /> : <CrackWalls width={width} />}
+      <Tricam size={size} state={f.state} />
+      {cut && Number(v.progress) >= 1 && [c.tip, c.rail].map((p, i) => <Ball key={i} at={[p[0], p[1], 0.012]} radius={0.0014} color="#E2683C" />)}
+      <GripMarks grips={f.grips} />
+    </>
+  );
+}
+
+function HexView({ v }: { v: Values }) {
+  const size = hexSize(String(v.size));
+  const width = hexWidth(v);
+  const f = hexPlacement(size, Number(v.progress), { crackWidth: width });
+  const half = (y: number) => hexCrack(f.state.fit, width, y);
+  return (
+    <>
+      <SectionWalls half={half} deep={v.view === "section" ? 0.012 : 0.12} id={`${v.size}|${width.toFixed(4)}`} />
+      <Hex size={size} state={f.state} />
+      <GripMarks grips={f.grips} />
+    </>
+  );
+}
+const hexWidth = (v: Values) => {
+  const s = hexSize(String(v.size));
+  const r = v.width === "narrow" ? s.narrow : v.width === "wide" ? s.wide : ([s.narrow[1] + 0.001, s.wide[0] - 0.001] as const);
+  return (r[0] + r[1]) / 2;
+};
+
+/** Crack walls whose half-width is any function of height; thin for looking along the crack. */
+function SectionWalls({ half, deep = 0.012, id = "" }: { half: (y: number) => number; deep?: number; id?: string }) {
+  const build = () => {
+    const g = new BoxGeometry(0.09, 0.3, deep, 1, 40, 1);
+    const p = g.attributes.position;
+    for (let i = 0; i < p.count; i++) p.setX(i, p.getX(i) < 0 ? half(p.getY(i)) : 0.12);
+    g.translate(0, 0, deep < 0.05 ? -0.03 : -deep / 2);
+    g.computeVertexNormals();
+    return g;
+  };
+  const shape = `section|${id}|${deep}|${half(0).toFixed(5)}`;
+  return (
+    <>
+      <Part shape={shape} build={build} color={ROCK} hatch={false} creases={false} />
+      <Part shape={shape} build={build} color={ROCK} hatch={false} creases={false} scale={[-1, 1, 1]} />
+    </>
+  );
+}
+
+function PulleyView({ v }: { v: Values }) {
+  const reversed = v.threading === "reversed";
+  const f = pulleyPlacement(Number(v.progress), reversed ? { threading: { load: "leader", free: "second" } } : {});
+  return (
+    <>
+      <Face y={-0.12} />
+      <BoltHanger />
+      <ProgressCapture state={f.state} />
+      <GripMarks grips={f.grips} />
     </>
   );
 }
@@ -445,6 +518,46 @@ export const SCENES: Record<string, Scene> = {
     controls: { size: pick(CAM_SIZES.map((s) => s.label), "1"), width: range(10, 120, 40, 0.5) },
     note: camNote,
     View: CamSection,
+  },
+  tricam: {
+    label: "Tricam",
+    camera: [0.1, 0.05, 0.3],
+    target: [0, -0.02, -0.005],
+    views: { section: { camera: [0, 0.005, 0.19], target: [0, 0.002, 0] }, close: { camera: [0.05, 0.06, 0.12], target: [0, 0, -0.012] } },
+    controls: { progress, size: pick(TRICAM_SIZES.map((s) => s.id), "tricam-1.5"), width: range(-0.15, 1.15, 0.5, 0.01) },
+    note: (v) => {
+      const s = tricamSize(String(v.size));
+      const w = inRange(s.minWidth, s.maxWidth, Number(v.width));
+      const f = tricamFit(s, w);
+      return `crack ${(w * 1000).toFixed(1)} mm · range ${s.minWidth * 1000}-${s.maxWidth * 1000} mm\n${f.contact ? `turned ${(f.rotation / DEG).toFixed(0)}°, ${(f.used * 100).toFixed(0)}% along the rails` : `does not fit: ${f.reason}`}\nphase ${tricamPlacement(s, Number(v.progress), { crackWidth: w }).phase}`;
+    },
+    View: TricamView,
+  },
+  hex: {
+    label: "Hex",
+    camera: [0.13, 0.08, 0.36],
+    target: [0, -0.02, 0],
+    views: { section: { camera: [0, 0.01, 0.24], target: [0, 0.0, 0] }, close: { camera: [0.06, 0.09, 0.16], target: [0, 0, -0.015] } },
+    controls: { progress, size: pick(HEX_SIZES.map((s) => s.id), "hex-6"), width: pick(["narrow", "wide", "between"]) },
+    note: (v) => {
+      const s = hexSize(String(v.size));
+      const f = hexFit(s, hexWidth(v));
+      return `crack ${(hexWidth(v) * 1000).toFixed(1)} mm · narrow ${s.narrow.map((x) => (x * 1000).toFixed(0)).join("-")}, wide ${s.wide.map((x) => (x * 1000).toFixed(0)).join("-")} mm\n${f.contact ? `${f.side} faces on the rock` : `does not fit: ${f.reason}`}\nphase ${hexPlacement(s, Number(v.progress), { crackWidth: hexWidth(v) }).phase}`;
+    },
+    View: HexView,
+  },
+  pulley: {
+    label: "Progress capture",
+    camera: [0.3, -0.02, 0.34],
+    target: [0.01, -0.13, 0.05],
+    views: { side: { camera: [0.42, -0.12, 0.05], target: [0, -0.13, 0.05] }, close: { camera: [0.2, -0.1, 0.12], target: [0.01, -0.145, 0.045] } },
+    controls: { progress, threading: pick(["correct", "reversed"]) },
+    note: (v) => {
+      const f = pulleyPlacement(Number(v.progress), v.threading === "reversed" ? { threading: { load: "leader", free: "second" } } : {});
+      const t = f.state.threading;
+      return `phase ${f.phase}\n${t.ok ? "holds the second, runs to the leader" : `WRONG: ${t.reason}, holds the ${t.holds}`}`;
+    },
+    View: PulleyView,
   },
   "cam-place": {
     label: "Cam placement",
