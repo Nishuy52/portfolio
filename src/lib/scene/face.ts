@@ -171,6 +171,9 @@ interface CrackTrack {
   depth: number;
 }
 
+/** The two bolts where the climbing gives way to walking. */
+export const BOLT_AT = { "simul-glacier": { u: 0.5, v: 17.25 }, "simul-ridge": { u: 0.5, v: 32.2 } } as const;
+
 /** Crack lines, left to right. The main one is the line of the route. */
 const TRACKS: readonly CrackTrack[] = [
   {
@@ -220,8 +223,8 @@ const LEDGES: readonly { v: number; from: number; to: number; depth: number; bel
 const BOLT_SITES: readonly { name?: BoltFeature["name"]; u: number; v: number; clearance: number }[] = [
   // Just below each top-out, right of the line: the rope runs up to the
   // bolt and on over the lip.
-  { name: "simul-glacier", u: 0.5, v: 17.25, clearance: 0.3 },
-  { name: "simul-ridge", u: 0.5, v: 32.2, clearance: 0.32 },
+  { name: "simul-glacier", ...BOLT_AT["simul-glacier"], clearance: 0.3 },
+  { name: "simul-ridge", ...BOLT_AT["simul-ridge"], clearance: 0.32 },
   { u: 0.48, v: 22.7, clearance: 0.34 },
   { u: 0.34, v: 25.0, clearance: 0.22 },
   { u: 0.72, v: 25.02, clearance: 0.22 },

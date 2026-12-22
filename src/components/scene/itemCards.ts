@@ -1,17 +1,20 @@
 /**
- * The "Also built" cards in the walk (SPEC §16): real page content that the
- * scene places like signs along the glacier track. Each card is fixed on
- * screen and moved with transforms only; its list item keeps its place in
- * the page, so scroll length, anchors and reading order are the page's own.
+ * The cards along the way in the walk (SPEC §16): "Also built" on the
+ * glacier, "On lead" on the ridge. Real page content that the scene places
+ * like signs beside the climber's path. Each card is fixed on screen and
+ * moved with transforms only; its list item keeps its place in the page, so
+ * scroll length, anchors and reading order are the page's own.
  */
 
-import { type Journey, type Viewport, itemPlacementAt, wandAt } from "@/lib/scene/journey";
+import { type CardGroup, type CardStand, type Journey, type Viewport, itemPlacementAt, standOf, wandAt } from "@/lib/scene/journey";
 import { scrollPageTo } from "@/lib/scrollTo";
 import { wandSpots } from "./FirstPersonGround";
 
 interface ItemCard {
   item: HTMLElement;
   card: HTMLElement;
+  group: CardGroup;
+  stand: CardStand;
   width: number;
 }
 
@@ -22,11 +25,15 @@ export interface ItemCards {
 }
 
 export function createItemCards(): ItemCards {
-  const cards = [...document.querySelectorAll<HTMLElement>("[data-also-item]")].map((item): ItemCard => ({
-    item,
-    card: item.firstElementChild as HTMLElement,
-    width: 0,
-  }));
+  const cards = (["glacier", "ridge"] as const).flatMap((group) =>
+    [...document.querySelectorAll<HTMLElement>(`[data-way-item="${group}"]`)].map((item, i, all): ItemCard => ({
+      item,
+      card: item.firstElementChild as HTMLElement,
+      group,
+      stand: standOf(group, i, all.length),
+      width: 0,
+    })),
+  );
   const written = new Map<HTMLElement, string>();
 
   // Tabbing to a link on a card that is still far off walks up to it.
@@ -41,14 +48,15 @@ export function createItemCards(): ItemCards {
   return {
     measure(view) {
       wandSpots.length = 0;
-      cards.forEach((c, i) => {
+      for (const c of cards) {
         c.width = c.card.offsetWidth;
-        wandSpots.push(wandAt(i, cards.length, view, c.width));
-      });
+        // On the glacier each has a wand; on the ridge they hang in the air.
+        if (c.group === "glacier") wandSpots.push(wandAt(c.stand, view, c.width));
+      }
     },
     place(j, view) {
-      cards.forEach(({ card, width }, i) => {
-        const at = itemPlacementAt(j, i, cards.length, view, width);
+      cards.forEach(({ card, group, stand, width }, i) => {
+        const at = itemPlacementAt(j, group, stand, view, width);
         const reading = Math.abs(at.scale - 1) < 0.001;
         // Whole pixels at reading size, or the text goes soft.
         const px = (v: number) => (reading ? Math.round(v) : v.toFixed(2));

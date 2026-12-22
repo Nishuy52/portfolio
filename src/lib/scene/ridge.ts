@@ -165,8 +165,8 @@ function spike(h: SpikeSpec, i: number): Solid & { clearance: number } {
 const SPIKES: readonly SpikeSpec[] = [
   { shape: "spike", x: 0.78, s: 1.9, width: 0.13, depth: 0.12, height: 0.34, lean: 0.12 },
   { shape: "flake", x: -0.82, s: 3.1, width: 0.34, depth: 0.12, height: 0.5, lean: -0.1 },
-  { shape: "block", x: 0.95, s: 4.9, width: 0.52, depth: 0.4, height: 0.62, lean: 0.03 },
-  { shape: "spike", x: 0.62, s: 6.6, width: 0.09, depth: 0.09, height: 0.26, lean: 0.2 },
+  { shape: "block", x: 0.95, s: 5.9, width: 0.52, depth: 0.4, height: 0.62, lean: 0.03 },
+  { shape: "spike", x: 0.62, s: 4.6, width: 0.09, depth: 0.09, height: 0.26, lean: 0.2 },
   { shape: "flake", x: 0.86, s: 8.7, width: 0.42, depth: 0.16, height: 0.66, lean: 0.12 },
   { shape: "spike", x: -0.66, s: 9.6, width: 0.17, depth: 0.15, height: 0.42, lean: -0.15 },
   { shape: "block", x: -1.05, s: 11.8, width: 0.86, depth: 0.55, height: 0.8, lean: -0.02 },

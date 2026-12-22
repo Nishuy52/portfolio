@@ -74,10 +74,13 @@ export interface RouteLayout {
   cards: Readonly<Record<SegmentId, CardSpan>>;
   /** Where each "Also built" item is read, as progress. */
   items: readonly number[];
+  /** Where each "On lead" entry is read, as progress. */
+  leads: readonly number[];
 }
 
 /** Items to assume while the list is one card. */
 const DEFAULT_ITEMS = 6;
+const DEFAULT_LEADS = 4;
 
 function spread(from: number, to: number, n: number): number[] {
   return Array.from({ length: n }, (_, i) => from + ((to - from) * (i + 0.5)) / n);
@@ -92,7 +95,8 @@ export const DEFAULT_LAYOUT: RouteLayout = (() => {
   const n = SEGMENT_IDS.length - 1;
   const stops = SEGMENT_IDS.map((id, i) => ({ id, from: clamp01((i - 0.5) / n), at: i / n, to: clamp01((i + 0.5) / n) }));
   const glacier = stops.find((s) => s.id === "glacier")!;
-  return { stops, screen: 0.6 / n, cards: cardsFrom(stops, (s) => ({ top: s.at - 0.15 / n, bottom: s.at + 0.15 / n })), items: spread(glacier.from, glacier.to, DEFAULT_ITEMS) };
+  const lead = stops.find((s) => s.id === "on-lead")!;
+  return { stops, screen: 0.6 / n, cards: cardsFrom(stops, (s) => ({ top: s.at - 0.15 / n, bottom: s.at + 0.15 / n })), items: spread(glacier.from, glacier.to, DEFAULT_ITEMS), leads: spread(lead.from, lead.to, DEFAULT_LEADS) };
 })();
 
 export interface SegmentBox {
@@ -109,7 +113,7 @@ function isSegmentId(id: string): id is SegmentId {
 }
 
 /** Layout from the measured sections (and, when they are laid out one by
- *  one, the "Also built" items). Unknown ids are ignored; stops are in route
+ *  one, the "Also built" items and "On lead" entries). Unknown ids are ignored; stops are in route
  *  order and monotonic. Falls back to DEFAULT_LAYOUT unless every segment was
  *  found and the page scrolls. */
 export function layoutFromBoxes(
@@ -117,6 +121,7 @@ export function layoutFromBoxes(
   viewportHeight: number,
   scrollMax: number,
   itemBoxes: readonly { top: number; height: number }[] = [],
+  leadBoxes: readonly { top: number; height: number }[] = [],
 ): RouteLayout {
   if (scrollMax <= 0) return DEFAULT_LAYOUT;
   // Not clamped: a card near an end of the page may never reach the middle.
@@ -138,6 +143,8 @@ export function layoutFromBoxes(
     s.to = last = Math.max(last, s.to);
   }
   const glacier = stops.find((s) => s.id === "glacier")!;
+  const lead = stops.find((s) => s.id === "on-lead")!;
+  const middles = (list: readonly { top: number; height: number }[]) => list.map((b) => raw(b.top + b.height / 2));
   return {
     stops,
     screen: viewportHeight / scrollMax,
@@ -146,7 +153,8 @@ export function layoutFromBoxes(
       const c = b.card ?? b;
       return { top: raw(c.top), bottom: raw(c.top + c.height) };
     }),
-    items: itemBoxes.length > 1 ? itemBoxes.map((b) => raw(b.top + b.height / 2)) : spread(glacier.from, glacier.to, DEFAULT_ITEMS),
+    items: itemBoxes.length ? middles(itemBoxes) : spread(glacier.from, glacier.to, DEFAULT_ITEMS),
+    leads: leadBoxes.length ? middles(leadBoxes) : spread(lead.from, lead.to, DEFAULT_LEADS),
   };
 }
 
@@ -156,10 +164,4 @@ export function segmentAt(progress: number, { stops }: RouteLayout): SegmentId {
   let best = stops[0];
   for (const s of stops) if (Math.abs(s.at - p) < Math.abs(best.at - p)) best = s;
   return best.id;
-}
-
-/** Coarse progress for the lite scene: the current segment's own stop. */
-export function steppedProgressAt(progress: number, layout: RouteLayout): number {
-  const id = segmentAt(progress, layout);
-  return layout.stops.find((s) => s.id === id)!.at;
 }

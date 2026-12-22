@@ -7,6 +7,7 @@ import { getTimeOfDay, skyColorAt, subscribeTimeOfDay } from "@/lib/timeOfDay";
 import { setClimbSegment } from "@/lib/scene/climbSegment";
 import { setJourney } from "@/lib/scene/climbView";
 import {
+  type CardGroup,
   STAGE_SCALE,
   STEPS_LAYOUT,
   type Viewport,
@@ -72,8 +73,8 @@ function sunriseFor(firstPerson: boolean, width: number, height: number): number
   return wideSunrise(width, Math.tan(MathUtils.degToRad(WIDE_FOV / 2)) * (width / height), 0.86 * lensShift(width));
 }
 
-/** Where every section, its card, and in the walk every "Also built" item
- *  sit in scroll progress; and the right edge of the cards. */
+/** Where every section, its card, and in the walk every card along the
+ *  way sit in scroll progress; and the right edge of the cards. */
 function measurePage(walk: boolean): { layout: RouteLayout; cardRight: number } {
   const root = document.documentElement;
   const boxOf = (el: Element) => {
@@ -86,9 +87,9 @@ function measurePage(walk: boolean): { layout: RouteLayout; cardRight: number } 
     if (card && el.id === "p1") cardRight = card.getBoundingClientRect().right;
     return { id: el.id, ...boxOf(el), ...(card && { card: boxOf(card) }) };
   });
-  const items = walk ? [...document.querySelectorAll("[data-also-item]")].map(boxOf) : [];
+  const along = (group: CardGroup) => (walk ? [...document.querySelectorAll(`[data-way-item="${group}"]`)].map(boxOf) : []);
   return {
-    layout: layoutFromBoxes(boxes, window.innerHeight, root.scrollHeight - window.innerHeight, items),
+    layout: layoutFromBoxes(boxes, window.innerHeight, root.scrollHeight - window.innerHeight, along("glacier"), along("ridge")),
     cardRight: cardRight / window.innerWidth,
   };
 }

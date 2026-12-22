@@ -15,6 +15,7 @@ import {
   getStillClimbing,
 } from "@/lib/content";
 import { CARD_SIDE } from "@/lib/scene/journey";
+import { protectsAfter } from "@/lib/scene/placements";
 import styles from "./page.module.css";
 
 /**
@@ -177,11 +178,13 @@ export default function Home() {
             <Topo seed="glacier" />
             <div className={styles.ropeSlot} data-rope-slot="glacier-team" aria-hidden="true" />
             <div className={styles.panelBody}>
-              <h2 id="glacier-title">Also built</h2>
+              <div className={styles.wayHeading}>
+                <h2 id="glacier-title">Also built</h2>
+              </div>
               <ul className={styles.alsoBuilt}>
                 {alsoBuilt.map((a) => (
-                  <li key={a.slug} id={`also-built-${a.slug}`} className={styles.alsoItem} data-also-item>
-                    <div className={styles.alsoCard}>
+                  <li key={a.slug} id={`also-built-${a.slug}`} className={styles.alsoItem} data-way-item="glacier">
+                    <div className={styles.wayCard}>
                       <h3 className={styles.alsoTitle}>
                         {a.link ? (
                           <a href={a.link} target="_blank" rel="noopener">
@@ -208,21 +211,31 @@ export default function Home() {
           <Pitch key={p.frontmatter.slug} project={p} />
         ))}
 
-        <section id="on-lead" className={styles.segment} aria-labelledby="on-lead-title" data-segment="on-lead" data-side={CARD_SIDE["on-lead"]}>
+        <section id="on-lead" className={`${styles.segment} ${styles.ridge}`} aria-labelledby="on-lead-title" data-segment="on-lead">
           <div className={styles.panel} data-card>
             <Topo seed="on-lead" />
             <div className={styles.panelBody}>
-              <p className={`${styles.label} mono`}>Leadership</p>
-              <h2 id="on-lead-title">{lead.title}</h2>
+              <div className={styles.wayHeading}>
+                <p className={`${styles.label} mono`}>Leadership</p>
+                <h2 id="on-lead-title">{lead.title}</h2>
+              </div>
               <ul className={styles.lead}>
-                {lead.entries.map((e) => (
-                  <li key={`${e.role}-${e.org}`}>
-                    <h3 className={styles.leadRole}>
-                      {e.role}
-                      <span className={styles.leadOrg}>, {e.org}</span>
-                    </h3>
-                    <p className={`${styles.alsoMeta} mono`}>{e.period}</p>
-                    {e.detail && <p className={styles.alsoLine}>{e.detail}</p>}
+                {lead.entries.map((e, i) => (
+                  <li
+                    key={`${e.role}-${e.org}`}
+                    className={styles.leadItem}
+                    data-way-item="ridge"
+                    data-compact={e.detail ? undefined : ""}
+                    data-protects={protectsAfter(i, lead.entries.length) ? "" : undefined}
+                  >
+                    <div className={styles.wayCard}>
+                      <h3 className={styles.leadRole}>
+                        {e.role}
+                        <span className={styles.leadOrg}>, {e.org}</span>
+                      </h3>
+                      <p className={`${styles.alsoMeta} mono`}>{e.period}</p>
+                      {e.detail && <p className={styles.alsoLine}>{e.detail}</p>}
+                    </div>
                   </li>
                 ))}
               </ul>
