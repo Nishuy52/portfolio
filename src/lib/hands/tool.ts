@@ -30,9 +30,9 @@ export const TOOL_GRIPS = {
 export type ToolGrip = keyof typeof TOOL_GRIPS;
 
 export const TOOL_COLOURS = {
-  shaft: "#59636E",
-  rubber: "#3F464E",
-  accent: "#D9642F",
+  shaft: "#7C8894",
+  rubber: "#5A636D",
+  accent: "#E2703A",
   head: "#C3C8CC",
   steel: "#A2AAB1",
 } as const;
@@ -140,14 +140,14 @@ function sweep(m: Solid, path: P2[], half: (t: number) => readonly [number, numb
   for (let i = 0; i < n - 1; i++)
     for (let j = 0; j < radial; j++) {
       const k = (j + 1) % radial;
-      m.index.push(rings[i][j], rings[i][k], rings[i + 1][k], rings[i][j], rings[i + 1][k], rings[i + 1][j]);
+      m.index.push(rings[i][j], rings[i + 1][k], rings[i][k], rings[i][j], rings[i + 1][j], rings[i + 1][k]);
     }
   for (const [ring, i] of [[rings[0], 0], [rings[n - 1], n - 1]] as const) {
     const c = m.vertex(new Vector3(0, path[i][1], -path[i][0]), linear(colour(i / (n - 1))));
     for (let j = 0; j < radial; j++) {
       const k = (j + 1) % radial;
-      if (i === 0) m.index.push(c, ring[k], ring[j]);
-      else m.index.push(c, ring[j], ring[k]);
+      if (i === 0) m.index.push(c, ring[j], ring[k]);
+      else m.index.push(c, ring[k], ring[j]);
     }
   }
 }

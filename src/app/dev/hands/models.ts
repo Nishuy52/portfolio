@@ -114,10 +114,21 @@ function builder(m: HandMaterials) {
     },
     locker: () => {
       const object = new Group();
-      object.add(part([tube(outline(PEAR), 0.0056, "#5A7FA0"), rod(V(0.02, 0.024, 0), V(0.0187, -0.026, 0), 0.0044, ALLOY)]));
+      object.add(part([tube(outline(PEAR), 0.0056, "#5A7FA0")]));
+      // Hinged at the narrow end; the sleeve rides on the gate.
+      const gate = new Group();
+      gate.position.set(0.0187, -0.026, 0);
+      gate.add(part([rod(V(0, 0, 0), V(0.0013, 0.05, 0), 0.0044, ALLOY)]));
       const sleeve = part([rod(V(0, -0.011, 0), V(0, 0.011, 0), 0.0068, "#D9A62E")]);
-      object.add(sleeve);
-      return { object, update: (t) => sleeve.position.set(0.0196, -0.004 + 0.012 * (t.open ?? 0), 0) };
+      gate.add(sleeve);
+      object.add(gate);
+      return {
+        object,
+        update: (t) => {
+          sleeve.position.set(0.0009, 0.022 + 0.012 * (t.open ?? 0), 0);
+          gate.rotation.z = (t.gate ?? 0) * 0.5;
+        },
+      };
     },
     pulley: () => {
       const object = new Group();

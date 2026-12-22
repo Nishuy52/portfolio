@@ -39,7 +39,7 @@ export type HandQuality = "full" | "lite";
 export const PART = { palm: 0, finger: 1, thumb: 2, sleeve: 4 } as const;
 
 /** Edge of a meshing cell, metres. */
-const CELL: Record<HandQuality, number> = { full: 0.0025, lite: 0.0042 };
+const CELL: Record<HandQuality, number> = { full: 0.0027, lite: 0.0044 };
 
 /** Joints that get a half-way bone, so a sharp bend keeps its thickness. */
 export const HALF_JOINTS: readonly JointName[] = ["thumbCmc", "thumbMcp", "thumbIp", ...FINGERS.flatMap((f) => digitBones(f))];
@@ -62,46 +62,65 @@ const smooth = (a: number, b: number, x: number) => {
 };
 /** Smooth minimum: blends two surfaces over about k metres. */
 const smin = (a: number, b: number, k: number) => {
+  if (a - b > k) return b;
+  if (b - a > k) return a;
   const h = Math.max(k - Math.abs(a - b), 0) / k;
   return Math.min(a, b) - h * h * k * 0.25;
 };
 
 /* ---------- distance field ---------- */
 
-/** A tapered capsule, optionally squashed along one axis. Flat array for speed. */
+/** A tapered capsule, optionally squashed along one axis. Plain numbers: this
+ *  runs a few hundred thousand times. */
 class Limb {
-  private readonly ab: Vector3;
-  private readonly len2: number;
+  private readonly ax: number;
+  private readonly ay: number;
+  private readonly az: number;
+  private readonly bx: number;
+  private readonly by: number;
+  private readonly bz: number;
+  private readonly inv: number;
+  private readonly fx: number;
+  private readonly fy: number;
+  private readonly fz: number;
+  private readonly press: number;
+  private readonly dr: number;
   constructor(
-    readonly a: Vector3,
+    a: Vector3,
     b: Vector3,
-    readonly ra: number,
-    readonly rb: number,
-    /** Thickness across `flat` relative to the other way (< 1 flattens). */
-    readonly squash = 1,
-    readonly flat = new Vector3(0, 0, 1),
+    private readonly ra: number,
+    rb: number,
+    /** Thickness along `flat` relative to across it (< 1 flattens). */
+    squash = 1,
+    flat = new Vector3(0, 0, 1),
   ) {
-    this.ab = b.clone().sub(a);
-    this.len2 = this.ab.lengthSq();
+    [this.ax, this.ay, this.az] = a.toArray();
+    [this.bx, this.by, this.bz] = [b.x - a.x, b.y - a.y, b.z - a.z];
+    this.inv = 1 / (this.bx * this.bx + this.by * this.by + this.bz * this.bz);
+    [this.fx, this.fy, this.fz] = flat.toArray();
+    this.press = 1 / squash - 1;
+    this.dr = rb - ra;
   }
   distance(x: number, y: number, z: number): number {
-    const { a, ab, flat } = this;
-    const px = x - a.x, py = y - a.y, pz = z - a.z;
-    const t = clamp01((px * ab.x + py * ab.y + pz * ab.z) / this.len2);
-    let dx = px - ab.x * t, dy = py - ab.y * t, dz = pz - ab.z * t;
-    if (this.squash !== 1) {
-      const k = (dx * flat.x + dy * flat.y + dz * flat.z) * (1 / this.squash - 1);
-      dx += flat.x * k;
-      dy += flat.y * k;
-      dz += flat.z * k;
+    const px = x - this.ax, py = y - this.ay, pz = z - this.az;
+    let t = (px * this.bx + py * this.by + pz * this.bz) * this.inv;
+    t = t < 0 ? 0 : t > 1 ? 1 : t;
+    let dx = px - this.bx * t, dy = py - this.by * t, dz = pz - this.bz * t;
+    if (this.press !== 0) {
+      const k = (dx * this.fx + dy * this.fy + dz * this.fz) * this.press;
+      dx += this.fx * k;
+      dy += this.fy * k;
+      dz += this.fz * k;
     }
-    return Math.sqrt(dx * dx + dy * dy + dz * dz) - (this.ra + (this.rb - this.ra) * t);
+    return Math.sqrt(dx * dx + dy * dy + dz * dz) - this.ra - this.dr * t;
   }
 }
 
 interface Digit {
   name: DigitName;
   limbs: Limb[];
+  /** Encloses the digit: past FAR from it, it is all that is evaluated. */
+  bound: Limb;
   origin: Vector3;
   x: Vector3;
   y: Vector3;
@@ -134,7 +153,8 @@ function buildDigits(fk: Record<BoneName, BoneTransform>): Digit[] {
       // Knuckle padding on the back of the middle joint.
       new Limb(p(at[1] - 0.003, 0.0014), p(at[1] + 0.003, 0.0014), r[1][0] * 1.0, r[1][0] * 1.0),
     ];
-    return { name, limbs, origin, x, y, z, at, end };
+    const r0 = r[0][0] + 0.003;
+    return { name, limbs, bound: new Limb(p(0), p(end - tipR), r0, r0), origin, x, y, z, at, end };
   });
 }
 
@@ -166,9 +186,14 @@ function sculpt(): Sculpt {
   return { digits: buildDigits(fk), palm };
 }
 
+/** Wider than any blend, so nothing past it can touch the surface. */
+const FAR = 0.016;
+
 function digitDistance(d: Digit, x: number, y: number, z: number): number {
-  let m = Infinity;
-  for (const l of d.limbs) m = smin(m === Infinity ? 1 : m, l.distance(x, y, z), 0.005);
+  const far = d.bound.distance(x, y, z);
+  if (far > FAR) return far;
+  let m = 1;
+  for (const l of d.limbs) m = smin(m, l.distance(x, y, z), 0.005);
   return m;
 }
 function palmDistance(s: Sculpt, x: number, y: number, z: number): number {
@@ -200,7 +225,7 @@ function surfaceNets(field: (x: number, y: number, z: number) => number, h: numb
   const D = new Float32Array(nx * ny * nz).fill(1);
   const at = (i: number, j: number, k: number) => i + nx * (j + ny * k);
   // Coarse pass: blocks further from the surface than they are wide stay empty.
-  const B = 6;
+  const B = 5;
   const reach = B * h * Math.sqrt(3) * 0.5 * 1.5 + h * 2;
   for (let k0 = 0; k0 < nz; k0 += B)
     for (let j0 = 0; j0 < ny; j0 += B)
@@ -219,9 +244,11 @@ function surfaceNets(field: (x: number, y: number, z: number) => number, h: numb
   const e = h * 0.4;
   const g = [0, 0, 0];
   const gradient = (x: number, y: number, z: number) => {
-    g[0] = field(x + e, y, z) - field(x - e, y, z);
-    g[1] = field(x, y + e, z) - field(x, y - e, z);
-    g[2] = field(x, y, z + e) - field(x, y, z - e);
+    // Four samples at the corners of a tetrahedron.
+    const a = field(x + e, y - e, z - e), b = field(x - e, y - e, z + e), c = field(x - e, y + e, z - e), d = field(x + e, y + e, z + e);
+    g[0] = a - b - c + d;
+    g[1] = d - a - b + c;
+    g[2] = d - a + b - c;
     const l = Math.hypot(g[0], g[1], g[2]) || 1;
     g[0] /= l;
     g[1] /= l;
@@ -352,7 +379,7 @@ function gloveMesh(quality: HandQuality): Mesh {
   const owner = new Int8Array(count);
   const skins: [number[], number[]][] = [];
   for (let i = 0; i < count; i++) {
-    const [x, y, z] = net.positions.slice(i * 3, i * 3 + 3);
+    const x = net.positions[i * 3], y = net.positions[i * 3 + 1], z = net.positions[i * 3 + 2];
     let best = palmDistance(s, x, y, z) - 0.001;
     owner[i] = -1;
     s.digits.forEach((d, j) => {
@@ -470,6 +497,9 @@ function rightHand(quality: HandQuality): Mesh {
   }
   return m;
 }
+
+/** Sculpt ahead of time (e.g. while idle), so the first use does not. */
+export const prepareHands = (quality: HandQuality = "full"): void => void rightHand(quality);
 
 /** Skinned glove geometry for one hand, in the sculpt pose. The sculpting is
  *  shared by both hands and done once per quality. */

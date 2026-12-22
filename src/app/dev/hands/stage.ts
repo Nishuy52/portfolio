@@ -1,6 +1,6 @@
 /** One preview scene: hands, tools, the things they work on, and a wall. */
 
-import { BoxGeometry, type BufferGeometry, Group, Mesh, PlaneGeometry, Vector3 } from "three";
+import { BoxGeometry, type BufferGeometry, Group, Matrix4, Mesh, PlaneGeometry, Vector3 } from "three";
 import { type ClimbState, type HandQuality, type HandsInput, TASKS, type TaskFrame, type TaskName, createHandPair, finishProp } from "@/lib/hands";
 import { createProps } from "./models";
 import { ROUTES, type Route, type RouteName, WALL_Z } from "./sequences";
@@ -34,14 +34,21 @@ function wall(route: Route): BufferGeometry {
       idx.push(base, base + 1, base + 2);
     }
   };
-  add(new PlaneGeometry(2.4, 2.6, 22, 24), new Vector3(0, 0.4, 0), route.ground === "ice" ? 0.02 : 0.034);
+  add(new PlaneGeometry(2.4, 2.6, 15, 17), new Vector3(0, 0.4, 0), route.ground === "ice" ? 0.035 : 0.06);
   for (const s of [...route.plan.steps]) {
     if (s.kind === "stick" || s.kind === "gear") continue;
-    // The top edge of the block is the hold.
-    const z = s.kind === "hook" ? s.position.z : 0.03;
-    add(new BoxGeometry(0.11, 0.05, z + 0.05), new Vector3(s.position.x, s.position.y - 0.028, (z - 0.05) / 2), 0.004, true);
+    const { x, y } = s.position;
+    const block = (w: number, h: number, dx: number, dy: number, out: number) => add(new BoxGeometry(w, h, out + 0.05), new Vector3(x + dx, y + dy, (out - 0.05) / 2), 0.004, true);
+    const pose = "pose" in s ? s.pose : "";
+    if (pose === "pinch") block(0.04, 0.13, 0, 0, 0.05);
+    else if (pose === "handJam") for (const d of [-1, 1]) block(0.12, 0.3, d * 0.085, 0, 0.03);
+    // Otherwise the top edge of the block is the hold.
+    else block(0.11, 0.05, 0, -0.028, s.kind === "hook" ? s.position.z : 0.03);
   }
-  return finishProp(pos, col, idx);
+  const g = finishProp(pos, col, idx);
+  // A coarser pen for a big surface.
+  g.attributes.aRest.applyMatrix4(new Matrix4().makeScale(0.2, 0.2, 0.2));
+  return g;
 }
 
 export function createStage(quality: HandQuality) {

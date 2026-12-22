@@ -228,7 +228,7 @@ export function HandsPreview({ initial }: { initial: Record<string, string> }) {
 
   return (
     <div className={styles.page} style={{ background: SHEETS[state.light].sky }} data-lenis-prevent>
-      <Canvas flat dpr={[1, 2]} camera={{ fov: FOV, near: 0.02, far: 20, position: [0, 0, 0] }} onCreated={({ camera }) => camera.lookAt(0, 0, -1)}>
+      <Canvas flat dpr={[1, 2]} frameloop={state.sheet ? "demand" : "always"} camera={{ fov: FOV, near: 0.02, far: 20, position: [0, 0, 0] }} onCreated={({ camera }) => camera.lookAt(0, 0, -1)}>
         <color attach="background" args={[SHEETS[state.light].sky]} />
         {state.sheet ? <Sheet state={state} /> : component ? <Component state={state} still={reduced} /> : <Single state={state} onInfo={setInfo} />}
       </Canvas>

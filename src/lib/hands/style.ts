@@ -35,10 +35,10 @@ export interface HandPalette {
 }
 
 export const DEFAULT_HAND_PALETTE: HandPalette = {
-  shell: "#5B6B80",
-  leather: "#B08A5E",
-  accent: "#D9642F",
-  sleeve: "#5E97BD",
+  shell: "#7389A8",
+  leather: "#D0AA7C",
+  accent: "#E2703A",
+  sleeve: "#6FAACF",
   ink: "#1E2328",
   paper: "#F3EDE1",
   shade: "#B9B4AC",
@@ -99,9 +99,10 @@ float inkLine(float d, float px) {
 // spacing steps by octaves so strokes keep their size on screen.
 float strokes(vec2 c, float spacing, float strokeLength, float drive, float seed) {
   float per = max(fwidth(c.x), 1e-7) / uPixelRatio; // metres per CSS px
-  float oct = exp2(floor(log2(max(per * 3.6 / spacing, 1e-3)) + 0.5));
+  float oct = exp2(floor(log2(max(per * 4.4 / spacing, 1e-3)) + 0.5));
   spacing *= oct;
-  float bend = (vnoise(vec3(c * 60.0, seed)) - 0.5) * spacing * 0.9;
+  strokeLength *= oct;
+  float bend = (vnoise(vec3(c * 45.0 / oct, seed)) - 0.5) * spacing * 0.8;
   float x = (c.x + bend) / spacing;
   float row = floor(x);
   float r1 = hash31(vec3(row, seed, 3.1));
@@ -112,7 +113,7 @@ float strokes(vec2 c, float spacing, float strokeLength, float drive, float seed
   float reach = 0.55 + 0.45 * r2;
   float taper = smoothstep(0.0, 0.25, along) * (1.0 - smoothstep(reach - 0.3, reach, along));
   float gate = smoothstep(r2 * 0.75 - 0.1, r2 * 0.75 + 0.12, drive);
-  float halfPx = (0.3 + 0.5 * drive) * taper * gate * uPixelRatio;
+  float halfPx = (0.4 + 0.45 * drive) * taper * gate * uPixelRatio;
   float d = abs(fract(x) - 0.5) * spacing / max(fwidth(c.x), 1e-7);
   return (1.0 - smoothstep(halfPx - 0.5, halfPx + 0.5, d)) * step(0.02, taper * gate) * min(1.0, halfPx * 2.0);
 }
@@ -122,7 +123,7 @@ vec3 wash(vec3 base, float ndl, vec3 at, out float light) {
   float wobble = (vnoise(at * 110.0) - 0.5) * 0.24;
   float aa = fwidth(ndl) + 0.03;
   light = 0.55 * smoothstep(-aa, aa, ndl - 0.02 + wobble) + 0.45 * smoothstep(-aa, aa, ndl - 0.5 + wobble);
-  vec3 lit = mix(uPaper, uPaper * base, 0.62);
+  vec3 lit = mix(uPaper, uPaper * base, 0.92);
   vec3 dark = mix(uShade, uShade * base, 0.86);
   // In the negative the sheet is dark: let the dye tint it instead.
   lit = mix(lit, mix(uPaper, base, 0.3), uNegative);
@@ -187,6 +188,11 @@ varying float vJoint;
 varying vec3 vNormalV;
 varying vec3 vViewPos;
 
+// The leather's edge on the palm: > 0 on the leather, metres from it.
+float palmLeather(vec3 p) {
+  return -p.z - 0.0045 - 0.004 * smoothstep(0.02, -0.01, p.y);
+}
+
 void main() {
   vec3 n = normalize(vNormalV);
   bool inside = !gl_FrontFacing;
@@ -212,7 +218,7 @@ void main() {
     float palmar = smoothstep(-0.001, -0.006, p.z);
     float dorsal = 1.0 - smoothstep(-0.001, 0.004, -p.z);
     // Leather palm: the whole front of the hand down to the heel.
-    float edge = -p.z - 0.0045 - 0.004 * smoothstep(0.02, -0.01, p.y);
+    float edge = palmLeather(p);
     float leather = step(0.0, edge) * step(-0.004, p.y);
     base = mix(base, uLeather, leather);
     ink = max(ink, inkLine(edge, 1.0 + wob) * step(-0.004, p.y) * gap);
@@ -246,6 +252,9 @@ void main() {
     float wrap = isThumb ? 0.0025 : 0.0005;
     float cap = fromTip + (isThumb ? 0.017 : 0.0125) + across * across * 60.0;
     float edge = max(wrap - back, cap);
+    // Near its root a digit takes over the palm's edge, so the two meet.
+    float root = isThumb ? smoothstep(-0.05, -0.078, fromTip) : smoothstep(-0.068, -0.082, fromTip);
+    edge = mix(edge, palmLeather(vRest), root);
     base = mix(base, uLeather, step(0.0, edge));
     ink = max(ink, inkLine(edge, 1.0 + wob * 0.9) * gap * 0.9);
     // Creases where the finger bends: across the back, and folds in front.
@@ -278,8 +287,8 @@ void main() {
 
 #ifdef HATCH
   float drive = penDrive(ndl + (isSleeve ? vLine.z * 0.25 : 0.0));
-  float pen = strokes(hatchAt, 0.0016, 0.016, drive, 1.0 + vPart);
-  pen = max(pen, strokes(vec2(hatchAt.x + hatchAt.y * 0.9, hatchAt.y), 0.002, 0.012, max(drive - 0.42, 0.0) * 1.4, 9.0 + vPart));
+  float pen = strokes(hatchAt, 0.002, 0.034, drive, 1.0 + vPart);
+  pen = max(pen, strokes(vec2(hatchAt.x + hatchAt.y * 0.8, hatchAt.y), 0.0026, 0.026, max(drive - 0.5, 0.0) * 1.5, 9.0 + vPart));
   col = mix(col, uInk, pen * 0.72);
 #endif
 
@@ -362,7 +371,7 @@ void main() {
   float light;
   vec3 col = wash(vColor3, ndl, vRest, light);
 #ifdef HATCH
-  float pen = strokes(vec2(vRest.y + vRest.z * 0.6 + vRest.x, vRest.z - vRest.y * 0.6 + vRest.x), 0.0016, 0.014, penDrive(ndl), 2.0);
+  float pen = strokes(vec2(vRest.y + vRest.z * 0.6 + vRest.x, vRest.z - vRest.y * 0.6 + vRest.x), 0.002, 0.03, penDrive(ndl), 2.0);
   col = mix(col, uInk, pen * 0.7);
 #endif
   float rim = 1.0 - smoothstep(0.08, 0.2, dot(n, normalize(-vViewPos)));

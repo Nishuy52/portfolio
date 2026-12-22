@@ -39,7 +39,7 @@ const rock: ClimbStep[] = [
 const ice: ClimbStep[] = [
   { kind: "stick", position: V(0.15, 0.36) },
   { kind: "stick", position: V(-0.14, 0.5) },
-  { kind: "gear", hand: "right", stow: "planted", weight: 4, work: work("screw", V(0.1, 0.02, 0)) },
+  { kind: "gear", hand: "right", stow: "planted", weight: 4, work: work("screw", V(0.05, 0.36, 0)) },
   { kind: "stick", position: V(0.16, 0.66), lean: 0.08 },
   { kind: "stick", position: V(-0.15, 0.8) },
 ];
@@ -47,7 +47,7 @@ const ice: ClimbStep[] = [
 const mixed: ClimbStep[] = [
   { kind: "hook", position: V(0.16, 0.3, 0.03) },
   { kind: "stick", position: V(-0.17, 0.42), lean: -0.06 },
-  { kind: "gear", hand: "right", stow: "harness", weight: 4.5, work: work("tricam", V(0.12, 0.06, 0.02)) },
+  { kind: "gear", hand: "right", stow: "harness", weight: 4.5, work: work("tricam", V(0.03, 0.34, 0.02)) },
   { kind: "hook", position: V(0.05, 0.56, 0.0), depth: 0.02, lean: 0.1 },
   // A good hold: the left tool goes on the harness for a move.
   { position: V(-0.15, 0.6, 0.03), quaternion: facing(-0.1), pose: "jug", weight: 1.5 },
