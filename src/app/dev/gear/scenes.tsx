@@ -8,7 +8,7 @@ import { Rope } from "@/components/rope/Rope";
 import { hangerSeat } from "@/lib/gear/bolt";
 import { CAM_SIZES, camDims, camLobeAngleForWidth, camSize, camWidthAtLobeAngle } from "@/lib/gear/cam";
 import { CHOCKSTONE, chockstonePlacement, chockstoneSections } from "@/lib/gear/chockstone";
-import { munterBelay, munterPath, type Strand } from "@/lib/gear/munter";
+import { hitchTopology, munterBelay, munterPath, type MunterOrientation } from "@/lib/gear/munter";
 import type { CarabinerKind, GateKind } from "@/lib/gear/carabiner";
 import { ROPE_BAR, alpineDraw, sportDraw } from "@/lib/gear/draw";
 import { HORN_EXAMPLES, hornPlacement, hornSections, type Horn } from "@/lib/gear/horn";
@@ -114,7 +114,7 @@ function SectionWalls({ half, deep = 0.012, id = "" }: { half: (y: number) => nu
     const g = new BoxGeometry(0.09, 0.3, deep, 1, 40, 1);
     const p = g.attributes.position;
     for (let i = 0; i < p.count; i++) p.setX(i, p.getX(i) < 0 ? half(p.getY(i)) : 0.12);
-    g.translate(0, 0, deep < 0.05 ? -0.03 : -deep / 2);
+    g.translate(0, 0, deep < 0.05 ? -0.005 - deep / 2 : -deep / 2);
     g.computeVertexNormals();
     return g;
   };
@@ -134,7 +134,7 @@ function PulleyView({ v }: { v: Values }) {
     <>
       <Face y={-0.12} />
       <BoltHanger />
-      <ProgressCapture state={f.state} />
+      <ProgressCapture state={f.state} cutaway={v.plate === "cutaway"} />
       <GripMarks grips={f.grips} />
     </>
   );
@@ -306,14 +306,20 @@ function BelayView({ v }: { v: Values }) {
 
 /** The hitch alone on its carabiner. */
 function MunterView({ v }: { v: Values }) {
-  const holding = v.show === "tie" ? null : munterPath(v.show as Strand);
+  const holding = v.show === "tie" ? null : munterPath(v.show as MunterOrientation);
   const m = munterBelay(Number(v.progress));
   return (
     <>
-      <MunterBelay state={holding ? { ...m.state, carabiner: [0, 0, 0], gateOpen: 0, locked: 1, rope: holding } : m.state} />
+      <MunterBelay state={holding ? { ...m.state, gateOpen: 0, locked: 1, rope: holding } : m.state} />
       {!holding && <GripMarks grips={m.grips} />}
     </>
   );
+}
+
+function munterNote(progress: number) {
+  const m = munterBelay(progress);
+  const { winding, passes, rings } = hitchTopology(m.state.rope);
+  return `phase ${m.phase} · rolled over ${(m.state.flip * 100).toFixed(0)}% · taken in ${m.state.takenIn.toFixed(2)} m\nwinding ${winding.toFixed(1)}, passes ${passes}, ring round load ${rings.load.toFixed(1)}, brake ${rings.brake.toFixed(1)}`;
 }
 
 function HornView({ v }: { v: Values }) {
@@ -521,8 +527,8 @@ export const SCENES: Record<string, Scene> = {
   },
   tricam: {
     label: "Tricam",
-    camera: [0.1, 0.05, 0.3],
-    target: [0, -0.02, -0.005],
+    camera: [0.05, 0.05, 0.36],
+    target: [0, -0.04, 0],
     views: { section: { camera: [0, 0.005, 0.19], target: [0, 0.002, 0] }, close: { camera: [0.05, 0.06, 0.12], target: [0, 0, -0.012] } },
     controls: { progress, size: pick(TRICAM_SIZES.map((s) => s.id), "tricam-1.5"), width: range(-0.15, 1.15, 0.5, 0.01) },
     note: (v) => {
@@ -548,10 +554,15 @@ export const SCENES: Record<string, Scene> = {
   },
   pulley: {
     label: "Progress capture",
-    camera: [0.3, -0.02, 0.34],
-    target: [0.01, -0.13, 0.05],
-    views: { side: { camera: [0.42, -0.12, 0.05], target: [0, -0.13, 0.05] }, close: { camera: [0.2, -0.1, 0.12], target: [0.01, -0.145, 0.045] } },
-    controls: { progress, threading: pick(["correct", "reversed"]) },
+    camera: [-0.36, 0, 0.42],
+    target: [0, -0.09, 0.05],
+    views: {
+      side: { camera: [-0.42, -0.12, 0.06], target: [0, -0.13, 0.05] },
+      close: { camera: [-0.2, -0.1, 0.12], target: [0, -0.125, 0.04] },
+      // Off the bolt, in the hands.
+      open: { camera: [-0.22, -0.13, 0.27], target: [0.02, -0.17, 0.17] },
+    },
+    controls: { progress, threading: pick(["correct", "reversed"]), plate: pick(["whole", "cutaway"]) },
     note: (v) => {
       const f = pulleyPlacement(Number(v.progress), v.threading === "reversed" ? { threading: { load: "leader", free: "second" } } : {});
       const t = f.state.threading;
@@ -671,8 +682,8 @@ export const SCENES: Record<string, Scene> = {
       back: { camera: [-0.05, -0.02, -0.18], target: [0, -0.052, 0] },
       under: { camera: [0.06, -0.17, 0.12], target: [0, -0.052, 0] },
     },
-    controls: { progress, show: pick(["tie", "brake", "load"]) },
-    note: (v) => (v.show === "tie" ? `phase ${munterBelay(Number(v.progress)).phase}` : `ring round the ${v.show} strand: ${v.show === "brake" ? "taking in" : "holding the second"}`),
+    controls: { progress, show: pick(["tie", "holding", "takingIn"]) },
+    note: (v) => (v.show === "tie" ? munterNote(Number(v.progress)) : v.show === "holding" ? "ring round the load strand: holding the second" : "ring round the brake strand: taking in"),
     View: MunterView,
   },
   clip: { label: "Rope clip", camera: [0.4, -0.2, 1.5], target: [0.02, -0.4, 0.08], controls: { progress }, note: (v) => `phase ${ropeClip(Number(v.progress)).phase}`, View: ClipView },

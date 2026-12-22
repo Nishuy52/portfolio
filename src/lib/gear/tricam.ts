@@ -11,8 +11,9 @@
  * piece about the tip on to a larger radius, which is what makes it bite.
  *
  * SIZES. Active ranges are those published for one common make (CampSaver's
- * listing); other shops print slightly different figures. The cam angle and
- * body width are estimates from photos.
+ * listing); other shops print slightly different figures. The cam angle is not
+ * published: it is the least that covers the range before the big end would
+ * swing back into the wall the tip is on. Body width is an estimate from photos.
  */
 
 import { ExtrudeGeometry, Shape, type BufferGeometry } from "three";
@@ -43,21 +44,32 @@ export function tricamSize(id: string): TricamSize {
   return s;
 }
 
-/** Between the tip-to-contact line and the normal to the wall. */
-export const TRICAM_ANGLE = 18 * DEG;
-const K = Math.tan(TRICAM_ANGLE);
-const COS = Math.cos(TRICAM_ANGLE);
+/** Turn from the wall's normal to the big end when the small end is touching. */
+const UPRIGHT = 84 * DEG;
+
+/** Angle between the tip-to-contact line and the normal to the wall, and the angle the rails cover. */
+function spiral({ minWidth, maxWidth }: TricamSize) {
+  const range = Math.log(maxWidth / minWidth);
+  let lo = 0.3, hi = UPRIGHT;
+  for (let i = 0; i < 40; i++) {
+    const sweep = (lo + hi) / 2;
+    // The larger root: the longer the rails, the gentler the cam.
+    if (sweep + Math.atan(range / sweep) > UPRIGHT) hi = sweep;
+    else lo = sweep;
+  }
+  return { sweep: lo, k: range / lo, angle: Math.atan(range / lo) };
+}
+export const tricamAngle = (size: TricamSize) => spiral(size).angle;
 
 /** Tape: two plies sewn together, then one ply round the eye. */
 export const TRICAM_TAPE = { b: 0.0013, eyeB: 0.0008 };
 
 export function tricamDims(size: TricamSize) {
-  const r0 = size.minWidth / COS;
-  /** Angle the rails cover, from the small end (0) to the big one. */
-  const sweep = Math.log(size.maxWidth / size.minWidth) / K;
+  const { sweep, k, angle } = spiral(size);
+  const r0 = size.minWidth / Math.cos(angle);
   const width = 0.55 * size.minWidth + 0.008;
   const rail = 0.0035;
-  return { r0, sweep, width, rail, tape: width / 2 - rail - 0.0006, groove: 2 * TRICAM_TAPE.b + 0.0012, radius: (a: number) => r0 * Math.exp(K * a) };
+  return { r0, sweep, k, angle, width, rail, tape: width / 2 - rail - 0.0006, groove: 2 * TRICAM_TAPE.b + 0.0012, radius: (a: number) => r0 * Math.exp(k * a) };
 }
 
 export interface TricamFit {
@@ -73,12 +85,12 @@ export interface TricamFit {
 
 /** Crack width to rotation, active mode: tip on the left wall, rails on the right. */
 export function tricamFit(size: TricamSize, width: number): TricamFit {
-  const { sweep } = tricamDims(size);
-  const a = Math.log(width / size.minWidth) / K;
+  const { sweep, k, angle } = spiral(size);
+  const a = Math.log(width / size.minWidth) / k;
   const on = clamp(a, 0, sweep);
   const contact = a > -1e-9 && a < sweep + 1e-9;
-  const w = size.minWidth * Math.exp(K * on);
-  return { contact, ...(!contact && { reason: a < 0 ? ("too-narrow" as const) : ("too-wide" as const) }), rotation: TRICAM_ANGLE - on, used: on / sweep, touch: [w, w * K] };
+  const w = size.minWidth * Math.exp(k * on);
+  return { contact, ...(!contact && { reason: a < 0 ? ("too-narrow" as const) : ("too-wide" as const) }), rotation: angle - on, used: on / sweep, touch: [w, w * k] };
 }
 
 const polar = (r: number, a: number): Vec2 => [r * Math.cos(a), r * Math.sin(a)];
@@ -86,12 +98,12 @@ const polar = (r: number, a: number): Vec2 => [r * Math.cos(a), r * Math.sin(a)]
 /** Side outline: `rim` in from the rails, `nose` how near the tip it starts. */
 export function tricamOutline(size: TricamSize, rim = 0, nose = 0.34): Vec2[] {
   const { r0, sweep, radius } = tricamDims(size);
-  const round = 0.13;
-  const arc = Array.from({ length: 29 }, (_, i): Vec2 => {
-    const a = lerp(-round, sweep + round, i / 28);
+  const round = 0.1;
+  const arc = Array.from({ length: 45 }, (_, i): Vec2 => {
+    const a = lerp(-round, sweep + round, i / 44);
     // Ends rounded off, inside the spiral.
     const over = a < 0 ? -a / round : a > sweep ? (a - sweep) / round : 0;
-    return polar(radius(clamp(a, 0, sweep)) - rim - 0.16 * r0 * over * over, a);
+    return polar(radius(Math.min(a, sweep)) - rim - 0.2 * r0 * (1 - Math.sqrt(1 - over * over * 0.98)), a);
   });
   const first = arc[0], last = arc[arc.length - 1];
   const mid = sweep / 2;
@@ -124,7 +136,7 @@ export function tricamPoints(size: TricamSize) {
   const { sweep, radius, r0, groove, width } = tricamDims(size);
   const a = sweep - 0.1;
   const p = polar(radius(a) - groove - 0.0032, a);
-  return { pin: [p[0], p[1], 0] as Vec3, pinHalf: width / 2 + 0.0004, stingerBase: [...polar(0.4 * r0, sweep / 2), 0] as unknown as Vec3, stingerRadius: 0.2 * r0 };
+  return { pin: [p[0], p[1], 0] as Vec3, pinHalf: width / 2 + 0.0004, stingerBase: [...polar(0.5 * r0, sweep / 2), 0] as unknown as Vec3, stingerRadius: 0.17 * r0 };
 }
 
 /** Straight tape below the piece, to the top of the eye, and the eye. */
@@ -139,9 +151,9 @@ export interface TricamTape {
 
 /** The tape with the piece turned by `rotation`, about its tip. It runs in the groove to where the groove points along the pull. */
 export function tricamTape(size: TricamSize, rotation: number, lean = 0): TricamTape {
-  const { sweep, radius } = tricamDims(size);
+  const { sweep, radius, angle } = tricamDims(size);
   const start = sweep - 0.1;
-  const leave = clamp(TRICAM_ANGLE - rotation, 0, start);
+  const leave = clamp(angle - rotation, 0, start);
   const inset = TRICAM_TAPE.b + 0.0006;
   const strap: Vec3[] = Array.from({ length: 24 }, (_, i) => {
     const a = lerp(start, leave, i / 23);
@@ -157,7 +169,7 @@ export function tricamTape(size: TricamSize, rotation: number, lean = 0): Tricam
     strap.push([end[0], end[1] - d * lerp(1, -dir[1], t), d * dir[2] * t]);
   }
   const top = strap[strap.length - 1];
-  const side: Vec3 = [0, dir[2], -dir[1]];
+  const side: Vec3 = [1, 0, 0];
   const eye = Array.from({ length: 33 }, (_, i): Vec3 => {
     const t = i / 32;
     const down = Math.sin(Math.PI * t) ** 0.8 * EYE, out = Math.sin(2 * Math.PI * t) * 0.009;
@@ -184,8 +196,8 @@ export function tricamPlacement(size: TricamSize, progress: number, opts: { crac
   const fit = tricamFit(size, crackWidth);
   return timelineFrame<TricamPhase, TricamState>(TRICAM_PHASES, progress, (at) => {
     const approach = easeInOut(at("approach")), insert = easeInOut(at("insert")), seat = easeInOut(at("seat")), set = smoothstep(0.1, 0.7, at("set"));
-    // Carried in turned back, so that it is narrower than the crack.
-    const back = 20 * DEG * (1 - set);
+    // Carried in turned back, so that it is narrower than the crack, as far as the big end leaves room for.
+    const back = clamp(UPRIGHT - d.sweep - fit.rotation, 0.3 * DEG, 20 * DEG) * (1 - set);
     const rotation = fit.rotation + back;
     const turn = quatAxisAngle([0, 0, 1], rotation);
     // Turned back it is narrower than the crack: carry it in the middle.

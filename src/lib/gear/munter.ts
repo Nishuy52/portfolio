@@ -1,103 +1,130 @@
 /**
  * Munter (Italian) hitch on an HMS carabiner, belaying the second straight off
- * the master point.
+ * the master point: tied with one hand, rolled over and back to check it, then
+ * used to take in.
  *
- * FRAME: the carabiner's own (lib/gear/carabiner): narrow end up, clipped to
- * the master point; wide end down; spine -X, gate +X. Both strands hang down.
+ * FRAME: the carabiner's own (lib/gear/carabiner): narrow end up, on the
+ * master point; wide end down; spine -X, gate +X; +Z towards the belayer.
+ * Both strands hang down.
  *
- * SHAPE. Two turns over the bar in OPPOSITE directions, joined by a part that
- * passes round one of the hanging strands. Follow the rope up the ringed
- * strand: up the front, over the bar to the back, out round the side, across
- * the FRONT of the strand it came up, in between the two strands to the back,
- * up and over the bar again, and down the front as the other strand. (A clove
- * hitch has two turns in the same direction; a plain wrap has no ring.)
+ * TYING, from the step photos in Climbing magazine, "Learn This: One Handed
+ * Munter and Clove Hitches". The rope is clipped with the brake side coming up
+ * the front, over the bar and down behind. The hand takes the strand BEHIND,
+ * palm up, and flicks it into a loop with the carabiner side in FRONT of the
+ * tail; turns the loop so its near side goes behind; and clips it. Taking the
+ * front strand, or turning the loop the other way, makes a clove hitch or
+ * nothing: see hitchTopology.
  *
- * WHICH STRAND IS RINGED. The one being pulled. Taking in, that is the brake
- * strand; when the second weighs the rope the hitch rolls over and rings the
- * load strand. Both strands down and side by side is its strongest braking
- * position, which is how it is held.
+ * SHAPE. Two turns over the bar in opposite directions, joined by a part that
+ * rings one of the hanging strands: the one that carries the pull. As tied,
+ * and holding the second, that is the load strand. Pull the brake strand and
+ * the hitch rolls through the carabiner and rings the brake strand instead:
+ * that is how it lies for taking in.
  *
- * GATE. The brake strand runs on the spine side, away from the sleeve, which a
- * moving rope can unscrew.
+ * GATE. The brake strand is on the spine side, away from the sleeve, which a
+ * moving rope can unscrew. The clipped loop, and so the load strand, is on the
+ * gate side.
+ *
+ * The rope's motion was worked out by munterSim and is only played back here.
  */
 
-import { carabinerBar, carabinerFramePath, carabinerPoints, gateOpenForStrand } from "./carabiner";
-import { easeInOut, lerp, spans, vAdd, vLerp } from "./math";
-import { relaxRope } from "./relax";
+import { carabinerBar, carabinerPoints, gateToFrame } from "./carabiner";
+import { clamp, easeInOut, lerp, spans, vAdd, vCross, vDist, vDot, vLerp, vScale, vSub } from "./math";
+import { BELAY_ROPE_RADIUS, MUNTER_ROPE, decodeFrames, type PackedFrame, type SimPhase } from "./munterFormat";
+import { MUNTER_FRAMES } from "./munterFrames";
+import { pointsAt } from "./taut";
 import { grip, timelineFrame } from "./timeline";
 import { catmullRom } from "./tube";
 import type { PlacementFrame, Vec3 } from "./types";
 
-/** 9.5 mm single rope. */
-export const BELAY_ROPE_RADIUS = 0.00475;
-const R = BELAY_ROPE_RADIUS;
-const POINTS = 150;
+export { BELAY_ROPE_RADIUS };
 
+const R = BELAY_ROPE_RADIUS;
+const POINTS = 180;
 const BAR = carabinerBar("hms", "wide");
-const FRAME = carabinerFramePath("hms", 60);
-// Only the wide end: the rope is never near the rest once it is in.
-const ROD = { path: FRAME, radius: carabinerPoints("hms").rodRadius };
 
 export type Strand = "load" | "brake";
+/** Holding: the load strand is ringed. Taking in: the brake strand is. */
+export type MunterOrientation = "holding" | "takingIn";
 
-interface Lay {
-  /** Where the two turns lie along the bar (ringed strand, other strand), and how far above it. */
-  ringed: Vec3;
-  other: Vec3;
-  /** +1: the ringed strand is on the gate side. */
-  side: 1 | -1;
-  /** Looseness of the turns, metres. */
-  slack: number;
-  tail: number;
+let frames: PackedFrame[] | undefined;
+const range = new Map<SimPhase, [number, number]>();
+function load(): PackedFrame[] {
+  if (!frames) {
+    frames = decodeFrames(MUNTER_FRAMES);
+    frames.forEach((f, i) => range.set(f.phase, [range.get(f.phase)?.[0] ?? Math.max(0, i - 1), i]));
+  }
+  return frames;
 }
 
-/** The rope laid out in the right order of crossings, from the ringed strand's tail to the other's. */
-function lay({ ringed, other, side, slack, tail }: Lay): Vec3[] {
-  const b = BAR.half + R + 0.0006 + slack;
-  const w = 2 * R + 0.0006 + slack;
-  const at = (c: Vec3, x: number, y: number, z: number): Vec3 => [c[0] + side * x, c[1] + y, c[2] + z];
-  const mid = vLerp(ringed, other, 0.5);
-  return [
-    at(ringed, 0, -tail, b),
-    at(ringed, 0, -tail * 0.5, b),
-    at(ringed, 0, -b - w, b),
-    at(ringed, 0, 0, b),
-    at(ringed, 0, b, 0),
-    at(ringed, 0.1 * w, 0, -b),
-    // Out round the side and across the front of the strand it came up.
-    at(ringed, 0.75 * w, -b * 0.95, -b * 0.55),
-    at(ringed, w, -b - 0.45 * w, b * 0.5),
-    at(ringed, 0, -b - 0.5 * w, b + w),
-    // In between the two strands, to the back.
-    [mid[0], ringed[1] - b - 0.45 * w, ringed[2] + b * 0.6],
-    [lerp(mid[0], other[0], 0.5), other[1] - b * 0.95, other[2] - b * 0.55],
-    at(other, 0, 0, -b),
-    at(other, 0, b, 0),
-    at(other, 0, 0, b),
-    at(other, 0, -b - w, b),
-    at(other, 0, -tail * 0.5, b),
-    at(other, 0, -tail, b),
-  ];
+type Lie = Omit<PackedFrame, "phase">;
+
+/** The rope `t` of the way through a stage, smoothly between key frames. */
+function lieAt(stage: SimPhase, t: number): Lie {
+  const all = load();
+  const [a, b] = range.get(stage)!;
+  // Frames are spaced by distance moved; start and stop gently.
+  const u = lerp(a, b, lerp(t, easeInOut(t), 0.6));
+  const i = Math.min(all.length - 2, Math.floor(u)), k = u - i;
+  const f = [Math.max(0, i - 1), i, i + 1, Math.min(all.length - 1, i + 2)].map((j) => all[j]);
+  const w = [((2 - k) * k - 1) * k * 0.5, ((3 * k - 5) * k * k + 2) * 0.5, ((4 - 3 * k) * k + 1) * k * 0.5, (k - 1) * k * k * 0.5];
+  const mix = (get: (f: PackedFrame) => number) => f.reduce((s, fr, j) => s + w[j] * get(fr), 0);
+  return {
+    from: mix((g) => g.from),
+    to: mix((g) => g.to),
+    rope: f[1].rope.map((_, n): Vec3 => [mix((g) => g.rope[n][0]), mix((g) => g.rope[n][1]), mix((g) => g.rope[n][2])]),
+  };
 }
 
-const seats = (side: 1 | -1): { ringed: Vec3; other: Vec3 } => {
-  const c = BAR.centre;
-  const on = (x: number): Vec3 => [c[0] + x, c[1] + BAR.rise(x, 0.002), 0];
-  return { ringed: on(side * 0.0095 + 0.002), other: on(-side * 0.0095 + 0.002) };
-};
+/** Distance along the rope of each point. */
+function distances({ from, to, rope }: Lie): number[] {
+  const s = [0];
+  for (let i = 1; i < rope.length; i++) s.push(s[i - 1] + vDist(rope[i - 1], rope[i]));
+  return s.map((d) => from + (d / s[s.length - 1]) * (to - from));
+}
 
-const tight = new Map<string, Vec3[]>();
+/** Least the gate must open to clear the rope. */
+function gateFor(rope: readonly Vec3[]): number {
+  const { gateRadius, hinge, nose } = carabinerPoints("hms");
+  const L = vDist(hinge, nose);
+  const near = rope.filter((p) => Math.abs(p[2]) < 0.012 && p[1] > -0.045);
+  let best = { open: 0, gap: -Infinity };
+  for (let o = 0; o <= 1.0001; o += 0.02) {
+    const a = gateToFrame("hms", o, [0, 0, 0]), b = gateToFrame("hms", o, [0, -L, 0]);
+    const d = vSub(b, a);
+    let gap = Infinity;
+    for (const p of near) {
+      const v = vSub(p, a);
+      const t = clamp((v[0] * d[0] + v[1] * d[1]) / (L * L), 0, 1);
+      gap = Math.min(gap, vDist(p, vAdd(a, vScale(d, t))) - gateRadius - R);
+    }
+    if (gap > best.gap + (0)) best = { open: o, gap };
+    if (best.gap >= 0) break;
+  }
+  return best.open;
+}
 
-/** Pulled snug on the bar. The path runs from the brake hand to the second. */
-export function munterPath(ringed: Strand = "brake", tail = 0.16): Vec3[] {
-  const key = `${ringed}|${tail}`;
-  const hit = tight.get(key);
-  if (hit) return hit;
-  const side = ringed === "load" ? 1 : -1;
-  const path = relaxRope(catmullRom(lay({ ...seats(side), side, slack: 0.0004, tail }), POINTS), { radius: R, rod: ROD, rounds: 120, pull: 0.5 });
-  if (ringed === "load") path.reverse();
-  tight.set(key, path);
-  return path;
+/** Cut or lengthen both hanging ends to `tail` below the bar. */
+function withTails(lie: Lie, tail: number): { points: Vec3[]; from: number } {
+  const { rope } = lie;
+  const low = BAR.centre[1] - tail;
+  let a = 0, b = rope.length - 1;
+  while (rope[a + 1][1] < low) a++;
+  while (rope[b - 1][1] < low) b--;
+  const end = (i: number, j: number): [Vec3, number] => {
+    const k = (low - rope[i][1]) / (rope[j][1] - rope[i][1]);
+    return [vLerp(rope[i], rope[j], k), k];
+  };
+  const [p, k] = end(a, a + 1), [q] = end(b, b - 1);
+  const d = distances(lie);
+  const path = [p, ...rope.slice(a + 1, b), q];
+  // Same number of points whatever the length, evenly spaced.
+  return { points: pointsAt(catmullRom(path, 400), Array.from({ length: POINTS }, (_, i) => i / (POINTS - 1))), from: lerp(d[a], d[a + 1], k) };
+}
+
+/** The finished hitch either way round. The path runs from the brake hand to the second. */
+export function munterPath(orientation: MunterOrientation = "takingIn", tail = 0.16): Vec3[] {
+  return withTails(lieAt(orientation === "holding" ? "dress" : "ready", 1), tail).points;
 }
 
 export interface HitchTopology {
@@ -105,7 +132,7 @@ export interface HitchTopology {
   winding: number;
   /** Times the rope passes over the bar. */
   passes: number;
-  /** Whole turns of the rope round its own hanging strands. */
+  /** How far the rope rings each hanging strand: about 1 for the ringed one, near 0 for the other. */
   rings: { load: number; brake: number };
 }
 
@@ -124,89 +151,129 @@ export function hitchTopology(path: readonly Vec3[]): HitchTopology {
   let passes = 0;
   for (let i = 1; i < path.length; i++) if (path[i - 1][2] * path[i][2] < 0 && path[i][1] > c[1]) passes++;
   const winding = turn(path.map((p) => Math.atan2(p[1] - c[1], p[2])));
-  // Round a hanging strand: the turn, seen from above, of the part below the bar about that strand's line.
-  const below = c[1] - BAR.half;
-  const ring = (end: Vec3) => {
-    const parts: Vec3[][] = [[]];
-    for (const p of path) (p[1] < below + 0.004 ? parts[parts.length - 1] : parts[parts.length - 1].length ? parts[parts.push([]) - 1] : []).push(p);
-    // The two hanging tails are the first and last stretches; what is between is the ring.
-    return parts
-      .filter((q) => q.length > 2 && !q.includes(path[0]) && !q.includes(path[path.length - 1]))
-      .reduce((s, q) => s + turn(q.map((p) => Math.atan2(p[2] - end[2], p[0] - end[0]))), 0);
+  // How far the part between the first and last pass over the bar links with a hanging strand: Gauss's integral, which has no jumps.
+  const over = path.flatMap((p, i) => (i && path[i - 1][2] * p[2] < 0 && p[1] > c[1] ? [i] : []));
+  const from = over[0] ?? 0, to = over[over.length - 1] ?? 0;
+  const middle = path.slice(from, to + 1);
+  const ring = (strand: readonly Vec3[]) => {
+    let sum = 0;
+    for (let i = 1; i < middle.length; i++)
+      for (let j = 1; j < strand.length; j++) {
+        const d = vSub(vLerp(middle[i], middle[i - 1], 0.5), vLerp(strand[j], strand[j - 1], 0.5));
+        const l = Math.hypot(...d);
+        if (l > R) sum += vDot(d, vCross(vSub(middle[i], middle[i - 1]), vSub(strand[j], strand[j - 1]))) / l ** 3;
+      }
+    return sum / (4 * Math.PI);
   };
-  return { winding, passes, rings: { brake: Math.abs(ring(path[0])), load: Math.abs(ring(path[path.length - 1])) } };
+  return { winding, passes, rings: { brake: from < to ? Math.abs(ring(path.slice(0, from))) : 0, load: from < to ? Math.abs(ring(path.slice(to))) : 0 } };
 }
 
-export type MunterPhase = "clip" | "loops" | "fold" | "clipLoops" | "lock" | "takeIn";
-export const MUNTER_PHASES = spans<MunterPhase>([["clip", 1.5], ["loops", 2], ["fold", 1], ["clipLoops", 2.5], ["lock", 1], ["takeIn", 5]]);
+export type MunterPhase = "clip" | "reach" | "loop" | "turn" | "clipLoop" | "dress" | "lock" | "flip" | "flipBack" | "ready" | "takeIn";
+export const MUNTER_PHASES = spans<MunterPhase>([
+  ["clip", 2],
+  ["reach", 0.6],
+  ["loop", 2.4],
+  ["turn", 1],
+  ["clipLoop", 1.6],
+  ["dress", 1],
+  ["lock", 1],
+  ["flip", 1.6],
+  ["flipBack", 1.6],
+  ["ready", 1.6],
+  ["takeIn", 5],
+]);
 
 export interface MunterState {
-  /** Offset of the carabiner from its place on the master point. */
-  carabiner: Vec3;
   gateOpen: number;
   locked: number;
-  /** Rope centreline, brake end first, in the carabiner's own frame when hung. */
+  /** Rope centreline, brake end first, in the carabiner's frame. */
   rope: Vec3[];
-  /** Rope taken in since tying, metres: slide the rope's weave by this. */
+  /** Rope that has gone past the brake end of `rope`, metres: slide the weave by this. */
+  drawn: number;
+  /** Rope taken in for the second. */
   takenIn: number;
+  /**
+   * Where each hand holds the rope: metres along `rope` from its first point,
+   * past either end where the hand has gone beyond what is drawn; null when it
+   * is off the rope. The grips are at these points.
+   */
+  hold: { left: number; right: number | null };
+  /** Which way the hitch lies: 0 holding the second, 1 taking in, between while it rolls through. */
+  flip: number;
 }
 
 /** Rope taken in by one pull. */
-const PULL = 0.35;
-const PULLS = 3;
+const PULL = 0.25;
+const PULLS = 4;
 
 /**
- * Tie the hitch on the master point and bring in the slack: clip the HMS,
- * form two loops, fold them together, clip both in, lock the gate, take in
- * hand over hand. The hands never both leave the rope once it is clipped.
+ * One hand ties; the other holds the brake strand throughout. `right` is the
+ * tying hand, and then the hand on the load strand. The check: pull the brake
+ * strand and the hitch rolls through; pull the load strand and it rolls back;
+ * pull the brake strand again, and take in.
  */
 export function munterBelay(progress: number, tail = 0.16): PlacementFrame<MunterPhase, MunterState> {
   return timelineFrame<MunterPhase, MunterState>(MUNTER_PHASES, progress, (at) => {
-    const clip = easeInOut(at("clip")), loops = easeInOut(at("loops")), fold = easeInOut(at("fold")), into = easeInOut(at("clipLoops")), lock = easeInOut(at("lock"));
-    const side = -1;
-    const seat = seats(side);
-    const { nose } = carabinerPoints("hms");
-    // Held outside the gate, level with its opening; then in through it and down on to the bar.
-    const outside: Vec3 = [0.075, nose[1] + 0.02, 0], gate: Vec3 = [0.02, nose[1] + 0.022, 0];
-    const apart = lerp(0.03, 0.011, fold);
-    const via = (seatAt: Vec3, dx: number): Vec3 => {
-      const a = vAdd(outside, [dx, 0, 0]), b = vAdd(gate, [dx * 0.6, 0, 0]);
-      return into < 0.6 ? vLerp(a, b, into / 0.6) : vLerp(b, seatAt, (into - 0.6) / 0.4);
-    };
-    const ringed = via(seat.ringed, -apart), other = via(seat.other, apart);
-    const slack = lerp(0.008, 0.003, into);
-    const shaped = catmullRom(lay({ ringed, other, side, slack, tail: tail + (ringed[1] - seat.ringed[1]) }), POINTS);
-    // Before the loops are made, a bight of rope hanging in the hands.
-    const bight = catmullRom(
-      [0, 0.25, 0.42, 0.5, 0.58, 0.75, 1].map((u): Vec3 => {
-        const k = Math.sin(Math.PI * u);
-        return [outside[0] + (0.5 - u) * -0.1 * 1, seat.ringed[1] - tail + k ** 0.7 * (tail + 0.05), 0.012 + 0.02 * k];
-      }),
-      POINTS,
-    );
-    const loose = loops < 1 ? bight.map((p, i) => vLerp(p, shaped[i], loops)) : shaped;
-    const snug = munterPath("brake", tail);
-    const rope = lock >= 1 ? snug : relaxRope(lock > 0 ? loose.map((p, i) => vLerp(p, snug[i], lock)) : loose, { radius: R, rod: ROD, rounds: 10 });
-    const gateOpen = into > 0 && into < 1 ? Math.max(...[ringed, other].map((p) => gateOpenForStrand("hms", p, R)), Math.min(1, 6 * Math.min(into, 1 - into))) : 0;
+    const stages: [MunterPhase, SimPhase][] = [["ready", "ready"], ["flipBack", "flipBack"], ["flip", "flip"], ["dress", "dress"], ["clipLoop", "clipLoop"], ["turn", "turn"], ["loop", "loop"], ["reach", "grab"], ["clip", "clip"]];
+    const [phase, stage] = stages.find(([p]) => at(p) > 0) ?? ["clip", "clip"];
+    const lie = lieAt(stage, at(phase));
+    const { points: rope, from } = withTails(lie, tail);
+
     const taking = at("takeIn") * PULLS;
-    const stroke = taking % 1, pulls = Math.floor(taking);
-    // Pull, then slide the hand back up while the other holds.
-    const drawn = pulls >= PULLS ? 1 : easeInOut(Math.min(1, stroke / 0.6));
-    const back = pulls >= PULLS ? 0 : easeInOut(Math.max(0, (stroke - 0.6) / 0.4));
-    const takenIn = pulls >= PULLS ? PULLS * PULL : (pulls + drawn) * PULL;
-    const brake = rope[0], load = rope[rope.length - 1];
-    const down: Vec3 = [0, -1, 0], palm: Vec3 = [0, 0, -1];
-    const tying = at("clipLoops") < 1;
-    const top = (from: number, to: number) => rope.slice(from, to).reduce((m, p) => (p[1] > m[1] ? p : m));
-    const reach = at("takeIn") > 0 ? drawn * (1 - back) * 0.1 : 0;
+    const pulls = Math.min(PULLS, Math.floor(taking)), stroke = taking - pulls;
+    // Slide the hand back up, then pull; the other hand holds meanwhile.
+    const back = easeInOut(clamp(stroke / 0.4)), pull = easeInOut(clamp((stroke - 0.4) / 0.6));
+    const takenIn = (pulls + pull) * PULL;
+    const low = pulls ? PULL : MUNTER_ROPE.flip;
+    const reach = pulls >= PULLS ? PULL : low * (1 - back) + pull * PULL;
+
+    const lock = easeInOut(at("lock"));
+    const { nose } = carabinerPoints("hms");
+    const down: Vec3 = [0, -1, 0], away: Vec3 = [0, 0, -1];
+
+    // The hand on the rope moves with it: first over the top, then on the strand behind.
+    const loop = easeInOut(at("loop")), turn = easeInOut(at("turn"));
+    const held = lerp(MUNTER_ROPE.top, MUNTER_ROPE.grab + 0.01, easeInOut(at("reach")));
+    const palm = vLerp([0, 1, 0.01], [-0.35, 0.05, 0.93], loop), fingers = vLerp([-1, 0, 0], vLerp([-0.7, 0.7, 0], [-1, 0.15, 0], turn), loop);
+    const s = [0];
+    for (let i = 1; i < rope.length; i++) s.push(s[i - 1] + vDist(rope[i - 1], rope[i]));
+    const total = s[s.length - 1];
+    /** A hand's width below the hitch and `moved` further down, as a distance along the rope: 0 the brake strand, 1 the load strand. */
+    const onStrand = (which: 0 | 1, moved: number): number => {
+      const y = BAR.centre[1] - 0.062 - moved;
+      const [end, dir] = which ? [rope.length - 1, -1] : [0, 1];
+      if (y <= rope[end][1]) return which ? total + rope[end][1] - y : y - rope[end][1];
+      let i = end;
+      while (rope[i + dir][1] < y) i += dir;
+      return lerp(s[i], s[i + dir], (y - rope[i][1]) / (rope[i + dir][1] - rope[i][1]));
+    };
+    /** The point there, straight on past the ends. */
+    const pointAt = (d: number): Vec3 => {
+      const i = clamp(s.findIndex((v) => v >= d), 1, s.length - 1);
+      const j = d > total ? s.length - 1 : i;
+      return vLerp(rope[j - 1], rope[j], (d - s[j - 1]) / (s[j] - s[j - 1]));
+    };
+    const f = easeInOut(at("flip")), b = easeInOut(at("flipBack")), r = easeInOut(at("ready"));
+    const checking = at("lock") >= 1;
+    const brake = f * (1 - b) + r;
+    const tying = at("clipLoop") < 1;
+    const leftAt = onStrand(0, at("takeIn") > 0 ? reach : MUNTER_ROPE.flip * brake);
+    const rightAt = tying
+      ? held - from
+      : at("dress") < 1 || checking
+        ? // Lets the load strand run up through the hand while the brake strand is pulled.
+          onStrand(1, at("flip") >= 1 ? MUNTER_ROPE.flip * b * (1 - r) : 0)
+        : null;
+    const right = () => {
+      if (rightAt === null) return grip(vAdd(nose, [0.007, 0.012, 0]), [-1, 0, 0], [0, 0, 1], "grip");
+      if (at("reach") <= 0) return grip(pointAt(rightAt), [-1, 0, 0], [0, 0, 1], "clip");
+      if (tying) return grip(pointAt(rightAt), palm, fingers, at("clipLoop") > 0 ? "clip" : "grip");
+      return grip(pointAt(rightAt), away, down, at("dress") < 1 || (at("flipBack") > 0 && at("flipBack") < 1) ? "pull-rope" : "grip");
+    };
     return {
-      state: { carabiner: [0.03 * (1 - clip), -0.05 * (1 - clip), 0.12 * (1 - clip)], gateOpen: clip < 1 ? Math.min(1, 4 * clip * (1 - clip)) : gateOpen, locked: lock, rope, takenIn },
-      left: tying ? grip(top(0, POINTS / 2), [1, 0, 0], [0, 0, 1], "clip") : grip(vAdd(vLerp(load, rope[POINTS - 30], 0.3), [0, reach, 0]), palm, [1, 0, 0], "grip"),
-      right: tying
-        ? grip(top(POINTS / 2, POINTS), [-1, 0, 0], [0, 0, 1], "clip")
-        : at("lock") < 1
-          ? grip(vAdd(nose, [0.007, 0.012, 0]), [-1, 0, 0], [0, 0, 1], "grip")
-          : grip(vAdd(vLerp(brake, rope[30], 0.6), [0, -reach, 0]), palm, down, "pull-rope"),
+      state: { gateOpen: at("lock") > 0 ? 0 : gateFor(rope), locked: lock, rope, drawn: from + takenIn, takenIn, hold: { left: leftAt, right: rightAt }, flip: brake },
+      left: grip(pointAt(leftAt), away, down, checking && at("flipBack") % 1 === 0 ? "pull-rope" : "grip"),
+      right: right(),
     };
   });
 }

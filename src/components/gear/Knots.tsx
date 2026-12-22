@@ -33,10 +33,8 @@ export const hmsAt = (bar: Vec3): Vec3 => vSub(bar, TOP);
 export function MunterBelay({ state, color = GEAR_COLORS.rope, ...group }: GroupProps & { state: MunterState; color?: string }) {
   return (
     <group {...group}>
-      <group position={[...state.carabiner]}>
-        <Carabiner kind="hms" open={state.gateOpen} locked={state.locked} />
-      </group>
-      <SoftTube points={state.rope} section={BELAY_ROPE_RADIUS} color={color} weave={GEAR_COLORS.ropeWeave} radial={12} slide={state.takenIn} />
+      <Carabiner kind="hms" open={state.gateOpen} locked={state.locked} />
+      <SoftTube points={state.rope} section={BELAY_ROPE_RADIUS} color={color} weave={GEAR_COLORS.ropeWeave} radial={12} slide={state.drawn} />
     </group>
   );
 }

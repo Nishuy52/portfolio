@@ -7,8 +7,8 @@ import { Part, Posed, Rod, SoftTube } from "./Part";
 
 const Z = PULLEY.gap / 2 + PULLEY.plate / 2;
 
-/** Progress-capture pulley, its locker and the rope through it, in the bolt's placement frame. */
-export function ProgressCapture({ state, ropeRadius = 0.00475, rope = true }: { state: PulleyState; ropeRadius?: number; rope?: boolean }) {
+/** Progress-capture pulley, its locker and the rope through it, in the bolt's placement frame. `cutaway` leaves off the swinging plate, to show the cam on the rope. */
+export function ProgressCapture({ state, ropeRadius = 0.00475, cutaway = false }: { state: PulleyState; ropeRadius?: number; cutaway?: boolean }) {
   const [px, py] = PULLEY.camPivot;
   return (
     <>
@@ -17,7 +17,7 @@ export function ProgressCapture({ state, ropeRadius = 0.00475, rope = true }: { 
       </Posed>
       <Posed pose={state.pulley}>
         <Part shape="pulley|back" build={() => buildPulleyPlate(false)} color={GEAR_COLORS.trigger} metal position={[0, 0, -Z]} />
-        <group rotation={[0, 0, state.plate]}>
+        <group rotation={[0, 0, state.plate]} visible={!cutaway}>
           <Part shape="pulley|swing" build={() => buildPulleyPlate(true)} color={ANODISED.gold} metal position={[0, 0, Z]} />
         </group>
         <group rotation={[0, 0, state.sheave]}>
@@ -33,7 +33,7 @@ export function ProgressCapture({ state, ropeRadius = 0.00475, rope = true }: { 
         </group>
         <Rod from={[px, py, -Z - 0.001]} to={[px, py, PULLEY.gap / 2 - 0.0006]} radius={0.003} color={GEAR_COLORS.alloy} metal />
         <Rod from={[PULLEY.catchPin[0], PULLEY.catchPin[1], -Z - 0.001]} to={[PULLEY.catchPin[0], PULLEY.catchPin[1], -PULLEY.gap / 2 + 0.003]} radius={0.0019} color={GEAR_COLORS.alloy} metal />
-        {rope && <SoftTube points={state.rope} section={ropeRadius} color={GEAR_COLORS.rope} weave={GEAR_COLORS.ropeWeave} radial={12} slide={-state.run} />}
+        <SoftTube points={state.rope} section={ropeRadius} color={GEAR_COLORS.rope} weave={GEAR_COLORS.ropeWeave} radial={12} slide={-state.run} />
       </Posed>
     </>
   );

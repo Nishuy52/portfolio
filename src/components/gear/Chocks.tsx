@@ -16,7 +16,7 @@ export function Tricam({ size, state }: { size: TricamSize | string; state: Tric
     // Point at the origin, base in the body.
     const l = vLen(p.stingerBase);
     const dir = new Vector3(...p.stingerBase).normalize();
-    return new ConeGeometry(p.stingerRadius, l, 10)
+    return new ConeGeometry(p.stingerRadius, l, 20)
       .translate(0, -l / 2, 0)
       .applyQuaternion(new Quaternion().setFromUnitVectors(new Vector3(0, -1, 0), dir));
   };
@@ -31,12 +31,11 @@ export function Tricam({ size, state }: { size: TricamSize | string; state: Tric
         <Rod from={[p.pin[0], p.pin[1], -p.pinHalf]} to={[p.pin[0], p.pin[1], p.pinHalf]} radius={0.0019} color={GEAR_COLORS.steel} metal />
       </Posed>
       <SoftTube points={state.tape.strap} section={strap} up={OUT} color={s.color} />
-      <SoftTube points={state.tape.eye} section={eye} up={SIDE} color={s.color} />
+      <SoftTube points={state.tape.eye} section={eye} up={OUT} color={s.color} />
     </>
   );
 }
 const OUT: Vec3 = [0, 0, 1];
-const SIDE: Vec3 = [1, 0, 0];
 
 /** Hex as placed, with its sling. */
 export function Hex({ size, state }: { size: HexSize | string; state: HexState }) {

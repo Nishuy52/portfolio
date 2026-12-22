@@ -22,7 +22,7 @@
 import { ExtrudeGeometry, LatheGeometry, Path, Shape, Vector2, type BufferGeometry } from "three";
 import { hangerSeat } from "./bolt";
 import { carabinerBar, carabinerPoints, carabinerSeat } from "./carabiner";
-import { DEG, clamp, easeInOut, lerp, quatAxisAngle, quatMul, quatRotate, spans, vAdd, vSub } from "./math";
+import { DEG, clamp, easeInOut, lerp, quatAxisAngle, quatRotate, smoothstep, spans, vAdd, vLerp, vSub } from "./math";
 import { grip, timelineFrame } from "./timeline";
 import type { PlacementFrame, Pose, Vec2, Vec3 } from "./types";
 
@@ -111,7 +111,7 @@ export function pulleyRope(rope = 0.0095, load = 0.3, free = 0.26, lift = 0): Ve
   let heading = off - Math.PI / 2;
   const step = free / 30;
   for (let i = 0; i < 30; i++) {
-    heading = Math.min(62 * DEG, heading + step / 0.05);
+    heading = Math.min(84 * DEG, heading + step / 0.045);
     x += step * Math.cos(heading);
     y += step * Math.sin(heading);
     out.push([x, y, 0]);
@@ -174,7 +174,7 @@ export function buildCam(): BufferGeometry {
 }
 
 export type PulleyPhase = "open" | "rope" | "close" | "clip" | "lock" | "release" | "run";
-export const PULLEY_PHASES = spans<PulleyPhase>([["open", 1.5], ["rope", 2], ["close", 1.5], ["clip", 2.5], ["lock", 1], ["release", 1], ["run", 4]]);
+export const PULLEY_PHASES = spans<PulleyPhase>([["open", 1.5], ["rope", 2], ["close", 1.5], ["clip", 5], ["lock", 1], ["release", 1], ["run", 5]]);
 
 export interface PulleyState {
   /** Pulley frame in the placement frame of the bolt. */
@@ -196,10 +196,11 @@ export interface PulleyState {
 }
 
 const LOCKER = "offset-d" as const;
-const TURNED = quatMul(quatAxisAngle([0, 1, 0], 90 * DEG), [0, 0, 0, 1]);
+/** Load side towards the rock, so that the leader's strand runs out clear of it. */
+const TURNED = quatAxisAngle([0, 1, 0], -90 * DEG);
 
 /** Locker on the hanger, wide end up, and the pulley in its narrow end; the rope runs in the plane square to the rock. */
-export function pulleyHang(): { carabiner: Pose; pulley: Pose } {
+export function pulleyHang(): { carabiner: Pose; pulley: Pose; toHole: number; toEye: number } {
   const flip = quatAxisAngle([1, 0, 0], Math.PI);
   const bearing = carabinerSeat(LOCKER, "wide", 0);
   const seat = hangerSeat(0);
@@ -208,7 +209,14 @@ export function pulleyHang(): { carabiner: Pose; pulley: Pose } {
   // The hole rests on the bar, which it is wider than.
   const drop = PULLEY.holeRadius - carabinerPoints(LOCKER).rodRadius - 0.0002;
   const inHole = quatRotate(TURNED, [PULLEY.hole[0], PULLEY.hole[1], 0]);
-  return { carabiner: { position, orientation: flip }, pulley: { position: vSub([bar[0], bar[1] - drop, bar[2]], inHole), orientation: TURNED } };
+  const nose = vAdd(position, quatRotate(flip, carabinerPoints(LOCKER).nose));
+  return {
+    carabiner: { position, orientation: flip },
+    pulley: { position: vSub([bar[0], bar[1] - drop, bar[2]], inHole), orientation: TURNED },
+    /** How far to raise the locker for its nose to meet the pulley's hole, and the hanger's eye. */
+    toHole: bar[1] - drop - nose[1],
+    toEye: seat[1] + 0.006 - nose[1],
+  };
 }
 
 /**
@@ -224,12 +232,17 @@ export function pulleyPlacement(progress: number, opts: { rope?: number; threadi
   const hang = pulleyHang();
   const check = checkThreading(threading);
   return timelineFrame<PulleyPhase, PulleyState>(PULLEY_PHASES, progress, (at) => {
-    const open = easeInOut(at("open")), laid = easeInOut(at("rope")), close = easeInOut(at("close")), clip = easeInOut(at("clip")), lock = easeInOut(at("lock")), release = easeInOut(at("release"));
+    const open = easeInOut(at("open")), laid = easeInOut(at("rope")), close = easeInOut(at("close")), lock = easeInOut(at("lock")), release = easeInOut(at("release"));
     // Threaded the wrong way round the rope cannot run to the leader.
     const run = check.ok ? easeInOut(at("run")) * distance : 0;
-    const away: Vec3 = [0.02 * (1 - clip), -0.05 * (1 - clip), 0.13 * (1 - clip)];
-    const carry = (p: Pose): Pose => ({ ...p, position: vAdd(p.position, away) });
-    const pulley = carry(hang.pulley), carabiner = carry(hang.carabiner);
+    // The locker goes nose first through the hole in both plates, then the two together through the hanger, and hang.
+    const part = (from: number, to: number) => easeInOut(clamp((at("clip") - from) / (to - from)));
+    const [on, drop, carry, through, settle] = [part(0, 0.25), part(0.25, 0.35), part(0.35, 0.65), part(0.65, 0.9), part(0.9, 1)];
+    const aside = (x: number, y: number): Vec3 => [-0.07 * (1 - x), y, 0];
+    const held: Vec3 = [0.02, -0.05, 0.13], atEye = aside(0, hang.toEye);
+    const away = carry < 1 ? vLerp(held, atEye, carry) : aside(through, hang.toEye * (1 - settle));
+    const pulley: Pose = { ...hang.pulley, position: vAdd(hang.pulley.position, away) };
+    const carabiner: Pose = { ...hang.carabiner, position: vAdd(vAdd(hang.carabiner.position, away), aside(on, hang.toHole * (1 - drop))) };
     // The rope lifts the cam a hair as it runs.
     const running = at("run") > 0 && at("run") < 1 ? 1 : 0;
     const cam = lerp(CAM_LOCKED_OPEN, camAngleOnRope(rope, PULLEY.bite * (1 - 0.6 * running)), release);
@@ -241,12 +254,14 @@ export function pulleyPlacement(progress: number, opts: { rope?: number; threadi
     const [hx, hy] = PULLEY.hole;
     const plate = 150 * DEG * open * (1 - close);
     const plateTip: Vec3 = [hx * Math.cos(plate) - hy * Math.sin(plate), hx * Math.sin(plate) + hy * Math.cos(plate), PULLEY.gap / 2];
+    // Open while the plate or the hanger is going past the gate.
+    const pass = (t: number) => smoothstep(0.25, 0.5, t) * (1 - smoothstep(0.85, 1, t));
     const clipped = at("clip") >= 1;
     return {
       state: {
         pulley,
         carabiner,
-        gateOpen: clamp(6 * Math.min(at("clip"), 1 - at("clip")), 0, 1),
+        gateOpen: Math.max(pass(on), pass(through)),
         locked: lock,
         plate,
         cam,
@@ -262,7 +277,7 @@ export function pulleyPlacement(progress: number, opts: { rope?: number; threadi
           ? null
           : at("rope") > 0 && at("rope") < 1
             ? grip(at3(path[30]), [-1, 0, 0], [0, 0, -1], "grip")
-            : clip > 0 && !clipped
+            : at("clip") > 0 && !clipped
               ? grip(carabiner.position, [-1, 0, 0], [0, 1, 0], "clip")
               : clipped
                 ? grip(at("lock") < 1 ? vAdd(carabiner.position, [0.024, 0.008, 0]) : at3([PULLEY.camPivot[0] + 0.012, PULLEY.camPivot[1], PULLEY.gap / 2]), [-1, 0, 0], [0, 1, 0], "grip")
