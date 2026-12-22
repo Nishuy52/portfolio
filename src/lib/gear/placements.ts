@@ -274,11 +274,11 @@ export function hornPlacement(progress: number, opts: HornPlacementOptions = {})
     const circumference = sling * 2;
     const turned = (length: number) => {
       const belt = beltLoop(length, top, rod);
-      const turns = belt.points.map(([, y]) => 90 * DEG * smoothstep(0.35, 0.95, -y / belt.drop));
+      const turns = belt.points.map(([, y]) => 90 * DEG * smoothstep(0.5, 0.97, -y / belt.drop));
       return {
         drop: belt.drop,
         turns,
-        points: belt.points.map(([x, y], i): Vec3 => [x * Math.cos(turns[i]), y, x * Math.sin(turns[i])]),
+        points: belt.points.map(([x, y], i): Vec3 => [x * Math.cos(turns[i]), y, clamp(x, -rod, rod) * Math.sin(turns[i])]),
       };
     };
     const loop = turned(bisect((l) => polylineLength(turned(l).points, true) - circumference, circumference * 0.97, circumference * 1.05));
@@ -313,6 +313,10 @@ export interface ExtendState {
   extend: number;
 }
 
+const EXTEND_LIFT = 0.0465;
+const EXTEND_LIFT_OVER = 0.034;
+const EXTEND_ASIDE = 0.056;
+
 /**
  * Extending an alpine draw: lift the bottom carabiner to make slack, slip two
  * of its three strands out of the gate, let them go, and pull it down to the
@@ -324,18 +328,21 @@ export function alpineExtension(progress: number): PlacementFrame<ExtendPhase, E
     const out = easeInOut(at("unclip"));
     const drop = easeInOut(at("drop"));
     const extend = easeInOut(at("extend"));
-    const lifted = ALPINE_SPANS.tripled - 0.052 * gather;
-    const draw = alpineDraw(0, {
-      span: lerp(lifted, ALPINE_SPANS.extended, extend),
-      hooked: 1 - drop,
-      sideways: 0.052 * out * (1 - drop * 0.6) * (1 - smoothstep(0, 0.3, at("extend"))),
-    });
+    const { tripled, extended } = ALPINE_SPANS;
+    // Lifting makes the slack that lets the spare bights drop below the gate's
+    // tip as it opens. They pass under the tip, then up over the nose.
+    const over = smoothstep(0.08, 0.3, out);
+    const lift = lerp(EXTEND_LIFT, EXTEND_LIFT_OVER, over) * gather;
+    const span = lerp(tripled - lift, extended, extend);
+    // Out through the gate, then held aside until they have been drawn up past the carabiner.
+    const aside = EXTEND_ASIDE * out * (1 - smoothstep(tripled + 0.014, tripled + 0.07, span));
+    const draw = alpineDraw(0, { span, hooked: 1 - drop, sideways: aside });
     const gateOpen = smoothstep(0.05, 0.35, at("unclip")) * (1 - smoothstep(0, 0.6, at("drop")));
     const holding = at("settle") < 1;
     return {
       state: { draw, gateOpen, extend },
       right: holding ? grip(draw.bottom.position, [0, 0, -1], [0, 1, 0], "clip") : null,
-      left: at("drop") < 1 && at("gather") >= 1 ? grip([draw.lowerRod[0] + 0.052 * out, draw.lowerRod[1] - 0.06, 0], [-1, 0, 0], [0, 1, 0], "grip") : null,
+      left: at("drop") < 1 && at("gather") >= 1 ? grip([draw.lowerRod[0] + aside, draw.lowerRod[1] - 0.07, 0], [-1, 0, 0], [0, 1, 0], "grip") : null,
     };
   });
 }

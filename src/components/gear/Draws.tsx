@@ -58,7 +58,7 @@ export function AlpineDraw({
       <Posed pose={d.bottom}>
         <Carabiner gate="wire" open={bottomOpen} color={ANODISED.gold} />
       </Posed>
-      <SoftTube points={d.sling} closed section={WEBBING.dyneema} up={ACROSS} color={color} />
+      <SoftTube points={d.sling} closed section={WEBBING.alpine} up={ACROSS} color={color} />
     </group>
   );
 }

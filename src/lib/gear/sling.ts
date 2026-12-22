@@ -10,7 +10,7 @@
  * slings never stretch as they move.
  */
 
-import { bisect, clamp, lerp, vAdd, vCross, vDist, vNorm, vScale, vSub } from "./math";
+import { bisect, clamp, lerp, smoothstep, vAdd, vCross, vDist, vNorm, vScale, vSub } from "./math";
 import { polylineLength, type TubeSection } from "./tube";
 import type { Vec3 } from "./types";
 
@@ -18,6 +18,8 @@ import type { Vec3 } from "./types";
 export const WEBBING = {
   /** Dyneema sling, 10 × 2.4 mm. */
   dyneema: { a: 0.005, b: 0.0012, power: 5 },
+  /** Alpine draw sling: narrow 8 mm tape, drawn at the 6.8 × 2.2 mm it rounds to under load. */
+  alpine: { a: 0.0034, b: 0.0011, power: 4 },
   /** Quickdraw dogbone, 18 × 3.2 mm. */
   dogbone: { a: 0.009, b: 0.0016, power: 6 },
   /** Cam sling, 12 × 2.2 mm. */
@@ -89,110 +91,147 @@ export function stitchedLoop(drop: number, r1: number, r2: number, halfThickness
 export const ALPINE_SLING = 0.6;
 
 export interface AlpineSlingPose {
-  /** Distance between the two rods the sling runs round. */
+  /** Distance between the two bars the sling runs round. */
   span: number;
-  /** 1 while the two spare loops are still clipped round the lower rod, 0 once they hang free. */
+  /** 1 while the two spare loops are still round the lower carabiner's bar, 0 once they hang free. */
   hooked: number;
-  /** Sideways offset of the spare loops' bottoms while they are slipped out of the gate. */
+  /** Sideways offset (towards the gates) of the spare loops' bottoms while they are slipped out. */
   sideways: number;
-  /** Wrap radius (rod plus half the webbing). */
-  radius: number;
+  /**
+   * Bearing radius of the bar for webbing centred `x` along it: half the bar,
+   * plus how far its curve lifts a flat strip, plus half the webbing.
+   */
+  wrap: (x: number) => number;
 }
 
-/** Rod-to-rod span of the sling tripled, and fully extended. */
-export function alpineSpans(radius: number): { tripled: number; extended: number } {
-  const C = ALPINE_SLING * 2;
-  const wrap = 2 * Math.PI * radius;
-  return { tripled: (C - 3 * wrap) / 6, extended: (C - wrap) / 2 };
-}
+/** Room each pass takes: along the bar, and through the thickness. */
+const LANE = WEBBING.alpine.a * 2 + 0.0002;
+const PLY = WEBBING.alpine.b * 2 + 0.0008;
 
 /**
- * The sling of an alpine draw, YZ plane mostly, upper rod at the origin and
- * lower rod at (0, −span, 0), both along X.
+ * The sling of an alpine draw: upper bar at the origin, lower bar at
+ * (0, −span, 0), both along X, gates towards +X.
  *
- * Tripled, the strand goes round the pair three times. The spare loops pass
- * over the upper rod in alternate directions (that is what passing one
- * carabiner through the other does), so when they are dropped from the lower
- * carabiner they hang as two plain loops and pull straight through the upper
- * one as the draw is extended, leaving one clean loop.
+ * TOPOLOGY. Passing one carabiner through the other makes the strand go over
+ * the upper bar three times in alternate directions. So when the two spare
+ * loops are let out of the lower carabiner they are plain bights that pull
+ * straight through, and one clean loop is left. With the front towards +Z:
  *
- * As the span grows from tripled to extended the two loose loops shorten to
- * nothing: 2·span + 4·(loop length) stays constant.
+ *   s1 up the front · over · s2 down the back · loop 1 · s3 to the back
+ *   · over · s4 down the front · loop 2 · s5 to the front · over
+ *   · s6 down the back · round the lower bar.
+ *
+ * Clipped, s3 and s5 start on the opposite side to where they finish and
+ * cross the middle between the others. Each pass has its own lane along each
+ * bar, in an order that lets every strand run without meeting another, and
+ * the pass that stays in the lower carabiner is the one furthest from the gate.
+ *
+ * EXTENDING. 2·span + 4·(loop length) is constant. As the loops shorten to
+ * nothing they fold over the bar as plies and the lanes close to the middle.
  */
 export function alpineSlingPath(pose: AlpineSlingPose): Vec3[] {
-  const r = pose.radius;
   const target = ALPINE_SLING * 2;
-  const build = (m: number) => alpinePoints(pose, m);
-  // m: strand from the top of the upper rod down to the fold of a spare loop.
-  const quarter = (Math.PI * r) / 2;
-  const m = bisect((x) => polylineLength(build(x), true) - target, quarter * 0.02, target / 4 + quarter);
-  return build(m);
+  return alpinePoints(pose, bisect((m) => polylineLength(alpinePoints(pose, m), true) - target, 0, target / 3));
 }
 
-function alpinePoints({ span, hooked, sideways, radius: r }: AlpineSlingPose, m: number): Vec3[] {
-  const { tripled, extended } = alpineSpans(r);
-  const quarter = (Math.PI * r) / 2;
+/** Bar-to-bar span of the sling tripled, and fully extended. */
+export function alpineSpans(wrap: (x: number) => number): { tripled: number; extended: number } {
+  const target = ALPINE_SLING * 2;
+  const solve = (loops: boolean, hi: number) =>
+    bisect((span) => polylineLength(alpinePoints({ span, hooked: loops ? 1 : 0, sideways: 0, wrap }, loops ? span + (Math.PI / 2) * wrap(0) : 0), true) - target, 0.1, hi);
+  return { tripled: solve(true, 0.3), extended: solve(false, 0.62) };
+}
+
+/** `m` is the length of a spare loop, from the top of the upper bar to its fold. */
+function alpinePoints({ span, hooked, sideways, wrap }: AlpineSlingPose, m: number): Vec3[] {
   const h = clamp(hooked);
-  // The three passes lie side by side while tripled and gather to one.
-  const wide = 0.0062 * clamp(1 - (span - tripled) / (extended - tripled));
-  /** Strand over the upper rod: arc length s from the top, front (+z) negative. */
-  const over = (s: number): [number, number] => {
-    if (Math.abs(s) <= quarter) {
-      const a = s / r;
-      return [-Math.sin(a) * r, Math.cos(a) * r];
-    }
-    return [-Math.sign(s) * r, -(Math.abs(s) - quarter)];
-  };
+  const apart = smoothstep(0.012, 0.026, m); // lanes open
+  const short = 1 - smoothstep(0.03, 0.055, m); // loops stack as plies
+  const gone = clamp(m / 0.003);
+  const plies = PLY * short * gone;
+  const quarter = (Math.PI / 2) * wrap(0);
+  const down = Math.max(0, m - quarter);
+  // Pulled aside, the strands slant, and need more room along the bar.
+  const lane = LANE * apart * (down > 0.02 ? Math.hypot(1, sideways / down) : 1);
+  const [mid, gate, far] = [0, lane, -lane];
   const out: Vec3[] = [];
-  const N = 16;
-  const run = (from: number, to: number, x0: number, x1: number, skew: (t: number) => { x: number; z: number }) => {
-    for (let i = 0; i <= N; i++) {
-      const t = i / N;
-      const [z, y] = over(lerp(from, to, t));
-      const k = skew(t);
-      out.push([lerp(x0, x1, t) + k.x, y, z + k.z]);
+  /** Side +1 front, −1 back; `u` strand length from the top of the bar; `rho` distance out from the bar's centre. */
+  const put = (side: number, u: number, x: number, rho: number) => {
+    if (u >= quarter) return out.push([x, quarter - u, side * rho]);
+    const a = u / wrap(0);
+    return out.push([x, Math.cos(a) * rho, side * Math.sin(a) * rho]);
+  };
+  /** Strand from u0 to u1 on one side; x and rho as functions of u. */
+  const run = (side: number, u0: number, u1: number, x: (u: number) => number, rho: (u: number) => number) => {
+    if (Math.abs(u1 - u0) < 1e-6) return;
+    const n = Math.max(3, Math.ceil(Math.abs(u1 - u0) / 0.005));
+    for (let i = 0; i < n; i++) {
+      const u = lerp(u0, u1, i / n);
+      put(side, u, x(u), rho(u));
     }
   };
-  const flat = () => ({ x: 0, z: 0 });
+  /** Sideways shift of a spare loop, straight from just below the bar to its bottom. The gate-side one leads. */
+  const slip = (u: number) => sideways * clamp((u - quarter - 0.014) / Math.max(0.001, down - 0.014));
+  const lead = (u: number) => slip(u) * (1 + 0.25 * (sideways > 0 ? Math.pow(slip(u) / sideways, 6) : 0));
+  // Loop 1 comes off before loop 2.
+  const h1 = clamp(2 * h - 1), h2 = clamp(2 * h);
+  /** 0 at the bottom (the fold, or the lower bar while hooked), 1 at the upper bar. */
+  const rise = (u: number, k: number) => {
+    const foot = lerp(m, Math.min(m, quarter + span), k) - quarter;
+    return foot > 0.001 ? clamp((foot - (u - quarter)) / foot) : 1;
+  };
+  const bend = lerp(0.0052, PLY, short) * gone;
+  // Clipped, s5 crosses behind s3 before the two swap sides, and s3 moves over after.
+  const shift1 = (u: number) => smoothstep(lerp(0.38 * h2, 0.5, h1), lerp(lerp(0.42, 0.55, h2), 0.8, h1), rise(u, h1));
+  const shift2 = (u: number) => smoothstep(0.2 * h2, lerp(0.42, 0.38, h2), rise(u, h2));
+  /** Fold at the bottom of a spare loop, from rho a to rho b on `side`. */
+  const fold = (side: number, x: number, a: number, b: number) => {
+    const r = Math.abs(a - b) / 2, c = (a + b) / 2;
+    for (let i = 0; i < 12; i++) {
+      const t = (Math.PI * i) / 12;
+      const rho = c + ((a - b) / 2) * Math.cos(t);
+      if (down > 0) out.push([x, quarter - m - r * Math.sin(t), side * rho]);
+      else {
+        // On the bar: the fold lies along it, bulging the way the strand was going.
+        const q = m / wrap(0);
+        const along = r * Math.sin(t);
+        out.push([x, Math.cos(q) * rho - Math.sin(q) * along, side * (Math.sin(q) * rho + Math.cos(q) * along)]);
+      }
+    }
+  };
+
   const bottom = quarter + span;
-  /**
-   * End of a spare loop on side `side` (-1 back, +1 front) at strand depth m:
-   * a small free bend, or a full wrap round the lower rod while hooked.
-   * Returns how far the returning strand is offset in z.
-   */
-  const fold = (side: 1 | -1, x0: number, x1: number) => {
-    if (m <= quarter) return 0; // run out on to the upper rod: it simply doubles back
-    const rf = Math.min(lerp(0.0034, r, h), m - quarter);
-    for (let i = 1; i < 10; i++) {
-      const a = (Math.PI * i) / 10;
-      out.push([lerp(x0, x1, i / 10) + sideways, quarter - m - rf * Math.sin(a), side * (r - rf + rf * Math.cos(a))]);
-    }
-    return -side * 2 * rf;
+  const low = wrap(far);
+  // s1 lies over the folded plies near the bar, then drops back to its own line.
+  const s1x = (u: number) => lerp(mid, far, smoothstep(0.6, 0.95, (u - quarter) / span));
+  const fall = (u: number) => clamp((u - quarter) / 0.02); // 0 on the bar, 1 clear of it
+  // As plies, every layer clears the widest lane's lift.
+  const base = (x: number) => lerp(wrap(x), Math.max(low, wrap(gate)), short);
+  const over1 = base(mid) + 2 * plies;
+  const s1rho = (u: number) => {
+    const stacked = 1 - smoothstep(m + 0.006, m + 0.03, u);
+    return lerp(lerp(wrap(mid), over1, stacked), low + 2 * plies * stacked, fall(u));
   };
-  /** A leg of a spare loop between the rod and the fold, bending towards the fold's offset. */
-  const leg = (from: number, to: number, x: number, dz: number) => {
-    const out01 = Math.abs(to) > Math.abs(from);
-    run(from, to, x, x, (t) => {
-      const k = out01 ? t : 1 - t;
-      return { x: sideways * k * k, z: dz * k };
-    });
-  };
-  const q = Math.min(quarter, m);
-  run(-bottom, -quarter, -wide, -wide, flat);
-  run(-quarter, q, -wide, -wide, flat);
-  if (m > quarter) leg(q, m, -wide, 0);
-  const back = fold(-1, -wide, 0);
-  if (m > quarter) leg(m, q, 0, back);
-  run(q, -q, 0, 0, flat);
-  if (m > quarter) leg(-q, -m, 0, 0);
-  const front = fold(1, 0, wide);
-  if (m > quarter) leg(-m, -q, wide, front);
-  run(-q, quarter, wide, wide, flat);
-  run(quarter, bottom, wide, wide, flat);
-  // Round under the lower rod and back to the start.
-  for (let i = 1; i < 12; i++) {
-    const a = Math.PI + (Math.PI * i) / 12;
-    out.push([lerp(wide, -wide, i / 12), -span + r * Math.sin(a), r * Math.cos(a)]);
+  run(1, bottom, 0, s1x, s1rho);
+  // Free, the outer strand of loop 1 stands off so that its return can pass inside it.
+  const s2rho = (u: number) => over1 + Math.max(0, low - wrap(mid)) * (1 - short) * fall(u) * lerp(1, clamp((quarter + span - u) / 0.02), h1);
+  run(-1, 0, m, (u) => mid + slip(u), s2rho);
+  if (m > 1e-5) {
+    const a = s2rho(m), a1 = lerp(a - bend, -wrap(mid), h1);
+    fold(-1, mid + slip(m), a, a1);
+    const b = base(gate) + plies;
+    run(-1, m, 0, (u) => lerp(mid, gate, shift1(u)) + slip(u), (u) => lerp(a1, b, rise(u, h1)));
+    run(1, 0, m, (u) => gate + lead(u), () => b);
+    const b1 = lerp(b - bend, -wrap(gate), h2);
+    fold(1, gate + lead(m), b, b1);
+    // Free, s5 drops in close below the bar, inside s1, which it crosses when pulled aside.
+    const s5rho = (u: number) => lerp(lerp(b1, wrap(far), rise(u, h2)), lerp(wrap(far), b1, fall(u)), (1 - h2) * (1 - short));
+    run(1, m, 0, (u) => lerp(gate, far, shift2(u)) + lead(u), s5rho);
+  }
+  run(-1, 0, bottom, () => far, () => low);
+  for (let i = 0; i < 12; i++) {
+    const t = (Math.PI * i) / 12;
+    out.push([far, -span - low * Math.sin(t), -low * Math.cos(t)]);
   }
   return out;
 }

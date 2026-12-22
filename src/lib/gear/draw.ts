@@ -6,7 +6,7 @@
  * carabiners lie in the XY plane, parallel to the rock, gates on +X.
  */
 
-import { carabinerFramePath, carabinerPoints, carabinerSeat, gateToFrame } from "./carabiner";
+import { carabinerBar, carabinerPoints, carabinerSeat, gateToFrame } from "./carabiner";
 import { DEG, clamp, lerp, quatAxisAngle } from "./math";
 import { ALPINE_SLING, WEBBING, alpineSlingPath, alpineSpans, stitchedLoop, type AlpineSlingPose } from "./sling";
 import type { Pose, Vec3 } from "./types";
@@ -18,8 +18,15 @@ const KIND = "offset-d" as const;
 const FLIP = quatAxisAngle([1, 0, 0], 180 * DEG);
 
 /** Centre of the rod at the narrow end, carabiner frame. */
-export function narrowRod(): Vec3 {
-  return carabinerFramePath(KIND).reduce((m, q) => (q[1] > m[1] ? q : m));
+export const narrowRod = (): Vec3 => carabinerBar(KIND, "narrow").centre;
+
+/**
+ * Wrap radius for flat webbing centred `x` along the narrow bar: clear of the
+ * metal over its whole width, by half its thickness.
+ */
+export function narrowWrap(section: { a: number; b: number }, x = 0): number {
+  const bar = carabinerBar(KIND, "narrow");
+  return bar.half + bar.rise(x, section.a) + section.b + 0.0004;
 }
 
 export interface DrawLayout {
@@ -53,34 +60,28 @@ function layout(span: number, sling: Vec3[], sway: Vec3 = [0, 0, 0]): DrawLayout
   };
 }
 
-const rodWrap = (halfThickness: number) => carabinerPoints(KIND).rodRadius + halfThickness;
-
 /** Sport draw. `span` is rod to rod; 0.105 gives a draw of about 27 cm overall with a 12 cm dogbone. */
 export function sportDraw(span = 0.105): DrawLayout {
-  const r = rodWrap(WEBBING.dogbone.b);
+  const r = narrowWrap(WEBBING.dogbone);
   return layout(span, stitchedLoop(span, r, r, WEBBING.dogbone.b));
 }
 
-const alpineRadius = rodWrap(WEBBING.dyneema.b);
-export const ALPINE_SPANS = alpineSpans(alpineRadius);
+const alpineWrap = (x: number) => narrowWrap(WEBBING.alpine, x);
+export const ALPINE_SPANS = alpineSpans(alpineWrap);
+/** Room the freed loops need to hang clear above the lower carabiner. */
+const LOOP_CLEAR = 0.012;
 
 /**
- * Alpine draw at `extend` 0 (tripled) to 1 (full 60 cm sling), with the spare
- * loops already dropped from the bottom carabiner whenever extend > 0. Use
- * `pose` to override the loops for the unclipping itself.
+ * Alpine draw at `extend` 0 (tripled, all strands clipped) to 1 (full 60 cm
+ * sling). Anything above 0 has the two spare loops already out of the bottom
+ * carabiner, so there is a step at 0: alpineExtension shows the unclipping
+ * itself, using `pose`.
  */
 export function alpineDraw(extend: number, pose: Partial<AlpineSlingPose> = {}): DrawLayout {
   const e = clamp(extend);
-  const span = pose.span ?? lerp(ALPINE_SPANS.tripled, ALPINE_SPANS.extended, e);
-  return layout(
-    span,
-    alpineSlingPath({
-      span,
-      hooked: pose.hooked ?? clamp(1 - e / 0.06),
-      sideways: pose.sideways ?? 0,
-      radius: alpineRadius,
-    }),
-  );
+  const { tripled, extended } = ALPINE_SPANS;
+  const span = pose.span ?? (e > 0 ? lerp(tripled + LOOP_CLEAR, extended, e) : tripled);
+  return layout(span, alpineSlingPath({ span, hooked: pose.hooked ?? (e > 0 ? 0 : 1), sideways: pose.sideways ?? 0, wrap: alpineWrap }));
 }
 
 /** Nose of the bottom carabiner's gate, draw frame. */
