@@ -16,6 +16,8 @@ import { ALPINE_SPANS, ROPE_RADIUS, alpineDraw, narrowRod, type DrawLayout } fro
 import { ICE_SCREW, iceScrewDrive, iceScrewPoints, type IceScrewDrive, type IceScrewSize } from "./iceScrew";
 import {
   DEG,
+  QUAT_IDENTITY,
+  bisect,
   clamp,
   easeInOut,
   easeOut,
@@ -34,6 +36,7 @@ import {
 } from "./math";
 import { nutPoints, nutSeatOffset, type NutSize } from "./nut";
 import { WEBBING, beltLoop } from "./sling";
+import { polylineLength } from "./tube";
 import type { GripPoint, HandPose, PhaseSpan, PlacementFrame, Pose, Quat, Vec3 } from "./types";
 
 const place = (pose: Pose, p: Vec3): Vec3 => vAdd(pose.position, quatRotate(pose.orientation, p));
@@ -96,7 +99,7 @@ export function nutPlacement(size: NutSize, progress: number, opts: NutPlacement
     const y = seat + NUT_BITE * (1 - bite) + slide * (1 - down) + 0.03 * (1 - easeInOut(at("approach")));
     const z = lerp(lerp(standoff * 1.6, standoff, easeInOut(at("approach"))), -depth, insert);
     // Held with the wire angled out to the hand, straightening as it slides down.
-    const lean = lerp(38, 12, down) * (1 - 0.6 * bite) * DEG;
+    const lean = (lerp(38, 22, down) - 6 * bite) * DEG;
     const pose: Pose = { position: [0, y, z], orientation: quatAxisAngle(X, -lean) };
     const pts = nutPoints(size);
     const from = place(pose, pts.swageTop), to = place(pose, pts.clipPoint);
@@ -243,9 +246,11 @@ export interface HornPlacementOptions {
 }
 
 export interface HornPlacementState {
-  /** Sling centreline, closed; circumference 2 × nominal length throughout. Webbing width runs along Z. */
+  /** Sling centreline, closed; circumference 2 × nominal length throughout. */
   sling: Vec3[];
-  /** Carabiner in the low point, narrow end up, gate away from the rock. */
+  /** Direction the webbing's width lies along at each point. */
+  slingAcross: Vec3[];
+  /** Carabiner in the low point, narrow end up, lying flat to the rock. */
   carabiner: Pose;
   tension: number;
 }
@@ -264,18 +269,31 @@ export function hornPlacement(progress: number, opts: HornPlacementOptions = {})
     const snug = hornSection(horn, half + 0.002).radius + thick;
     const top = lerp(snug * 1.75, snug, settle);
     const rod = carabinerPoints("offset-d").rodRadius + thick;
-    const loop = beltLoop(sling * 2, top, rod);
+    // Round the horn the webbing lies flat to it; on the way down each side makes
+    // a quarter turn, so that the carabiner hangs flat against the face.
+    const circumference = sling * 2;
+    const turned = (length: number) => {
+      const belt = beltLoop(length, top, rod);
+      const turns = belt.points.map(([, y]) => 90 * DEG * smoothstep(0.35, 0.95, -y / belt.drop));
+      return {
+        drop: belt.drop,
+        turns,
+        points: belt.points.map(([x, y], i): Vec3 => [x * Math.cos(turns[i]), y, x * Math.sin(turns[i])]),
+      };
+    };
+    const loop = turned(bisect((l) => polylineLength(turned(l).points, true) - circumference, circumference * 0.97, circumference * 1.05));
+    const low = rod + thick + 0.002; // rod centre off the rock at the bottom
     // Before it settles the loop hangs from its top edge; the last of the slack goes as it is weighted.
     const slack = 0.012 * (1 - pull) * (0.3 + 0.7 * (1 - settle));
     const cy = sec.centre[1] + (1 - raise) * -0.12 + (snug - top) * drop + slack * drop;
-    const points = loop.points.map(([x, y]): Vec3 => [x, y + cy, z]);
-    const rodAt: Vec3 = [0, cy - loop.drop, z];
-    const orientation = quatAxisAngle([0, 1, 0], -90 * DEG);
-    const carabiner: Pose = { position: vAdd(rodAt, quatRotate(orientation, vScale(narrowRod(), -1))), orientation };
+    const lowZ = Math.max(z, low);
+    const points = loop.points.map((p, i): Vec3 => [p[0], p[1] + cy, p[2] + lerp(z, lowZ, loop.turns[i] / (90 * DEG))]);
+    const across = loop.turns.map((a): Vec3 => [-Math.sin(a), 0, Math.cos(a)]);
+    const carabiner: Pose = { position: vAdd([0, cy - loop.drop, lowZ], vScale(narrowRod(), -1)), orientation: QUAT_IDENTITY };
     const holding = at("settle") < 1;
     const side = (s: 1 | -1) => grip([s * top, cy, z], [-s, 0, 0], [0, 1, 0.2], "grip");
     return {
-      state: { sling: points, carabiner, tension: pull },
+      state: { sling: points, slingAcross: across, carabiner, tension: pull },
       left: holding ? side(-1) : null,
       right: holding ? side(1) : grip(carabiner.position, [0, 0, -1], [0, -1, 0], "grip"),
     };

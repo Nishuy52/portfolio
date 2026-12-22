@@ -13,7 +13,7 @@
  * comes round to hang straight down exactly at full depth.
  *
  * DIMENSIONS are typical, not a maker's: tube Ø 17 mm, bore Ø 13 mm, thread
- * crest Ø 23 mm, pitch 6.5 mm, four teeth. Lengths follow the anchor
+ * crest Ø 22 mm, pitch 6.5 mm, four teeth. Lengths follow the anchor
  * engine's rack (13, 17, 22 cm) plus a 10 cm stubby.
  */
 
@@ -46,7 +46,7 @@ export function iceScrewSize(id: string | number): IceScrewSize {
 export const ICE_SCREW = {
   tubeRadius: 0.0085,
   boreRadius: 0.0065,
-  threadCrestRadius: 0.0115,
+  threadCrestRadius: 0.0112,
   pitch: 0.0065,
   /** The thread runs from just behind the teeth over this share of the length. */
   threadedFraction: 0.68,
@@ -125,7 +125,7 @@ export function buildIceScrewThreadGeometry(size: IceScrewSize): BufferGeometry 
   const span = size.length * threadedFraction;
   const turns = span / pitch;
   const n = Math.round(turns * 28);
-  const half = pitch * 0.2;
+  const half = pitch * 0.11;
   const pos: number[] = [];
   const index: number[] = [];
   for (let i = 0; i <= n; i++) {
@@ -137,10 +137,11 @@ export function buildIceScrewThreadGeometry(size: IceScrewSize): BufferGeometry 
     const z = from + t * span;
     const crest = tubeRadius + (threadCrestRadius - tubeRadius) * fade;
     const root = tubeRadius - 0.0003;
-    pos.push(root * c, root * s, z - half, crest * c, crest * s, z, root * c, root * s, z + half);
+    // The crest is doubled so the two flanks shade separately and its edge inks.
+    pos.push(root * c, root * s, z - half, crest * c, crest * s, z, crest * c, crest * s, z, root * c, root * s, z + half);
     if (i < n) {
-      const b = i * 3;
-      index.push(b, b + 3, b + 1, b + 3, b + 4, b + 1, b + 1, b + 4, b + 2, b + 4, b + 5, b + 2);
+      const b = i * 4;
+      index.push(b, b + 4, b + 1, b + 4, b + 5, b + 1, b + 2, b + 6, b + 3, b + 6, b + 7, b + 3);
     }
   }
   const geo = new BufferGeometry();

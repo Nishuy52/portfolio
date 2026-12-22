@@ -83,8 +83,8 @@ export class RopeSim {
     this.o = {
       gravity: opts.gravity ?? 9.81,
       damping: opts.damping ?? 1.6,
-      minBend: opts.minBend ?? 0.62,
-      bendStiffness: opts.bendStiffness ?? 0.12,
+      minBend: opts.minBend ?? 0.9,
+      bendStiffness: opts.bendStiffness ?? 0.3,
       friction: opts.friction ?? 0.35,
       substeps: opts.substeps ?? 6,
       iterations: opts.iterations ?? 3,
@@ -306,7 +306,11 @@ export class RopeSim {
     const { positions: P, invMass: W, rest } = this;
     const { minBend, bendStiffness } = this.o;
     const least = 2 * rest * minBend;
+    let r = 0;
     for (let i = 0; i + 2 < this.count; i++) {
+      // Over a carabiner the rope bends as tightly as the bar makes it.
+      while (r < this.rings.length && this.rings[r].at < i) r++;
+      if (r < this.rings.length && this.rings[r].at <= i + 2) continue;
       const a = i * 3, b = a + 6;
       const dx = P[b] - P[a], dy = P[b + 1] - P[a + 1], dz = P[b + 2] - P[a + 2];
       const d2 = dx * dx + dy * dy + dz * dz;

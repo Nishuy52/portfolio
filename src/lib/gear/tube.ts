@@ -23,8 +23,8 @@ export interface TubeOptions {
   section: TubeSection;
   radial?: number;
   closed?: boolean;
-  /** Flat sections: keep the frame normal near this direction. */
-  up?: Vec3;
+  /** Flat sections: the direction the width lies along, fixed or per point (webbing that twists). */
+  up?: Vec3 | readonly Vec3[];
   caps?: boolean;
   /** Metres of rope per unit of u (for the weave texture); default 1. */
   uScale?: number;
@@ -70,11 +70,11 @@ function writeTubeIndex(n: number, opts: TubeOptions, index: Uint32Array) {
       const a = i * ring + j;
       const b = (i + 1) * ring + j;
       index[k++] = a;
-      index[k++] = b;
       index[k++] = a + 1;
       index[k++] = b;
+      index[k++] = b;
+      index[k++] = a + 1;
       index[k++] = b + 1;
-      index[k++] = a + 1;
     }
   }
   if (!closed && (opts.caps ?? true)) {
@@ -145,14 +145,17 @@ export function writeTube(pts: ArrayLike<number>, n: number, opts: TubeOptions, 
     T[N0 + i * 3 + 2] = nz;
     return true;
   };
-  const up = opts.up;
-  if (!(up && setNormal(0, up[0], up[1], up[2]))) {
+  const hints = opts.up;
+  const hintAt = (i: number): Vec3 | undefined => (hints && typeof hints[0] !== "number" ? (hints as readonly Vec3[])[i] : (hints as Vec3 | undefined));
+  const first = hintAt(0);
+  if (!(first && setNormal(0, first[0], first[1], first[2]))) {
     const ax = Math.abs(T[0]), ay = Math.abs(T[1]), az = Math.abs(T[2]);
     if (ax <= ay && ax <= az) setNormal(0, 1, 0, 0);
     else if (ay <= az) setNormal(0, 0, 1, 0);
     else setNormal(0, 0, 0, 1);
   }
   for (let i = 1; i < n; i++) {
+    const up = hintAt(i);
     if (up && setNormal(i, up[0], up[1], up[2])) {
       // Keep the hinted normal continuous (no flip between neighbours).
       const dot =

@@ -385,3 +385,55 @@ export function camLobeAngleToEnter(size: CamSize, width: number): number {
   const d = camDims(size);
   return bisect((phi) => width / 2 - camHalfExtent(size, phi), 0, d.thetaMax);
 }
+
+/** Trigger bar: a boss that slides on the stem with a finger scoop each side, centred on the origin. */
+export function buildCamTriggerGeometry(size: CamSize): BufferGeometry {
+  const { triggerWidth: w, triggerHeight: h, stemRadius } = camDims(size);
+  const boss = stemRadius + 0.0032;
+  const s = new Shape();
+  const half = (m: 1 | -1) => {
+    s.quadraticCurveTo(m * w * 0.3, -h * 0.62, m * w * 0.5, -h * 0.14);
+    s.quadraticCurveTo(m * w * 0.53, h * 0.3, m * w * 0.46, h * 0.36);
+  };
+  s.moveTo(0, -h * 0.62);
+  half(1);
+  s.quadraticCurveTo(w * 0.26, -h * 0.1, boss, h * 0.42);
+  s.lineTo(boss * 0.8, h * 0.75);
+  s.lineTo(-boss * 0.8, h * 0.75);
+  s.lineTo(-boss, h * 0.42);
+  s.quadraticCurveTo(-w * 0.26, -h * 0.1, -w * 0.46, h * 0.36);
+  s.quadraticCurveTo(-w * 0.53, h * 0.3, -w * 0.5, -h * 0.14);
+  s.quadraticCurveTo(-w * 0.3, -h * 0.62, 0, -h * 0.62);
+  const depth = 2 * (stemRadius + 0.0022);
+  const geo = new ExtrudeGeometry(s, { depth, bevelEnabled: true, bevelSize: 0.0006, bevelThickness: 0.0006, bevelSegments: 1, curveSegments: 10 });
+  geo.translate(0, 0, -depth / 2);
+  return geo;
+}
+
+/** Block that joins the two axles to the stem, between the inner lobes. */
+export function buildCamTerminalGeometry(size: CamSize): BufferGeometry {
+  const d = camDims(size);
+  const half = d.axleSpacing / 2, r = d.axleRadius * 1.7;
+  const s = new Shape();
+  s.absarc(half, 0, r, -Math.PI * 0.35, Math.PI / 2, false);
+  s.absarc(-half, 0, r, Math.PI / 2, Math.PI * 1.35, false);
+  s.lineTo(-d.stemRadius * 1.5, -r * 2.6);
+  s.lineTo(d.stemRadius * 1.5, -r * 2.6);
+  const depth = Math.max(0.003, 2 * (d.lobeZ[1] - d.lobeThickness / 2) - 0.001);
+  const geo = new ExtrudeGeometry(s, { depth, bevelEnabled: false, curveSegments: 12 });
+  geo.translate(0, 0, -depth / 2);
+  return geo;
+}
+
+/** Thumb loop: the stem opening into a ring, starting and ending at the stem. */
+export function camThumbLoopPath(size: CamSize): Vec3[] {
+  const d = camDims(size);
+  const r = d.thumbRadius;
+  const pts: Vec3[] = [];
+  for (let i = 0; i <= 30; i++) {
+    const a = Math.PI / 2 + (Math.PI * 2 * i) / 30;
+    // Slightly taller than wide.
+    pts.push([r * Math.cos(a), d.thumbY + r * 1.12 * Math.sin(a), 0]);
+  }
+  return pts;
+}
