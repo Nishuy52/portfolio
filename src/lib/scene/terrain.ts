@@ -59,9 +59,20 @@ function angleDiff(a: number, b: number): number {
   return d;
 }
 
+/** Half the side of the square summit patch: a finer mesh (full quality
+ *  only) over the upper mountain, where the camera is close (P4–summit). */
+export const SUMMIT_PATCH_HALF = 110;
+/** Width of the band inside the patch edge over which the fine detail fades
+ *  out, so the patch meets the coarse mesh at the same height. */
+const PATCH_FADE = 30;
+
 export interface Terrain {
   /** Ground height at (x, z), in world units. Deterministic for a seed. */
   heightAt(x: number, z: number): number;
+  /** heightAt plus rock detail too small for the coarse mesh: extra ridged
+   *  octaves that grow with altitude, zero at the summit point and outside
+   *  the summit patch. Sampled only by the summit patch mesh. */
+  fineHeightAt(x: number, z: number): number;
   /** Low-frequency value in [-1, 1] used to wobble zone and snow edges. */
   jitterAt(x: number, z: number): number;
 }
@@ -125,10 +136,25 @@ export function createTerrain(seed: number = TERRAIN_SEED): Terrain {
   const nWarp = makeNoise2D(seed + 1);
   const nDetail = makeNoise2D(seed + 2);
   const nJitter = makeNoise2D(seed + 3);
+  const nFine = makeNoise2D(seed + 4);
   // Normalise so the summit sits at PEAK_HEIGHT whatever the noise did.
   const scale = PEAK_HEIGHT / rawHeight(n, nWarp, nDetail, 0, 0);
+  const heightAt = (x: number, z: number) => rawHeight(n, nWarp, nDetail, x, z) * scale;
   return {
-    heightAt: (x, z) => rawHeight(n, nWarp, nDetail, x, z) * scale,
+    heightAt,
+    fineHeightAt: (x, z) => {
+      const h = heightAt(x, z);
+      const edge = Math.max(Math.abs(x), Math.abs(z));
+      const w =
+        smoothstep(0.3, 0.8, h / PEAK_HEIGHT) *
+        smoothstep(SUMMIT_PATCH_HALF, SUMMIT_PATCH_HALF - PATCH_FADE, edge) *
+        (1 - Math.exp(-(x * x + z * z) / (2 * 5 * 5)));
+      if (w <= 0) return h;
+      // Buttresses and gullies (~11 units), then facets and steps (~3).
+      const fine =
+        (ridged(nFine, x * 0.09, z * 0.09, 2) - 0.5) * 7 + (ridged(nFine, x * 0.3 + 17, z * 0.3 - 5, 2) - 0.5) * 2.4;
+      return h + fine * w;
+    },
     jitterAt: (x, z) => fbm(nJitter, x * 0.03, z * 0.03, 2),
   };
 }

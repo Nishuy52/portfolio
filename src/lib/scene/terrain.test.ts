@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   PEAK_HEIGHT,
+  SUMMIT_PATCH_HALF,
   TERRAIN_SIZE,
   TERRAIN_ZONES,
   ZONE_BOUNDARIES,
@@ -47,6 +48,28 @@ describe("generated peak", () => {
     expect(gridCoordinate(-1)).toBeCloseTo(-TERRAIN_SIZE / 2);
     const step = 0.01;
     expect(gridCoordinate(step) - gridCoordinate(0)).toBeLessThan(gridCoordinate(1) - gridCoordinate(1 - step));
+  });
+
+  it("adds fine detail only inside the summit patch, meeting the coarse mesh at its edge", () => {
+    expect(terrain.fineHeightAt(0, 0)).toBeCloseTo(PEAK_HEIGHT, 6);
+    let maxDiff = 0;
+    for (let u = -1.2; u <= 1.2; u += 0.01) {
+      for (const [x, z] of [
+        [u * SUMMIT_PATCH_HALF, SUMMIT_PATCH_HALF],
+        [SUMMIT_PATCH_HALF, u * SUMMIT_PATCH_HALF],
+        [u * 300, -250],
+      ]) {
+        // On the patch edge and outside it the two agree exactly.
+        expect(terrain.fineHeightAt(x, z)).toBe(terrain.heightAt(x, z));
+      }
+      for (let v = -1; v <= 1; v += 0.05) {
+        const [x, z] = [u * SUMMIT_PATCH_HALF, v * SUMMIT_PATCH_HALF];
+        maxDiff = Math.max(maxDiff, Math.abs(terrain.fineHeightAt(x, z) - terrain.heightAt(x, z)));
+      }
+    }
+    // Detail, not a new landform: a few units on a 100-unit peak.
+    expect(maxDiff).toBeGreaterThan(0.5);
+    expect(maxDiff).toBeLessThan(6.5);
   });
 
   it("aims the camera at the face: radius shrinks to 0 at the summit", () => {

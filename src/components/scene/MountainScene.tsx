@@ -23,8 +23,8 @@ import {
 } from "@/lib/scene/scenePalette";
 import { type SceneConfig, createFrameMonitor, lowerDpr } from "@/lib/scene/sceneMode";
 import { RESTORE_TIMEOUT_MS, createContextLossTracker } from "@/lib/scene/contextLoss";
-import { createTerrain, gridCoordinate } from "@/lib/scene/terrain";
-import { applyPalette, createSkyMaterial, createTerrainMaterial } from "./materials";
+import { SUMMIT_PATCH_HALF, type Terrain, createTerrain, gridCoordinate } from "@/lib/scene/terrain";
+import { applyPalette, createPatchMaterial, createSkyMaterial, createTerrainMaterial } from "./materials";
 
 type WebGLConfig = Extract<SceneConfig, { kind: "webgl" }>;
 
@@ -36,21 +36,49 @@ const CROSSFADE_MS = 220;
 /** Camera damping (1/s). Low = weighty and deliberate (SPEC §3 motion). */
 const DAMPING = { smooth: 2.2, stepped: 3, static: 0 } as const;
 
-function buildTerrainGeometry(segments: number): BufferGeometry {
-  const terrain = createTerrain();
-  const geo = new PlaneGeometry(2, 2, segments, segments);
-  geo.rotateX(-Math.PI / 2);
+function finishTerrain(geo: BufferGeometry, terrain: Terrain, height: (x: number, z: number) => number) {
   const pos = geo.attributes.position;
   const jitter = new Float32Array(pos.count);
   for (let i = 0; i < pos.count; i++) {
-    const x = gridCoordinate(pos.getX(i));
-    const z = gridCoordinate(pos.getZ(i));
-    pos.setXYZ(i, x, terrain.heightAt(x, z), z);
+    const x = pos.getX(i);
+    const z = pos.getZ(i);
+    pos.setXYZ(i, x, height(x, z), z);
     jitter[i] = terrain.jitterAt(x, z);
   }
   geo.setAttribute("aJitter", new BufferAttribute(jitter, 1));
   geo.computeVertexNormals();
   geo.computeBoundingSphere();
+}
+
+/** The whole peak on the summit-dense grid. With a summit patch, the quads
+ *  lying entirely inside it are dropped (the patch draws there), so the two
+ *  meshes overlap by at most one coarse quad along the patch edge. */
+function buildTerrainGeometry(terrain: Terrain, segments: number, withPatch: boolean): BufferGeometry {
+  const geo = new PlaneGeometry(2, 2, segments, segments);
+  geo.rotateX(-Math.PI / 2);
+  const pos = geo.attributes.position;
+  for (let i = 0; i < pos.count; i++) pos.setXYZ(i, gridCoordinate(pos.getX(i)), 0, gridCoordinate(pos.getZ(i)));
+  if (withPatch) {
+    const inside = (i: number) =>
+      Math.abs(pos.getX(i)) < SUMMIT_PATCH_HALF && Math.abs(pos.getZ(i)) < SUMMIT_PATCH_HALF;
+    const index = geo.index!;
+    const kept: number[] = [];
+    // PlaneGeometry writes two triangles per quad, in order.
+    for (let t = 0; t < index.count; t += 6) {
+      const quad = Array.from({ length: 6 }, (_, k) => index.getX(t + k));
+      if (!quad.every(inside)) kept.push(...quad);
+    }
+    geo.setIndex(kept);
+  }
+  finishTerrain(geo, terrain, terrain.heightAt);
+  return geo;
+}
+
+/** Even, finer grid over the upper mountain with the extra rock detail. */
+function buildPatchGeometry(terrain: Terrain, segments: number): BufferGeometry {
+  const geo = new PlaneGeometry(SUMMIT_PATCH_HALF * 2, SUMMIT_PATCH_HALF * 2, segments, segments);
+  geo.rotateX(-Math.PI / 2);
+  finishTerrain(geo, terrain, terrain.fineHeightAt);
   return geo;
 }
 
@@ -133,19 +161,31 @@ function ClimbScene({ config, onReady, onSlow, onContextLost }: SceneProps) {
   const setFrameloop = useThree((s) => s.setFrameloop);
   const camera = useThree((s) => s.camera);
 
-  const geometry = useMemo(() => buildTerrainGeometry(config.segments), [config.segments]);
+  const terrain = useMemo(() => createTerrain(), []);
+  const withPatch = config.patchSegments > 0;
+  const geometry = useMemo(
+    () => buildTerrainGeometry(terrain, config.segments, withPatch),
+    [terrain, config.segments, withPatch],
+  );
+  const patchGeometry = useMemo(
+    () => (withPatch ? buildPatchGeometry(terrain, config.patchSegments) : null),
+    [terrain, config.patchSegments, withPatch],
+  );
   const terrainMaterial = useMemo(() => createTerrainMaterial(config.quality), [config.quality]);
+  const patchMaterial = useMemo(() => createPatchMaterial(terrainMaterial), [terrainMaterial]);
   const skyMaterial = useMemo(() => createSkyMaterial(), []);
   const skyGeometry = useMemo(() => new SphereGeometry(1500, 32, 16), []);
 
   useEffect(
     () => () => {
       geometry.dispose();
+      patchGeometry?.dispose();
       terrainMaterial.dispose();
+      patchMaterial.dispose();
       skyMaterial.dispose();
       skyGeometry.dispose();
     },
-    [geometry, terrainMaterial, skyMaterial, skyGeometry],
+    [geometry, patchGeometry, terrainMaterial, patchMaterial, skyMaterial, skyGeometry],
   );
 
   const skyRef = useRef<Mesh>(null);
@@ -277,6 +317,7 @@ function ClimbScene({ config, onReady, onSlow, onContextLost }: SceneProps) {
     <group name="climb-root">
       <mesh ref={skyRef} geometry={skyGeometry} material={skyMaterial} frustumCulled={false} renderOrder={-1} />
       <mesh name="peak" geometry={geometry} material={terrainMaterial} />
+      {patchGeometry && <mesh name="summit-patch" geometry={patchGeometry} material={patchMaterial} />}
     </group>
   );
 }

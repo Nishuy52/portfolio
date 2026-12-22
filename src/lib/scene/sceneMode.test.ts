@@ -5,7 +5,14 @@ const desktop = { webgl: true, reducedMotion: false, coarsePointer: false, small
 
 describe("selectSceneConfig", () => {
   it("gives desktops the full scene with a smooth camera and DPR capped at 1.5", () => {
-    expect(selectSceneConfig(desktop, 2)).toEqual({ kind: "webgl", quality: "full", motion: "smooth", segments: 260, maxDpr: 1.5 });
+    expect(selectSceneConfig(desktop, 2)).toEqual({
+      kind: "webgl",
+      quality: "full",
+      motion: "smooth",
+      segments: 260,
+      patchSegments: 220,
+      maxDpr: 1.5,
+    });
     expect(selectSceneConfig(desktop, 1)).toMatchObject({ maxDpr: 1 });
   });
 
@@ -18,7 +25,11 @@ describe("selectSceneConfig", () => {
     for (const k of ["coarsePointer", "smallViewport", "lowPower"] as const) {
       const c = selectSceneConfig({ ...desktop, [k]: true }, 3);
       expect(c, k).toMatchObject({ kind: "webgl", quality: "lite", motion: "stepped", maxDpr: 1 });
-      if (c.kind === "webgl") expect(c.segments).toBeLessThan(150);
+      // Lite stays light: coarser terrain and no summit patch.
+      if (c.kind === "webgl") {
+        expect(c.segments).toBeLessThan(150);
+        expect(c.patchSegments).toBe(0);
+      }
     }
   });
 

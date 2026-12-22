@@ -117,6 +117,14 @@ void main() {
   crevasse *= glacierBand * (1.0 - snowCover) * (1.0 - smoothstep(0.6, 1.4, cw));
   col = mix(col, uInk, crevasse * 0.45);
 
+  // Close up (full quality): pen hatching in the shade step, fading out
+  // before the strokes get dense enough to read as a tone.
+  float hx = (vWorld.x + vWorld.z) * 0.9 + vWorld.y * 0.6;
+  float hxw = fwidth(hx);
+  float hatch = 1.0 - smoothstep(0.25 * hxw, 0.9 * hxw, abs(fract(hx) - 0.5));
+  hatch *= (1.0 - smoothstep(0.2, 0.45, light)) * (1.0 - smoothstep(0.3, 0.7, hxw)) * uQuality;
+  col = mix(col, uInk, hatch * 0.22);
+
   // Topographic contours every 4 units, index contours every 20.
   float h = vWorld.y;
   float hw = fwidth(h);
@@ -127,6 +135,11 @@ void main() {
   float lines = max(contour * 0.65, index * mix(0.65, 1.0, uQuality));
   // Fade out where the lines would crowd into a tone (far away, grazing).
   lines *= 1.0 - smoothstep(0.7, 1.6, hw);
+  // Close up (full quality): faint minor contours every unit, so near
+  // faces read as drawn surfaces rather than flat fills.
+  float dm = abs(fract(h + 0.5) - 0.5);
+  float minor = (1.0 - smoothstep(0.3 * hw, 1.0 * hw, dm)) * (1.0 - smoothstep(0.12, 0.3, hw));
+  lines = max(lines, minor * 0.4 * uQuality);
   col = mix(col, uLine, lines * uLineAlpha);
 
   // Ink outline where the surface turns away from the eye (silhouettes,
@@ -200,6 +213,20 @@ export function createTerrainMaterial(quality: "full" | "lite"): ShaderMaterial 
       uZones: { value: new Vector4(mixedAt, glacierAt, glacierTop, iceAt) },
       uSummitZone: { value: summitAt },
     },
+  });
+}
+
+/** The summit patch's material: same shader and the very same uniforms
+ *  object (so applyPalette on `base` drives both), drawn with a small depth
+ *  offset towards the camera so it wins where it overlaps the coarse mesh. */
+export function createPatchMaterial(base: ShaderMaterial): ShaderMaterial {
+  return new ShaderMaterial({
+    vertexShader: terrainVertex,
+    fragmentShader: terrainFragment,
+    uniforms: base.uniforms,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -4,
   });
 }
 

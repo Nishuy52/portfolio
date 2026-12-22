@@ -33,6 +33,9 @@ export type SceneConfig =
       motion: "smooth" | "stepped" | "static";
       /** Grid resolution of the terrain mesh (quads per side). */
       segments: number;
+      /** Quads per side of the finer summit patch (terrain.ts
+       *  SUMMIT_PATCH_HALF), where the camera is close; 0 = no patch. */
+      patchSegments: number;
       /** Device-pixel-ratio cap; the frame monitor can go lower. */
       maxDpr: number;
     };
@@ -42,9 +45,9 @@ export function selectSceneConfig(env: SceneEnvironment, devicePixelRatio = 1): 
   const lite = env.coarsePointer || env.smallViewport || env.lowPower;
   const motion = env.reducedMotion ? "static" : lite ? "stepped" : "smooth";
   if (lite) {
-    return { kind: "webgl", quality: "lite", motion, segments: 110, maxDpr: Math.min(devicePixelRatio, 1) };
+    return { kind: "webgl", quality: "lite", motion, segments: 110, patchSegments: 0, maxDpr: Math.min(devicePixelRatio, 1) };
   }
-  return { kind: "webgl", quality: "full", motion, segments: 260, maxDpr: Math.min(devicePixelRatio, 1.5) };
+  return { kind: "webgl", quality: "full", motion, segments: 260, patchSegments: 220, maxDpr: Math.min(devicePixelRatio, 1.5) };
 }
 
 /** Lowest resolution the monitor will drop to. */
