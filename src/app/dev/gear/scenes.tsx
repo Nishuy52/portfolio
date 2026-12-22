@@ -11,7 +11,7 @@ import type { CarabinerKind, GateKind } from "@/lib/gear/carabiner";
 import { ROPE_BAR, alpineDraw, sportDraw } from "@/lib/gear/draw";
 import { HORN_EXAMPLES, hornPlacement, hornSections, type Horn } from "@/lib/gear/horn";
 import { ICE_SCREW_SIZES, iceScrewSize } from "@/lib/gear/iceScrew";
-import { DEG, clamp, lerp, quatRotate, vAdd, vScale } from "@/lib/gear/math";
+import { DEG, lerp, quatRotate, vAdd, vScale } from "@/lib/gear/math";
 import { NUT_SIZES, nutSeatOffset, nutSize } from "@/lib/gear/nut";
 import {
   alpineExtension,

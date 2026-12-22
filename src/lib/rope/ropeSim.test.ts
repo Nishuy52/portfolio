@@ -219,8 +219,8 @@ describe("RopeSim", () => {
           const d = near.map((p) => Math.hypot(p[1] - bar[1], p[2] - bar[2]) - top.ropeBar.radius - 0.00475);
           expect(Math.min(...d)).toBeGreaterThan(-0.0003);
           expect(Math.min(...d)).toBeLessThan(0.002);
-          // Where it bears on the bar it stays in the basket, clear of gate and spine.
-          for (const p of near.filter((q) => Math.abs(q[1] - bar[1]) < 0.01)) expect(Math.abs(p[0] - at[0])).toBeLessThan(0.014);
+          // While between the faces of the carabiner it stays in the basket, clear of gate and spine.
+          for (const p of near.filter((q) => Math.abs(q[2] - bar[2]) < 0.009)) expect(Math.abs(p[0] - at[0])).toBeLessThan(0.014);
           // Belayer's side behind the bar, leader's side in front of the plane once above it.
           expect(near[0][2]).toBeLessThan(bar[2]);
           expect(pts.find((p) => p[1] > at[1] + 0.06)![2]).toBeGreaterThan(bar[2] + 0.009);

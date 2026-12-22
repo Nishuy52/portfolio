@@ -94,7 +94,7 @@ export interface TautLoop {
   length: number;
 }
 
-const FREE = 16;
+const FREE = 48;
 
 /**
  * Wrap a strand from `bar` round the rock and back. `along` lies across the
