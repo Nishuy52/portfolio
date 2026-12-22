@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { MediaGallery } from "@/components/MediaGallery";
 import { MaybeTodo, Mdx } from "@/components/Mdx";
 import { Topo } from "@/components/Topo";
 import { getAllProjects, getProject, getProjectSlugs, pitchLabel } from "@/lib/content";
@@ -72,6 +73,8 @@ export default async function ProjectPage({ params }: PageProps<"/projects/[slug
 
       <div className={styles.body}>
         <Mdx source={body} />
+
+        <MediaGallery media={fm.media} />
 
         {fm.repos.length > 0 && (
           <section aria-labelledby="links-title" className={styles.links}>
