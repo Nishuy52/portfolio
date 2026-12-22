@@ -14,6 +14,8 @@
  * is thickness laid over the same rock.
  */
 
+import { HORNS, type HornForm, type HornShape, createHornForm } from "./horn";
+import { type Ice, createIce } from "./ice";
 import { type Vec3, clamp, clamp01, lerp, normalize3, smoothstep } from "./math";
 import { fbm, hash01, makeNoise2D } from "./noise";
 
@@ -65,10 +67,24 @@ export interface CrackFeature extends FeatureBase {
 }
 export interface HornFeature extends FeatureBase {
   kind: "horn";
-  /** Tip of the horn; a sling drops over it and seats at `position`. */
+  shape: HornShape;
+  /** Size at the sling line, and overall height, metres. */
+  width: number;
+  depth: number;
+  height: number;
+  /** Top of the horn: a sling drops over it. */
   tip: Vec3;
-  /** Radius at the base, metres. */
-  radius: number;
+  sling: {
+    /** Height of the sling line: the bottom of the notch. */
+    v: number;
+    /** Centre of the outline. */
+    centre: Vec3;
+    /** Clear space behind the horn at that height, metres. */
+    gap: number;
+    /** The rock's cross-section there: a closed convex polygon of points in
+     *  face metres, all at height `v`, anticlockwise seen from above. */
+    outline: readonly Vec3[];
+  };
 }
 export interface LedgeFeature extends FeatureBase {
   kind: "ledge";
@@ -86,6 +102,8 @@ export interface IceFeature extends FeatureBase {
   kind: "ice";
   /** Ice depth over the rock, metres. */
   thickness: number;
+  /** 0 = columns, edges or bubbly ice; 1 = plain solid ice, best for a screw. */
+  quiet: number;
 }
 export type FaceFeature = CrackFeature | HornFeature | LedgeFeature | BoltFeature | IceFeature;
 
@@ -144,13 +162,6 @@ const LEDGES: readonly { v: number; from: number; to: number; depth: number; bel
   { v: 24.5, from: -0.8, to: 1.5, depth: 0.26, belay: true },
 ];
 
-const HORNS: readonly { u: number; v: number; radius: number; height: number; lean: number }[] = [
-  { u: 0.42, v: 13.45, radius: 0.085, height: 0.24, lean: 0.25 },
-  { u: -0.6, v: 14.75, radius: 0.1, height: 0.26, lean: -0.15 },
-  { u: 0.62, v: 6.05, radius: 0.07, height: 0.17, lean: 0.1 },
-  { u: 0.55, v: 20.95, radius: 0.08, height: 0.2, lean: 0.3 },
-];
-
 /** Blank rock good enough for a bolt, clear of cracks and joints. */
 const BOLT_SITES: readonly { u: number; v: number; clearance: number }[] = [
   { u: 0.48, v: 22.7, clearance: 0.34 },
@@ -182,30 +193,6 @@ export interface Block {
   tiltV: number;
 }
 
-/** Ice curtain lattice, and one curtain: it hangs from the ice above, widest
- *  and proudest just above its rounded lower lip. */
-const LOBE_U = 0.36;
-const LOBE_V = 0.62;
-export interface IceLobe {
-  i: number;
-  j: number;
-  /** Middle of the lower lip. */
-  u: number;
-  v: number;
-  half: number;
-  height: number;
-  /** How far the lip stands out, metres. */
-  proud: number;
-  /** 0 = a rounded curtain, 1 = an icicle coming to a point. */
-  point: number;
-}
-/** v of a curtain's lower lip at x = -1..1 across it. */
-export function lobeLip(l: IceLobe, x: number): number {
-  const round = 0.62 * x * x + 0.55 * x ** 6;
-  const sharp = 2.4 * Math.abs(x) + 0.5 * x * x;
-  return l.v + l.half * lerp(round, sharp, l.point);
-}
-
 function toLattice(u: number, v: number): [number, number] {
   return [(u + SHEAR * v) / CELL_U, (v - 0.12 * u) / CELL_V];
 }
@@ -235,10 +222,10 @@ export interface Face {
   /** The block whose face covers (u, v). */
   blockAt(u: number, v: number): Block;
   block(i: number, j: number): Block;
-  /** Ice curtains whose lip is between two heights. */
-  lobesBetween(from: number, to: number): IceLobe[];
-  /** The curtain in front at (u, v), if any. */
-  lobeAt(u: number, v: number): IceLobe | null;
+  /** Shape of the ice, where there is any (ice.ts). */
+  readonly ice: Ice;
+  /** Horns as solids, in the same order as `horns` (for the mesh). */
+  readonly hornForms: readonly HornForm[];
   /** 1 where the rock is blank (bolt sites), fading to 0 outside. */
   blankAt(u: number, v: number): number;
   /** Everything within `radius` metres of (u, v), nearest first. */
@@ -368,75 +355,7 @@ export function createFace(seed: number = FACE_SEED): Face {
     return Math.max(headwall, smear);
   };
 
-  const lobes = new Map<number, IceLobe>();
-  const lobe = (i: number, j: number): IceLobe => {
-    const key = (i + 512) * 4096 + (j + 512);
-    const hit = lobes.get(key);
-    if (hit) return hit;
-    const r = (k: number) => hash01(i, j, seed + 300 + k);
-    const point = r(6) > 0.58 ? 0.45 + 0.55 * r(7) : 0.12 * r(7);
-    const half = LOBE_U * lerp(0.36 + 0.6 * r(0) * r(0), 0.14 + 0.16 * r(0), point > 0.4 ? 1 : 0);
-    const made: IceLobe = {
-      i,
-      j,
-      // Odd rows are offset, like overlapping tiles.
-      u: (i + (j & 1) * 0.5 + 0.5 * (r(1) - 0.5)) * LOBE_U,
-      v: (j + 0.9 * (r(2) - 0.5)) * LOBE_V,
-      half,
-      height: LOBE_V * (1.3 + 1.6 * r(3)),
-      proud: 0.045 + 0.1 * r(4) * r(4) + 0.03 * r(5) + (point > 0.4 ? 0.03 : 0),
-      point,
-    };
-    lobes.set(key, made);
-    return made;
-  };
-  /** Height of one curtain at (u, v); 0 outside it. */
-  const lobeHeight = (l: IceLobe, u: number, v: number): number => {
-    const x = (u - l.u) / l.half;
-    if (x <= -1 || x >= 1) return 0;
-    const above = v - lobeLip(l, x);
-    if (above <= 0) return 0;
-    const t = above / l.height;
-    if (t >= 1) return 0;
-    const lip = Math.sqrt(clamp01(above / 0.05));
-    return l.proud * Math.sqrt(1 - x * x) * lip * (1 - t) ** 1.4;
-  };
-  const eachLobe = (u: number, v: number, f: (l: IceLobe) => void) => {
-    const cj = Math.round(v / LOBE_V);
-    const ci = Math.round(u / LOBE_U);
-    for (let j = cj - 3; j <= cj + 1; j++) for (let i = ci - 2; i <= ci + 1; i++) f(lobe(i, j));
-  };
-  const lobeAt = (u: number, v: number): IceLobe | null => {
-    let best: IceLobe | null = null;
-    let top = 0.004;
-    eachLobe(u, v, (l) => {
-      const h = lobeHeight(l, u, v);
-      if (h > top) {
-        top = h;
-        best = l;
-      }
-    });
-    return best;
-  };
-  const lobesBetween = (from: number, to: number): IceLobe[] => {
-    const out: IceLobe[] = [];
-    for (let j = Math.floor(from / LOBE_V) - 1; j <= Math.ceil(to / LOBE_V) + 1; j++) {
-      for (let i = -Math.ceil(FACE_HALF_WIDTH / LOBE_U); i <= Math.ceil(FACE_HALF_WIDTH / LOBE_U); i++) {
-        const l = lobe(i, j);
-        if (l.v >= from && l.v < to) out.push(l);
-      }
-    }
-    return out;
-  };
-
-  /** Water ice: curtains hanging over one another on a gently bulging face. */
-  const iceRelief = (u: number, v: number): number => {
-    let drape = 0;
-    eachLobe(u, v, (l) => {
-      drape = Math.max(drape, lobeHeight(l, u, v));
-    });
-    return drape + 0.12 * nIce(u * 0.9 + 7, v * 0.45) + 0.006 * nIce(u * 7, v * 5);
-  };
+  const ice = createIce(seed + 300);
 
   const iceThicknessAt = (u: number, v: number): number => {
     const amount = iceAmount(u, v);
@@ -465,12 +384,12 @@ export function createFace(seed: number = FACE_SEED): Face {
 
   const hullHeightAt = (u: number, v: number): number => {
     const rock = rockHeight(u, v);
-    const ice = iceAmount(u, v);
+    const amount = iceAmount(u, v);
     let w = rock;
-    if (ice > 0) {
+    if (amount > 0) {
       const thick = iceThicknessAt(u, v);
-      const smooth = relief(u, v) + 0.06 + thick + iceRelief(u, v) * ice;
-      w = Math.max(rock * (1 - ice) + (relief(u, v) + 0.02) * ice + thick * 0.4, lerp(rock, smooth, ice));
+      const smooth = relief(u, v) + 0.06 + thick + ice.reliefAt(u, v) * amount;
+      w = Math.max(rock * (1 - amount) + (relief(u, v) + 0.02) * amount + thick * 0.4, lerp(rock, smooth, amount));
     }
     const s = snowAt(u, v);
     // Snow is a soft layer that rounds off what it covers.
@@ -517,15 +436,23 @@ export function createFace(seed: number = FACE_SEED): Face {
 
   const pointAt = (u: number, v: number, lift = 0): Vec3 => [u, v, hullHeightAt(u, v) + lift];
 
+  const hornForms = HORNS.map((h, i) => createHornForm(h, hullHeightAt, seed + 700 + i));
   const horns = HORNS.map((h, i): HornFeature => {
-    const position = pointAt(h.u, h.v, 0.02);
+    const form = hornForms[i];
+    const outline = form.ring(form.slingAt);
+    const size = (axis: 0 | 2) => Math.max(...outline.map((p) => p[axis])) - Math.min(...outline.map((p) => p[axis]));
+    const middle = (axis: 0 | 2) => (Math.max(...outline.map((p) => p[axis])) + Math.min(...outline.map((p) => p[axis]))) / 2;
     return {
       kind: "horn",
       id: `horn-${i}`,
-      position,
+      shape: h.shape,
+      position: pointAt(h.u, h.v),
       normal: normalAt(h.u, h.v),
-      tip: [h.u + h.lean * h.height, h.v + h.height, position[2] + h.height * 0.62],
-      radius: h.radius,
+      width: size(0),
+      depth: size(2),
+      height: form.tip[1] - form.ring(0)[0][1],
+      tip: form.tip,
+      sling: { v: h.v, centre: [middle(0), h.v, middle(2)], gap: form.gap, outline },
     };
   });
   const ledges = LEDGES.map((l, i): LedgeFeature => {
@@ -585,7 +512,7 @@ export function createFace(seed: number = FACE_SEED): Face {
           const thickness = iceThicknessAt(iu, iv);
           if (thickness < MIN_ICE) continue;
           push(
-            { kind: "ice", id: `ice@${iu.toFixed(1)},${iv.toFixed(1)}`, position: pointAt(iu, iv), normal: normalAt(iu, iv), thickness },
+            { kind: "ice", id: `ice@${iu.toFixed(1)},${iv.toFixed(1)}`, position: pointAt(iu, iv), normal: normalAt(iu, iv), thickness, quiet: ice.quietAt(iu, iv) },
             Math.hypot(iu - u, iv - v),
           );
         }
@@ -605,8 +532,8 @@ export function createFace(seed: number = FACE_SEED): Face {
     blockAt: (u, v) => nearest(u, v)[0],
     block,
     blankAt,
-    lobesBetween,
-    lobeAt,
+    ice,
+    hornForms,
     featuresNear,
     horns,
     ledges,

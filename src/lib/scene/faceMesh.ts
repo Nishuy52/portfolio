@@ -6,10 +6,12 @@
  * can be spread over idle frames. Pure and deterministic.
  */
 
-import { type Vec3, clamp01, lerp, lerp3, normalize3, smoothstep } from "./math";
+import { type Vec3, lerp, lerp3, normalize3, smoothstep } from "./math";
 import type { Surface } from "./mountain";
-import { hash01 } from "./noise";
-import { type Block, CRACK_COUNT, FACE_HALF_WIDTH, FACE_V, type Face, type HornFeature, fromLattice, lobeLip } from "./face";
+import { hash01, makeNoise2D } from "./noise";
+import type { HornForm } from "./horn";
+import { type IceCurtain, icicleRadius } from "./ice";
+import { type Block, CRACK_COUNT, FACE_HALF_WIDTH, FACE_V, type Face, fromLattice } from "./face";
 import { type StrokeArrays, StrokeBuilder } from "./strokes";
 
 /** Height of one chunk, metres. */
@@ -29,6 +31,8 @@ export interface FaceChunk {
 }
 
 const SEED = 4242;
+/** Slow variation along a stroke, about -1..1. */
+const wave = makeNoise2D(SEED);
 /** Strokes stop this far from the centre line; beyond it is never in view
  *  close enough to need them. */
 const INK_HALF_WIDTH = 4.3;
@@ -79,29 +83,95 @@ function columnsAt(face: Face, v: number, step: number): Column[] {
   return out;
 }
 
-/** A tapering, slightly crooked spike of rock standing off the wall. */
-function addHorn(h: HornFeature, out: { position: number[]; normal: number[]; cover: number[]; index: number[] }): void {
-  const RINGS = 6;
-  const SIDES = 9;
-  const base = out.position.length / 3;
-  const root: Vec3 = [h.position[0], h.position[1] - 0.05, h.position[2] - 0.08];
-  for (let r = 0; r <= RINGS; r++) {
-    const t = r / RINGS;
-    // Bends outwards first, then up.
-    const c: Vec3 = [
-      lerp(root[0], h.tip[0], t),
-      lerp(root[1], h.tip[1], Math.pow(t, 1.5)),
-      lerp(root[2], h.tip[2], Math.pow(t, 0.7)),
-    ];
-    const rad = h.radius * (1.25 - 1.05 * Math.pow(t, 1.2));
-    for (let s = 0; s < SIDES; s++) {
-      const a = (s / SIDES) * Math.PI * 2;
-      const lump = 0.82 + 0.36 * hash01(s, 0, SEED + Math.round(h.position[1] * 100)) + 0.12 * (hash01(s, r, SEED) - 0.5);
-      const n: Vec3 = normalize3([Math.cos(a), 0.35 * t - Math.sin(a) * 0.6, Math.sin(a) * 0.8]);
-      out.position.push(c[0] + Math.cos(a) * rad * lump, c[1] - Math.sin(a) * 0.6 * rad * lump, c[2] + Math.sin(a) * rad * 0.8 * lump);
-      out.normal.push(...n);
+interface MeshLists {
+  position: number[];
+  normal: number[];
+  cover: number[];
+  index: number[];
+}
+
+const cross = (a: Vec3, b: Vec3, c: Vec3): Vec3 => {
+  const [x1, y1, z1] = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+  const [x2, y2, z2] = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+  return normalize3([y1 * z2 - z1 * y2, z1 * x2 - x1 * z2, x1 * y2 - y1 * x2]);
+};
+
+const HORN_RINGS = [0, 0.12, 0.22, 0.32, 0.42, 0.55, 0.7, 0.84, 0.94, 1];
+
+/** A horn as a faceted solid, plus the dark gap that shows beside it. */
+function addHorn(face: Face, form: HornForm, out: MeshLists): void {
+  const rings = HORN_RINGS.map((t) => form.ring(t));
+  const facet = (pts: Vec3[], centre: Vec3) => {
+    const flat = cross(pts[0], pts[1], pts[2]);
+    const i = out.position.length / 3;
+    for (const p of pts) {
+      const away = normalize3([p[0] - centre[0], 0, p[2] - centre[2]]);
+      out.position.push(...p);
+      out.normal.push(...normalize3([lerp(flat[0], away[0], 0.35), flat[1], lerp(flat[2], away[2], 0.35)]));
       out.cover.push(-1, 0, 0);
-      if (r < RINGS) {
+    }
+    out.index.push(i, i + 1, i + 2);
+    if (pts.length === 4) out.index.push(i, i + 2, i + 3);
+  };
+  const n = rings[0].length;
+  const mid = (r: Vec3[]): Vec3 => [0, 1, 2].map((k) => r.reduce((a, p) => a + p[k], 0) / n) as Vec3;
+  for (let r = 0; r + 1 < rings.length; r++) {
+    for (let s = 0; s < n; s++) {
+      const q = (s + 1) % n;
+      facet([rings[r][s], rings[r][q], rings[r + 1][q], rings[r + 1][s]], mid(rings[r]));
+    }
+  }
+  const top = rings[rings.length - 1];
+  for (let s = 0; s < n; s++) facet([top[s], top[(s + 1) % n], form.tip], mid(top));
+
+  // The gap: solid dark on the wall just past the horn's edge, from the
+  // notch up, wider on the side away from the light. The horn is nearer the
+  // eye than the wall and hides part of it, a deep one more.
+  const depth = Math.max(...rings[4].map((p) => p[2])) - Math.min(...rings[4].map((p) => p[2]));
+  const shade = form.gap + 0.3 * depth;
+  for (const [side, reach] of [[-1, 0.5], [1, 1]] as const) {
+    const start = out.position.length / 3;
+    const LEVELS = 12;
+    for (let k = 0; k <= LEVELS; k++) {
+      const t = lerp(form.slingAt - 0.05, 0.97, k / LEVELS);
+      const ring = form.ring(t);
+      const edge = side < 0 ? Math.min(...ring.map((p) => p[0])) : Math.max(...ring.map((p) => p[0]));
+      const v = mid(ring)[1] - 0.25 * form.gap;
+      const open = reach * shade * smoothstep(0, 0.25, k / LEVELS) * (1 - 0.6 * smoothstep(0.7, 1, k / LEVELS));
+      for (const u of [edge - side * 0.03, edge + side * open * 0.5, edge + side * open]) {
+        const w = Math.max(face.hullHeightAt(u, v), face.hullHeightAt(u, v + 0.02), face.hullHeightAt(u, v - 0.02));
+        out.position.push(u, v, w + 0.01);
+        out.normal.push(0, 0, 1);
+        out.cover.push(-1, 0, 1);
+      }
+      if (k === LEVELS) break;
+      for (const c of [0, 1]) {
+        const i = start + k * 3 + c;
+        if (side > 0) out.index.push(i, i + 1, i + 4, i, i + 4, i + 3);
+        else out.index.push(i, i + 4, i + 1, i, i + 3, i + 4);
+      }
+    }
+  }
+}
+
+/** Icicles under a curtain edge: thin cones hanging clear of the ice. */
+function addIcicles(face: Face, c: IceCurtain, out: MeshLists): void {
+  const SIDES = 6;
+  const STEPS = 5;
+  for (const icicle of c.icicles) {
+    const e = face.ice.edgeAt(c, icicle.u);
+    if (e.strength < 0.3 || face.iceThicknessAt(icicle.u, e.v) < 0.1) continue;
+    const w = face.hullHeightAt(icicle.u, e.v + 0.04) - icicle.radius * 0.8;
+    const base = out.position.length / 3;
+    for (let r = 0; r <= STEPS; r++) {
+      const rad = icicleRadius(icicle, r / STEPS);
+      for (let s = 0; s < SIDES; s++) {
+        const a = (s / SIDES) * Math.PI * 2;
+        out.position.push(icicle.u + Math.cos(a) * rad, e.v + 0.04 - ((icicle.length + 0.04) * r) / STEPS, w - Math.sin(a) * rad);
+        out.normal.push(...normalize3([Math.cos(a), -0.1, -Math.sin(a)]));
+        out.cover.push(-1, 1, 0);
+        if (r === STEPS) continue;
+        // Rings go down here, so the winding is the reverse of a horn's.
         const [p, q] = [base + r * SIDES + s, base + r * SIDES + ((s + 1) % SIDES)];
         out.index.push(p, p + SIDES, q, q, p + SIDES, q + SIDES);
       }
@@ -122,7 +192,7 @@ function buildMesh(face: Face, from: number, to: number, detail: FaceDetail) {
     all.push(cols.map(({ u, inside }) => [u, v, inside === "lip" ? face.hullHeightAt(u, v) - 0.008 : face.heightAt(u, v)] as Vec3));
   }
   const nu = all[0].length;
-  const out = { position: [] as number[], normal: [] as number[], cover: [] as number[], index: [] as number[] };
+  const out: MeshLists = { position: [], normal: [], cover: [], index: [] };
   for (let r = 0; r <= rows; r++) {
     const row = all[r + 1];
     const v = from + r * dv;
@@ -142,7 +212,10 @@ function buildMesh(face: Face, from: number, to: number, detail: FaceDetail) {
       }
     }
   }
-  for (const h of face.horns) if (h.position[1] >= from && h.position[1] < to) addHorn(h, out);
+  face.horns.forEach((h, i) => {
+    if (h.sling.v >= from && h.sling.v < to) addHorn(face, face.hornForms[i], out);
+  });
+  for (const c of face.ice.curtainsBetween(from, to)) addIcicles(face, c, out);
   return out;
 }
 
@@ -395,68 +468,183 @@ function addLedges(b: StrokeBuilder, face: Face, from: number, to: number): void
   }
 }
 
-/** Ice: the lip of every curtain, flow lines running up from it, and a few
- *  scallops on the open surface. */
+/** Ice, drawn as water made it: long flow lines down the grooves between
+ *  columns, the odd overhanging edge, bubbly and shattered patches, and
+ *  nothing at all on the plain ice in between. */
 function addIce(b: StrokeBuilder, face: Face, from: number, to: number): void {
-  const isIce = (u: number, v: number) => face.iceThicknessAt(u, v) > 0.09 && face.snowAt(u, v) < 0 && Math.abs(u) < INK_HALF_WIDTH;
-  for (const l of face.lobesBetween(from, to)) {
-    if (!isIce(l.u, l.v)) continue;
-    const id = (l.i + 64) * 977 + (l.j + 64) * 7703;
-    const mine = (u: number, v: number) => {
-      const q = face.lobeAt(u, v);
-      return q !== null && q.i === l.i && q.j === l.j && isIce(u, v);
-    };
-    // The rounded lip, where no other curtain hangs over it.
+  const { ice } = face;
+  const isIce = (u: number, v: number) => Math.abs(u) < INK_HALF_WIDTH && face.iceThicknessAt(u, v) > 0.09 && face.snowAt(u, v) < -0.02;
+  if (![-3, -1.5, -0.5, 0, 0.5, 1.5, 3].some((u) => isIce(u, from) || isIce(u, (from + to) / 2) || isIce(u, to))) return;
+
+  /** Collects a stroke, lifting the pen where `width` is 0. */
+  const pen = (alpha: number) => {
     let run: Vec3[] = [];
     let widths: number[] = [];
-    const flush = () => {
-      if (run.length > 2) b.add(run, [0, 0, 1], { width: widths, alpha: 0.95 });
+    const lift = () => {
+      if (run.length > 2) b.add(run, [0, 0, 1], { width: widths, alpha });
       run = [];
       widths = [];
     };
-    for (let k = -11; k <= 11; k++) {
-      const x = k / 11.5;
-      const u = l.u + x * l.half;
-      const v = lobeLip(l, x) + 0.012;
-      if (!mine(u, v)) {
-        flush();
-        continue;
+    const to = (u: number, v: number, width: number) => {
+      if (width < 0.0008 || !isIce(u, v)) return lift();
+      run.push(face.pointAt(u, v, 0.003));
+      widths.push(width);
+    };
+    return { to, lift };
+  };
+
+  // Grooves: follow every zero of the column fields down the wall. All of it
+  // depends on (u, v) only, so lines carry on across chunks.
+  const DV = 0.05;
+  const DU = 0.035;
+  const rows = Math.round((to - from) / DV);
+  for (const scale of [0, 1] as const) {
+    let live: { u: number; p: ReturnType<typeof pen> }[] = [];
+    for (let r = 0; r <= rows; r++) {
+      const v = from + (r * (to - from)) / rows;
+      const crossings: number[] = [];
+      let g0 = ice.grooveAt(scale, -INK_HALF_WIDTH, v);
+      for (let u = -INK_HALF_WIDTH + DU; u < INK_HALF_WIDTH; u += DU) {
+        const g = ice.grooveAt(scale, u, v);
+        if (g0 < 0 !== g < 0) crossings.push(u - DU * (g / (g - g0)));
+        g0 = g;
       }
-      run.push(face.pointAt(u, v, 0.004));
-      widths.push((0.0035 + 0.075 * l.proud) * (1 - 0.75 * x * x) * (0.8 + 0.4 * hash01(id, k + 20, SEED)));
+      const next: typeof live = [];
+      for (const u of crossings) {
+        const k = live.findIndex((l) => Math.abs(l.u - u) < 0.055);
+        const line = k >= 0 ? live.splice(k, 1)[0] : { u, p: pen(0.92) };
+        line.u = u;
+        const quiet = ice.quietAt(u, v);
+        // Pressure swells and dies along the line; minor grooves come and go.
+        const press = 0.5 + 0.5 * wave(u * 0.8 + scale * 9, v * 0.55);
+        const width =
+          scale === 0
+            ? 0.0125 * smoothstep(0.12, 0.8, press) * (1 - 0.75 * quiet)
+            : 0.0066 * smoothstep(0.42, 0.85, press) * (1 - smoothstep(0.1, 0.55, quiet));
+        line.p.to(u, v, width);
+        next.push(line);
+      }
+      live.forEach((l) => l.p.lift());
+      live = next;
     }
-    flush();
-    // Flow lines up from the lip, closer together towards the sides where
-    // the curtain turns away.
-    const lines = 7;
-    for (let k = 0; k < lines; k++) {
-      const s = (k + 0.5 + 0.5 * (hash01(id, k, SEED) - 0.5)) / lines;
-      const x = Math.sin((s - 0.5) * Math.PI) * 0.93;
-      const edge = Math.abs(x);
-      const len = l.height * (0.12 + 0.5 * hash01(id, k + 40, SEED) * (0.5 + edge));
-      const v0 = lobeLip(l, x) + 0.02 + 0.05 * hash01(id, k + 50, SEED);
-      const pts: Vec3[] = [];
-      for (let q = 0; q <= 6; q++) {
-        const v = v0 + (len * q) / 6;
-        const u = l.u + x * l.half * (1 - 0.12 * (q / 6)) + 0.006 * (hash01(id + k, q, SEED) - 0.5);
-        if (!mine(u, v)) break;
-        pts.push(face.pointAt(u, v, 0.003));
+    live.forEach((l) => l.p.lift());
+  }
+
+  // Runnels: long hairlines between them, following the same streams.
+  for (let k = -150; k <= 150; k++) {
+    const s = k * 0.037 + 0.03 * (hash01(k, 1, SEED) - 0.5);
+    const weight = hash01(k, 2, SEED);
+    const p = pen(0.7);
+    for (let r = 0; r <= rows; r += 2) {
+      const v = from + (r * (to - from)) / rows;
+      const u = ice.streamAt(s, v);
+      const quiet = ice.quietAt(u, v);
+      const on = wave(k * 3.71, v * 0.42) - 0.12 - 0.55 * quiet;
+      p.to(u, v, on > 0 ? (0.003 + 0.003 * weight) * smoothstep(0, 0.2, on) : 0);
+    }
+    p.lift();
+  }
+
+  // Overhanging edges: one open, uneven line each, and a few strokes that
+  // show the swell above it.
+  for (const c of ice.curtainsBetween(from, to)) {
+    const N = Math.ceil((2 * c.half) / 0.03);
+    const edge = pen(0.95);
+    for (let k = 0; k <= N; k++) {
+      const u = c.u - c.half + (2 * c.half * k) / N;
+      const e = ice.edgeAt(c, u);
+      const broken = smoothstep(-0.35, 0.05, wave(u * 2.1, c.id * 0.17));
+      edge.to(u, e.v + 0.008, (0.004 + 0.075 * c.drop) * e.strength * broken);
+    }
+    edge.lift();
+    const contours = Math.round(1 + 3 * hash01(c.id, 3, SEED));
+    for (let q = 0; q < contours; q++) {
+      const up = c.height * (0.12 + 0.2 * q + 0.08 * hash01(c.id, 10 + q, SEED));
+      const at = (hash01(c.id, 20 + q, SEED) - 0.5) * 1.1;
+      const reach = 0.12 + 0.3 * hash01(c.id, 30 + q, SEED);
+      const line = pen(0.6);
+      for (let k = 0; k <= 10; k++) {
+        const x = at + reach * (k / 5 - 1);
+        const u = c.u + c.half * x;
+        const e = ice.edgeAt(c, u);
+        line.to(u, e.v + up - 0.05 * c.half * (k / 5 - 1) ** 2, 0.0052 * e.strength * Math.sin((Math.PI * (k + 0.5)) / 11));
       }
-      if (pts.length < 3) continue;
-      const n = normalize3([x * 0.9, -0.15, 1]);
-      b.add(pts.reverse(), n, { width: 0.0045 + 0.003 * edge, rank: 0.1 + 0.75 * hash01(id, k + 60, SEED) - 0.25 * edge, alpha: 0.85 });
+      line.lift();
     }
   }
-  // Dinner-plates and pocks: short arcs on the open ice.
-  for (let k = 0; k < (to - from) * 9; k++) {
-    const id = Math.round(from * 10) * 31 + k;
-    const u = -3 + 6 * hash01(id, 7, SEED);
+
+  // Bubbly ice: short curls, any way up, thick on the ground where it is.
+  for (let k = 0; k < (to - from) * 260; k++) {
+    const id = Math.round(from * 10) * 977 + k;
+    const u = INK_HALF_WIDTH * (2 * hash01(id, 7, SEED) - 1);
     const v = lerp(from, to, hash01(id, 8, SEED));
-    const len = 0.03 + 0.07 * hash01(id, 9, SEED);
-    if (!isIce(u, v) || !isIce(u + len, v)) continue;
-    const pts: Vec3[] = [-2, -1, 0, 1, 2].map((s) => face.pointAt(u + (len * s) / 2, v - 0.3 * len * (1 - (s / 2) ** 2), 0.003));
-    b.add(pts, [0, 0, 1], { width: 0.0045, alpha: 0.6 });
+    if (ice.cauliflowerAt(u, v) < 0.15 + 0.7 * hash01(id, 9, SEED)) continue;
+    const size = 0.012 + 0.05 * hash01(id, 10, SEED) ** 2;
+    const turn = Math.PI * (0.1 + 0.8 * hash01(id, 11, SEED)) + (hash01(id, 12, SEED) > 0.8 ? Math.PI : 0);
+    const arc = Math.PI * (0.35 + 0.5 * hash01(id, 13, SEED));
+    const curl = pen(0.8);
+    for (let q = 0; q <= 6; q++) {
+      const a = turn + arc * (q / 6 - 0.5);
+      curl.to(u + Math.cos(a) * size, v + Math.sin(a) * size * 0.8, 0.005 * Math.sin((Math.PI * (q + 0.6)) / 7.2));
+    }
+    curl.lift();
   }
+
+  // Shattered spots, as if something hit it: a few crooked cracks.
+  for (let k = 0; k < Math.round(to - from); k++) {
+    const id = Math.round(from * 10) * 331 + k;
+    if (hash01(id, 14, SEED) > 0.6) continue;
+    const u = 2.6 * (2 * hash01(id, 15, SEED) - 1);
+    const v = lerp(from, to, hash01(id, 16, SEED));
+    const n = 3 + Math.floor(3 * hash01(id, 17, SEED));
+    let a = Math.PI * 2 * hash01(id, 18, SEED);
+    for (let q = 0; q < n; q++) {
+      a += (Math.PI * 2 * (0.5 + hash01(id, 20 + q, SEED))) / n;
+      const len = 0.05 + 0.22 * hash01(id, 30 + q, SEED) ** 2;
+      const crack = pen(0.8);
+      for (let m = 0; m <= 5; m++) {
+        const kink = 0.3 * (hash01(id + q, 40 + m, SEED) - 0.5);
+        crack.to(u + Math.cos(a + kink) * len * (m / 5 + 0.06), v + Math.sin(a + kink) * len * (m / 5 + 0.06), 0.0055 * (1 - 0.8 * (m / 5)));
+      }
+      crack.lift();
+    }
+  }
+}
+
+/** Pen work on a horn: its corners, its rim, and hatching on the side turned
+ *  away from the light. */
+function addHornInk(b: StrokeBuilder, form: HornForm, block: boolean, id: number): void {
+  const ts = HORN_RINGS.filter((t) => t >= 0.2);
+  const rings = ts.map((t) => form.ring(t));
+  const n = rings[0].length;
+  const out = (p: Vec3, by: number): Vec3 => [p[0], p[1], p[2] + by];
+  const low = rings[1];
+  for (let s = 0; s < n; s++) {
+    const [p, q] = [low[s], low[(s + 1) % n]];
+    const facing = normalize3([p[2] - q[2], 0, q[0] - p[0]]);
+    // Corners seen from the front, not all the way down.
+    const prev = low[(s + n - 1) % n];
+    const before = normalize3([prev[2] - p[2], 0, p[0] - prev[0]]);
+    if (facing[2] + before[2] > 0.25 && (block || hash01(id, s, SEED) > 0.35)) {
+      const from = hash01(id, s + 20, SEED) > 0.5 ? 1 : 0;
+      b.add(rings.slice(from).map((r) => out(r[s], 0.002)).reverse(), normalize3([facing[0] + before[0], 0, facing[2] + before[2]]), { width: block ? 0.0085 : 0.006, alpha: 0.9 });
+    }
+    if (facing[2] < 0.12) continue;
+    // Hatching across the facet, slanting down.
+    const size = Math.hypot(q[0] - p[0], q[2] - p[2]);
+    const lines = Math.max(3, Math.round((rings[rings.length - 1][s][1] - low[s][1]) / 0.028));
+    for (let k = 0; k < lines; k++) {
+      const h = hash01(id * 7 + s, k + 40, SEED);
+      const t = lerp(0.3, 0.97, (k + 0.6 * h) / lines);
+      const [r0, r1] = [form.ring(t), form.ring(Math.max(0.2, t - Math.min(0.16, size * 0.9)))];
+      const reach = 0.45 + 0.5 * hash01(id * 7 + s, k + 90, SEED);
+      const a = out(lerp3(r0[s], r0[(s + 1) % n], 0.05), 0.002);
+      const z = out(lerp3(r1[s], r1[(s + 1) % n], 0.05 + 0.9 * reach), 0.002);
+      b.add([a, lerp3(a, z, 0.5), z], facing, { width: 0.0048, rank: 0.1 + 0.8 * h, alpha: 0.9 });
+    }
+  }
+  const top = form.ring(1);
+  for (let s = 0; s < n; s++) b.add([out(top[s], 0.003), out(lerp3(top[s], top[(s + 1) % n], 0.5), 0.003), out(top[(s + 1) % n], 0.003)], [0, 0.4, 1], { width: 0.0075, alpha: 0.95 });
 }
 
 function drawInk(face: Face, from: number, to: number, detail: FaceDetail): StrokeArrays {
@@ -473,16 +661,9 @@ function drawInk(face: Face, from: number, to: number, detail: FaceDetail): Stro
   addLedges(b, face, from, to);
   addIce(b, face, from, to);
   addCracks(b, face, from, to);
-  for (const h of face.horns) {
-    if (h.position[1] < from || h.position[1] >= to) continue;
-    // Shading down the side of the horn away from the light.
-    for (let k = 0; k < 7; k++) {
-      const x = -0.6 + 0.2 * k;
-      const foot: Vec3 = [h.position[0] + h.radius * x, h.position[1] - 0.02, h.position[2] + h.radius * 0.75];
-      const top = lerp3(foot, h.tip, clamp01(0.35 + 0.5 * hash01(k, 1, SEED)));
-      b.add([top, lerp3(top, foot, 0.5), foot], [x, 0, 1], { width: 0.0045, alpha: 0.9 });
-    }
-  }
+  face.horns.forEach((h, i) => {
+    if (h.sling.v >= from && h.sling.v < to) addHornInk(b, face.hornForms[i], h.shape === "block", i + 1);
+  });
   return b.build();
 }
 

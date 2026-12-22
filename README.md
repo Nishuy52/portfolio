@@ -94,7 +94,7 @@ peak is not a real mountain.
 - **Trail and climber** (`trail`, `figure`): dashed from the valley to the summit. The
   climber walks the approach and the glacier, climbs the rest, and stops about
   three-quarters of the way up.
-- **Close-up face** (`face`, `faceMesh`): one 40 m wall in metres, `u` across, `v` up,
+- **Close-up face** (`face`, `horn`, `ice`, `faceMesh`): one 40 m wall in metres, `u` across, `v` up,
   height out of the wall. Rock (P1-P2), mixed (P3-P4), ice (P5).
 - **Camera plan** (`journey`): a pure function of scroll progress, so it reverses exactly.
   Wide approach, fly in before P1, first person to P3, wide across the glacier, first
