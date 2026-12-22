@@ -11,6 +11,7 @@
 
 import { type CrackFeature, FACE_V, type Face, type HornFeature, WALL_BREAK } from "./face";
 import type { HornShape } from "./horn";
+import { addBlockInk } from "./blockInk";
 import { type Vec3, clamp, lerp, normalize3, smoothstep } from "./math";
 import { fbm, hash01, makeNoise2D, ridged } from "./noise";
 import type { Drawing } from "./scenery";
@@ -68,25 +69,39 @@ interface BoxSpec {
   bottom: number;
   top: number;
   seed: number;
+  /** The side that is broken rock; the other is one wall of a crack. */
+  broken: "left" | "right";
 }
 
-/** A squared block. Its sides stay true planes, so the gap between two of
- *  them is exactly the crack the features describe. */
+/** A broken block. The side towards the crack stays a true plane, so the gap
+ *  between two of them is exactly the crack the features describe; the rest
+ *  is stepped and leaning, and falls away on top. */
 function box(b: BoxSpec): Solid {
   const h = (k: number) => hash01(k, b.seed, SEED) - 0.5;
   const chamfer = 0.05 + 0.05 * hash01(9, b.seed, SEED);
   const ring = (t: number): Vec3[] => {
-    const [l, r] = [lerp(b.left[0], b.left[1], t), lerp(b.right[0], b.right[1], t)];
+    let [l, r] = [lerp(b.left[0], b.left[1], t), lerp(b.right[0], b.right[1], t)];
+    // Steps in the outer side: each level stands further in than the last.
+    const level = Math.round(t * 10);
+    const inset = (r - l) * (0.34 * t ** 1.4 * (0.6 + h(3)) + 0.16 * (hash01(level, b.seed + 7, SEED) - 0.3) * Math.min(1, t * 3));
+    if (b.broken === "left") l += inset;
+    else r -= inset;
+    const out = 0.16 * hash01(level, b.seed + 17, SEED) * Math.min(1, t * 3);
+    const [fl, fr] = b.broken === "left" ? [out, 0] : [0, out];
     const lean = 0.1 * t;
     const [f, k] = [b.front + lean * 0.4 + 0.03 * h(1), b.back - lean];
     const y = lerp(b.bottom, b.top, t);
     const c = chamfer;
-    const slope = (x: number) => (t > 0.9 ? 0.16 * h(2) * ((x - l) / (r - l) - 0.5) : 0);
+    const fall = (b.top - b.bottom) * (0.1 + 0.14 * hash01(12, b.seed, SEED));
+    const slope = (x: number, s: number) => {
+      const away = (b.broken === "left" ? r - x : x - l) / (r - l);
+      return -fall * smoothstep(0.55, 1, t) * (away + 0.3 * h(2) * (1 - (s - f) / (k - f)));
+    };
     // Anticlockwise from above: along the back towards -x, then the front.
-    return ([[r, k + c], [r - c, k], [l + c, k], [l, k + c], [l, f + 0.004], [l + c * 0.3, f], [r - c * 0.3, f], [r, f + 0.004]] as const).map(([x, s]) => [x, y + slope(x), RIDGE_START.z - s] as Vec3);
+    return ([[r, k + c], [r - c, k], [l + c, k], [l, k + c], [l, f + fl + 0.004], [l + c * 0.3 + fl * 0.6, f + fl * 0.3], [r - c * 0.3 - fr * 0.6, f + fr * 0.3], [r, f + fr + 0.004]] as const).map(([x, s]) => [x, y + slope(x, s), RIDGE_START.z - s] as Vec3);
   };
   const m = middleOf(ring(1));
-  return { id: b.id, ring: (t) => orient(ring(t)), tip: [m[0], m[1] + 0.05, m[2]], levels: [0, 0.35, 0.7, 0.93, 1] };
+  return { id: b.id, ring: (t) => orient(ring(t)), tip: [m[0], m[1] + 0.05, m[2]], levels: [0, 0.2, 0.42, 0.62, 0.8, 0.93, 1] };
 }
 
 /** Anticlockwise seen from above (x right, z towards the viewer = down). */
@@ -230,8 +245,8 @@ export function createRidge(): Ridge {
     // Extend the taper down into the ground.
     const below = Math.max(0.004, half(0) - (taper * sink) / 2);
     solids.push(
-      box({ id: `${id}-l`, left: [x - l * 1.08, x - l], right: [x - below, x - half(1)], front: s, back: s + depth, bottom: bottom - sink, top: bottom + height, seed }),
-      box({ id: `${id}-r`, left: [x + below, x + half(1)], right: [x + r * 1.08, x + r], front: s, back: s + depth, bottom: bottom - sink, top: bottom + height * 0.93, seed: seed + 1 }),
+      box({ id: `${id}-l`, left: [x - l * 1.08, x - l], right: [x - below, x - half(1)], front: s, back: s + depth, bottom: bottom - sink, top: bottom + height, seed, broken: "left" }),
+      box({ id: `${id}-r`, left: [x + below, x + half(1)], right: [x + r * 1.08, x + r], front: s, back: s + depth, bottom: bottom - sink, top: bottom + height * 0.93, seed: seed + 1, broken: "right" }),
     );
     for (let y = 0.2; y < height * 0.88; y += 0.2) {
       const t = (y + sink) / (height + sink);
@@ -275,7 +290,7 @@ export function createRidge(): Ridge {
     const crackEdge: [number, number] = [outer + side * width * 0.7, outer + side * width];
     const far: [number, number] = [outer + side * 0.85, outer + side * 0.75];
     const pairs = side < 0 ? [{ left: [outer, outer] as [number, number], right: inner }, { left: far, right: crackEdge }] : [{ left: inner, right: [outer, outer] as [number, number] }, { left: crackEdge, right: far }];
-    pairs.forEach((p, k) => solids.push(box({ id: `notch-${side < 0 ? "left" : "right"}-${k}`, ...p, ...spec, top: spec.top - k * 0.35, front: spec.front + k * 0.02, seed: 60 + k + (side + 1) * 2 })));
+    pairs.forEach((p, k) => solids.push(box({ id: `notch-${side < 0 ? "left" : "right"}-${k}`, ...p, ...spec, top: spec.top - k * 0.35, front: spec.front + k * 0.02, seed: 60 + k + (side + 1) * 2, broken: side < 0 ? "left" : "right" })));
     for (let y = 0.4; y < NOTCH.height - 0.5; y += 0.2) {
       const w = lerp(width * 0.7, width, y / (NOTCH.height - 0.35));
       cracks.push({ kind: "crack", id: `last-belay-crack-${side < 0 ? "left" : "right"}@${y.toFixed(1)}`, position: [outer + (side * w) / 2, floor + y, zOf(NOTCH_AT + 0.02)], normal: [0, 0, 1], width: w, depth: 0.9, orientation: [0, 1], taper: -(width * 0.3) / (NOTCH.height - 0.35), flare: 0 });
@@ -293,13 +308,13 @@ export function createRidge(): Ridge {
     levels: [0, 0.08, 0.2, 0.38, 0.54, 0.7, 0.86, 0.95, 1],
     ring: (t) =>
       Array.from({ length: facets }, (_, k) => {
-        const a = ((k + 0.5 + 0.3 * (hash01(k, 77, SEED) - 0.5)) / facets) * Math.PI * 2;
+        const a = ((k + 0.5 + 0.75 * (hash01(k, 77, SEED) - 0.5)) / facets) * Math.PI * 2;
         const [c, s] = [Math.cos(a), Math.sin(a)];
         const y = chockY + (t - 0.5) * STONE.height;
         // Never into the walls: they are its limit at every height.
         const reach = Math.min(half * (0.55 + 0.45 * profile(t)) * 1.02, wallAt(1, y - floor) - 0.001);
         const round = (v: number) => Math.sign(v) * Math.abs(v) ** 0.72;
-        return [round(c) * reach, y, zOf(chockS) - round(s) * (STONE.depth / 2) * profile(t) ** 0.6 * (0.94 + 0.08 * hash01(k, 78, SEED))];
+        return [round(c) * reach, y, zOf(chockS) - round(s) * (STONE.depth / 2) * profile(t) ** 0.6 * (0.8 + 0.22 * hash01(k, 78, SEED))];
       }),
     tip: [0.02, chockY + STONE.height / 2 + 0.015, zOf(chockS)],
   };
@@ -394,6 +409,9 @@ function dressing(): Solid[] {
   return out;
 }
 
+/** Half the width of the broken rock along the top. */
+const CREST = 1.7;
+
 export function drawRidge(ridge: Ridge, face: Face, detail: number): Drawing {
   const mesh = emptyMesh();
   const b = new StrokeBuilder();
@@ -428,13 +446,42 @@ export function drawRidge(ridge: Ridge, face: Face, detail: number): Drawing {
     const off = (0.3 + (6 + 0.5 * s) * hash01(i, 23, SEED) ** 1.4) * side;
     const x = crestX(s) + off;
     const n = normalAt(x, s);
-    if (snowAt(x, s, n) > -0.04) continue;
+    if (snowAt(x, s, n) > -0.04 || (Math.abs(off) < CREST && s < 24)) continue;
     const size = 0.09 + 0.028 * (s + Math.abs(off));
     const len = size * (0.8 + 1.8 * hash01(i, 24, SEED));
     const l = Math.hypot(n[0], n[2]) || 1;
     const pts = [0, 1, 2, 3].map((k) => lift(x + (n[0] / l) * len * n[1] * (k / 3), s - (n[2] / l) * len * n[1] * (k / 3)));
     b.add(pts, n, { width: 0.0035 + 0.0013 * (s + Math.abs(off)) * (0.6 + 0.8 * hash01(i, 25, SEED)), rank: 1.1 * hash01(i, 26, SEED) - 0.22, alpha: 0.9 });
   }
+
+  // It is dark inside the cracks.
+  const lines = new Map<string, CrackFeature[]>();
+  for (const c of ridge.cracks) {
+    const id = c.id.split("@")[0];
+    lines.set(id, [...(lines.get(id) ?? []), c]);
+  }
+  for (const line of lines.values()) {
+    addGrid(2, line.length, (i, j) => {
+      const { position: p, width, taper } = line[j];
+      // The first strip reaches down to the ground.
+      const down = j === 0 ? 0.5 : 0;
+      return { p: [p[0] + (i - 0.5) * (width + taper * down), p[1] - down, p[2] - 0.05], cover: [-1, 0, 1] };
+    }, mesh);
+  }
+
+  // The crest itself, underfoot: cracked blocks.
+  addBlockInk(b, {
+    cell: 0.62,
+    tall: 0.8,
+    shear: 0.15,
+    wide: CREST,
+    high: 24,
+    width: 0.012,
+    seed: SEED + 5,
+    at: (off, s) => lift(crestX(s) + off, s),
+    normal: (off, s) => normalAt(crestX(s) + off, s),
+    keep: (off, s) => s > 0.1 && snowAt(crestX(s) + off, s, normalAt(crestX(s) + off, s)) < -0.04,
+  });
 
   for (const solid of [...ridge.solids, ...dressing()]) {
     const rings = solid.levels.map((t) => solid.ring(t));
@@ -457,10 +504,11 @@ function inkSolid(b: StrokeBuilder, rings: Vec3[][], id: string): void {
     const r = rings[1][(k + n - 1) % n];
     const outward = facetNormal(p, q, rings[2][(k + 1) % n]);
     const before = facetNormal(r, p, rings[2][k]);
-    if (outward[2] + before[2] > 0.1 || Math.abs(outward[0] - before[0]) > 1) {
-      b.add(rings.slice(1).map((ring) => ring[k]).reverse(), normalize3([outward[0] + before[0], 0.1, outward[2] + before[2]]), { width: w(0.0085), alpha: 0.9 });
+    const seam = !id.includes("chockstone") || hash01(k, 79, SEED) > 0.45;
+    if (seam && outward[2] + before[2] > 0.1 || (seam && Math.abs(outward[0] - before[0]) > 1)) {
+      b.add(rings.slice(1).map((ring) => ring[k]).reverse(), normalize3([outward[0] + before[0], 0.1, outward[2] + before[2]]), { width: w(0.0065), alpha: 0.9 });
     }
-    b.add([top[k], [lerp(top[k][0], top[(k + 1) % n][0], 0.5), top[k][1], lerp(top[k][2], top[(k + 1) % n][2], 0.5)], top[(k + 1) % n]], [0, 0.8, 0.6], { width: w(0.009), alpha: 0.95 });
+    b.add([top[k], [lerp(top[k][0], top[(k + 1) % n][0], 0.5), top[k][1], lerp(top[k][2], top[(k + 1) % n][2], 0.5)], top[(k + 1) % n]], [0, 0.8, 0.6], { width: w(0.0068), alpha: 0.95 });
     if (outward[2] < 0.05 && Math.abs(outward[0]) < 0.5) continue;
     const size = Math.hypot(q[0] - p[0], q[2] - p[2]);
     const tall = top[k][1] - rings[0][k][1];
@@ -477,7 +525,7 @@ function inkSolid(b: StrokeBuilder, rings: Vec3[][], id: string): void {
       const t = 0.12 + (0.85 * (i + h)) / lines;
       const reach = 0.35 + 0.6 * hash01(seed + k, i + 60, SEED);
       const fall = Math.min(0.3, (size / tall) * 0.7);
-      b.add([at(t, 0.04), at(t - fall * reach * 0.5, 0.04 + reach * 0.45), at(t - fall * reach, 0.04 + reach * 0.9)], outward, { width: w(0.0052), rank: 1.05 * h - 0.12, alpha: 0.9 });
+      b.add([at(t, 0.04), at(t - fall * reach * 0.5, 0.04 + reach * 0.45), at(t - fall * reach, 0.04 + reach * 0.9)], outward, { width: w(0.004), rank: 1.05 * h - 0.12, alpha: 0.9 });
     }
   }
 }

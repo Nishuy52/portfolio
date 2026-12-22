@@ -367,7 +367,7 @@
   backdrop-filter: none;
 }
 
-:global(html[data-journey="walk"]) .glacier .panel > svg {
+:global(html[data-journey="walk"]) .glacier .panel > :not(.panelBody) {
   display: none;
 }
 

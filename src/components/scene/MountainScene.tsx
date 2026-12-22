@@ -29,7 +29,7 @@ import { type SceneConfig, createFrameMonitor, lowerDpr } from "@/lib/scene/scen
 import { RESTORE_TIMEOUT_MS, createContextLossTracker } from "@/lib/scene/contextLoss";
 import { type Draftsman, createDraftsman } from "@/lib/scene/draftsman";
 import type { MountainDrawing } from "@/lib/scene/mountain";
-import { VALLEY_SUNRISE, WIDE_LIGHT, sunAt, wideSunrise } from "@/lib/scene/sun";
+import { VALLEY_SUNRISE, sunAt, wideSunrise } from "@/lib/scene/sun";
 import { trailFrom } from "@/lib/scene/trail";
 import type { JourneyLayout } from "@/lib/scene/viewMode";
 import { viewerHeight } from "@/lib/scene/scenery";
@@ -399,8 +399,7 @@ function Journey({
       if (live) zenith = live;
       busy = true;
     }
-    applyPalette(uniforms, palette, zenith, sunAt(tod, sunriseFor(s.firstPerson, width, height), s.firstPerson ? undefined : WIDE_LIGHT));
-    uniforms.uDiscSize.value = s.firstPerson ? 0.04 : 0.027;
+    applyPalette(uniforms, palette, zenith, sunAt(tod, sunriseFor(s.firstPerson, width, height), !s.firstPerson));
     // The dome travels with the camera so it never parallaxes.
     skyRef.current?.position.copy(camera.position);
 

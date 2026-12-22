@@ -518,6 +518,7 @@ export function applyPalette(u: SceneUniforms, p: ScenePalette, zenith: string, 
   u.uSunDir.value.set(...sun.direction);
   u.uDisc.value.set(...sun.disc);
   u.uDiscStrength.value = sun.discStrength;
+  u.uDiscSize.value = sun.discSize;
   u.uSunHeight.value = sun.elevation;
   u.uDawn.value = p.dawn;
   u.uBlush.value = p.blush;

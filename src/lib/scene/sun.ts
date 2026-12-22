@@ -47,6 +47,8 @@ export interface Sun {
   elevation: number;
   /** 0..1: how clearly the disc is drawn; it pales into the day. */
   discStrength: number;
+  /** Its radius, radians: larger than life. */
+  discSize: number;
 }
 
 function towards(bearing: number, up: number): Vec3 {
@@ -61,13 +63,14 @@ function slerp(a: Vec3, b: Vec3, t: number): Vec3 {
   return [0, 1, 2].map((i) => (a[i] * Math.sin((1 - t) * angle) + b[i] * Math.sin(t * angle)) / s) as Vec3;
 }
 
-/** The sun at `tod`, rising `bearing` degrees left of -z. */
-export function sunAt(tod: number, bearing: number, light = bearing): Sun {
+/** The sun at `tod`, rising `bearing` degrees left of -z; `wide` for the view
+ *  of the whole mountain. */
+export function sunAt(tod: number, bearing: number, wide = false): Sun {
   const up = elevation(tod);
   const over = clamp01((tod - OVER_TOP) / (1 - OVER_TOP));
   const from = (b: number) => (over > 0 ? slerp(towards(b, elevation(OVER_TOP)), NOON, over ** 1.1) : towards(b, up));
   const disc = from(bearing);
-  const lit = from(light);
+  const lit = wide ? from(WIDE_LIGHT) : disc;
   // Before dawn the moon lights the snow; the coming light takes over.
   const dawn = smoothstep(0.12, 0.2, tod);
   return {
@@ -75,6 +78,7 @@ export function sunAt(tod: number, bearing: number, light = bearing): Sun {
     direction: dawn >= 1 ? lit : normalize3([0, 1, 2].map((i) => lerp(MOON[i], lit[i], dawn)) as Vec3),
     elevation: Math.asin(disc[1]),
     discStrength: smoothstep(-2.6, -1.2, up) * (1 - smoothstep(0.52, 0.66, tod)),
+    discSize: wide ? 0.027 : 0.04,
   };
 }
 

@@ -6,6 +6,7 @@
  */
 
 import { type Face, WALL_BREAK } from "./face";
+import { addBlockInk } from "./blockInk";
 import { type Vec3, lerp, normalize3, smoothstep } from "./math";
 import { fbm, hash01, makeNoise2D, ridged } from "./noise";
 import type { Drawing } from "./scenery";
@@ -114,28 +115,32 @@ export function drawGlacier(face: Face, detail: number): GlacierDrawing {
     b.add(near, [0, 1, 0], { width: press(0.075), alpha: 0.95 });
   }
 
-  /* Wind marks on the snow, sparse; longer and fainter further off. */
-  for (let i = 0; i < 520 / detail; i++) {
+  /* Sastrugi: the wind cuts the snow in short curved lips, in patches. */
+  for (let i = 0; i < 900 / detail; i++) {
     const z = -1 - (WALL_BREAK.setback - 3) * hash01(i, 11, SEED);
     const x = (hash01(i, 12, SEED) - 0.5) * (14 + 1.5 * -z);
-    const len = 0.5 + 2.6 * hash01(i, 13, SEED) ** 2;
-    const pts = [0, 1, 2, 3, 4].map((k): Vec3 => {
-      const [px, pz] = [x + len * (k / 4 - 0.5), z + 0.16 * n1(k * 0.8, i) + 0.12 * len * (k / 4 - 0.5)];
+    if (n2(x * 0.16, z * 0.13) < 0.05) continue;
+    const len = 0.25 + 1.5 * hash01(i, 13, SEED) ** 2;
+    const bow = 0.3 * len * (hash01(i, 17, SEED) - 0.2);
+    const pts = [0, 1, 2, 3, 4, 5].map((k): Vec3 => {
+      const t = k / 5 - 0.5;
+      const [px, pz] = [x + len * t, z + bow * (1 - 4 * t * t) + 0.35 * len * t + 0.05 * n1(k * 0.8, i)];
       return [px, snowHeightAt(px, pz) + 0.02, pz];
     });
-    b.add(pts, [0, 1, 0], { width: 0.02 + 0.014 * hash01(i, 14, SEED), alpha: 0.55 });
+    const w = 0.012 + 0.014 * hash01(i, 14, SEED);
+    b.add(pts, [0, 1, 0], { width: pts.map((_, k) => w * (0.3 + 0.7 * Math.sin((Math.PI * (k + 0.6)) / 6.2))), alpha: 0.6 });
   }
-  /* Long swells, as contour lines. */
-  for (let i = 0; i < 26; i++) {
-    const z = -3 - i * 2.4 - hash01(i, 15, SEED);
-    const x0 = (hash01(i, 16, SEED) - 0.5) * 40;
+  /* Long swells, broken contour lines that wander with the snow. */
+  for (let i = 0; i < 20; i++) {
+    const z = -5 - i * 3 - 1.5 * hash01(i, 15, SEED);
+    const x0 = (hash01(i, 16, SEED) - 0.5) * 60;
     const pts: Vec3[] = [];
-    for (let k = 0; k <= 16; k++) {
-      const x = x0 + (k - 8) * (0.9 + 0.05 * -z);
-      const pz = z + 0.9 * n2(x * 0.09, i);
+    for (let k = 0; k <= 24; k++) {
+      const x = x0 + (k - 12) * (0.6 + 0.035 * -z);
+      const pz = z + 2.6 * n2(x * 0.11, i * 1.7) + 0.5 * n1(x * 0.5, i);
       pts.push([x, snowHeightAt(x, pz) + 0.02, pz]);
     }
-    b.add(pts, [0, 1, 0], { width: 0.028, alpha: 0.5 });
+    b.add(pts, [0, 1, 0], { width: pts.map((p, k) => 0.026 * smoothstep(-0.25, 0.35, n1(p[0] * 0.3, i * 3.1)) * Math.sin((Math.PI * (k + 0.2)) / 24.4)), alpha: 0.45 });
   }
 
   drawHeadwall(mesh, b, detail);
@@ -166,34 +171,28 @@ function drawHeadwall(mesh: ReturnType<typeof emptyMesh>, b: StrokeBuilder, deta
     const p = headwallPoint(x, h);
     return [p[0], p[1], p[2] + 0.06];
   };
-  // Hatching: coarse over the whole wall, finer near the route, where the
-  // climber walks right up to it.
+  const bare = (x: number, h: number) => h > 0.1 && h < skyline(x) - 0.6 && headwallIce(x, h) < 0.3 && snowAt(x, h, normalAt(x, h)) < -0.05;
+  // Broken blocks, as on the wall that is climbed: coarse over the whole
+  // face, finer near the route, where the climber walks right up to it.
   const passes = [
-    { n: 5200, wide: 105, high: 56, size: 1, width: 0.05 },
-    { n: 1500, wide: 17, high: 17, size: 0.4, width: 0.022 },
-    { n: 1100, wide: 6, high: 7, size: 0.17, width: 0.008 },
+    { cell: 7.5, wide: 100, high: 56, width: 0.085, inner: 15 },
+    { cell: 2.6, wide: 26, high: 22, width: 0.034, inner: 7 },
+    { cell: 0.95, wide: 8, high: 9, width: 0.013, inner: 0 },
   ];
-  passes.forEach(({ n, wide, high, size, width }, pass) => {
-    for (let i = 0; i < n / detail; i++) {
-      const id = i + pass * 10007;
-      const x = (hash01(id, 21, SEED) - 0.5) * 2 * wide;
-      const h = high * hash01(id, 22, SEED);
-      if (h > skyline(x) - 0.6) continue;
-      const nn = normalAt(x, h);
-      const ice = headwallIce(x, h);
-      if (ice > 0.3 || snowAt(x, h, nn) > -0.05) continue;
-      const len = size * (0.8 + 2.4 * hash01(id, 23, SEED));
-      const lean = (nn[0] > 0 ? 0.3 : -0.3) + 0.3 * (hash01(id, 24, SEED) - 0.5);
-      const pts = [0, 1, 2, 3].map((k) => lift(x + lean * len * (k / 3), Math.max(0, h - len * (k / 3))));
-      b.add(pts, nn, { width: width * (0.7 + 0.6 * hash01(id, 25, SEED)), rank: hash01(id, 26, SEED) * 1.1 - 0.22, alpha: 0.9 });
-      // Joints now and then.
-      if (hash01(id, 27, SEED) < 0.16) {
-        const w = size * (0.8 + 2.2 * hash01(id, 28, SEED));
-        const joint = [0, 1, 2, 3].map((k) => lift(x + w * (k / 3), h + 0.25 * size * (hash01(id, 30 + k, SEED) - 0.5)));
-        b.add(joint, [0, 0, 1], { width: width * 1.5, alpha: 0.9 });
-      }
-    }
-  });
+  passes.forEach(({ cell, wide, high, width, inner }, pass) =>
+    addBlockInk(b, {
+      cell,
+      tall: cell * 1.35,
+      shear: 0.22,
+      wide,
+      high,
+      width,
+      seed: SEED + pass,
+      at: lift,
+      normal: () => [0, 0.1, 1],
+      keep: (x, h) => bare(x, h) && Math.hypot(x, h) > inner,
+    }),
+  );
   // Ice: long lines that keep to the same few grooves.
   for (let i = 0; i < 240; i++) {
     const x0 = -5 + 22 * hash01(i, 41, SEED);
