@@ -253,6 +253,10 @@
   max-width: none;
 }
 
+.baseActions {
+  margin-top: var(--space-5);
+}
+
 .caseLink {
   font-weight: 600;
   text-underline-offset: 0.25em;
@@ -307,6 +311,11 @@
 .lead li {
   padding-top: var(--space-4);
   border-top: 1px dashed color-mix(in srgb, var(--text-muted) 55%, transparent);
+}
+
+/* Linked from /knowledge as /#also-built-<slug>; land below the fixed nav. */
+.alsoItem {
+  scroll-margin-top: var(--space-8);
 }
 
 .alsoTitle,

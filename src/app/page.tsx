@@ -190,6 +190,11 @@ export default function Home() {
                   <dd>{about.frontmatter.languages.join(" · ")}</dd>
                 </div>
               </dl>
+              <p className={`${styles.actions} ${styles.baseActions}`}>
+                <Link href="/knowledge" className={styles.caseLink}>
+                  All modules by semester<span aria-hidden="true"> →</span>
+                </Link>
+              </p>
             </div>
           </div>
         </section>
@@ -208,7 +213,7 @@ export default function Home() {
               <h2 id="glacier-title">Also built</h2>
               <ul className={styles.alsoBuilt}>
                 {alsoBuilt.map((a) => (
-                  <li key={a.slug}>
+                  <li key={a.slug} id={`also-built-${a.slug}`} className={styles.alsoItem}>
                     <h3 className={styles.alsoTitle}>
                       {a.link ? (
                         <a href={a.link} target="_blank" rel="noopener">

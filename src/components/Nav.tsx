@@ -11,6 +11,7 @@ import styles from "./Nav.module.css";
  */
 const LINKS = [
   { href: "/", label: "My journey", within: (p: string) => p.startsWith("/projects/") },
+  { href: "/knowledge", label: "Knowledge", within: () => false },
   {
     href: "/basecamp",
     label: "Basecamp",

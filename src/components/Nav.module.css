@@ -9,6 +9,7 @@
 }
 
 .nav {
+  max-width: 100%;
   pointer-events: auto;
   padding: var(--space-2) var(--space-4);
   border-radius: 999px;
@@ -21,6 +22,8 @@
 
 .list {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
   align-items: center;
   gap: var(--space-2);
   margin: 0;
@@ -42,6 +45,7 @@
 }
 
 .link {
+  white-space: nowrap;
   color: inherit;
   text-decoration: none;
   padding: var(--space-1) var(--space-1);
@@ -56,4 +60,29 @@
 .link[aria-current] {
   text-decoration: underline;
   text-underline-offset: 0.3em;
+}
+
+/* Five links must fit one line down to 360px wide. */
+@media (max-width: 30rem) {
+  .header {
+    padding-inline: var(--space-2);
+  }
+
+  .nav {
+    padding: var(--space-2) var(--space-3);
+  }
+
+  .list,
+  .item {
+    gap: var(--space-1);
+  }
+
+  .list {
+    font-size: var(--step--2);
+    letter-spacing: 0;
+  }
+
+  .link {
+    padding-inline: 0;
+  }
 }

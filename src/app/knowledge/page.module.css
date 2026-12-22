@@ -1,0 +1,168 @@
+/* Knowledge: a guidebook page on the fixed paper/day state, like the
+   case studies. */
+
+.page {
+  max-width: 52rem;
+  margin: 0 auto;
+  padding: var(--space-9) var(--space-5) var(--space-9);
+}
+
+.header {
+  position: relative;
+  overflow: hidden;
+  border-radius: var(--radius);
+  border: 1px solid color-mix(in srgb, var(--text-muted) 35%, transparent);
+  background: var(--surface);
+}
+
+.headerBody {
+  position: relative;
+  z-index: 1;
+  padding: var(--space-6);
+}
+
+.header h1 {
+  font-size: var(--step-5);
+  margin-bottom: var(--space-4);
+}
+
+.back {
+  font-family: var(--font-mono), ui-monospace, monospace;
+  font-size: var(--step--1);
+  margin-bottom: var(--space-5);
+}
+
+.back a {
+  text-underline-offset: 0.25em;
+}
+
+.eyebrow {
+  font-size: var(--step--1);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--accent);
+  margin-bottom: var(--space-2);
+}
+
+.index {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  margin: var(--space-4) 0 0;
+  padding: var(--space-4) 0 0;
+  list-style: none;
+  border-top: 1px dashed color-mix(in srgb, var(--text-muted) 55%, transparent);
+  font-size: var(--step--1);
+}
+
+.index a {
+  text-underline-offset: 0.25em;
+}
+
+.body {
+  padding: var(--space-5) var(--space-6) 0;
+}
+
+.semester {
+  scroll-margin-top: var(--space-9);
+}
+
+.semester h2 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-4);
+  font-size: var(--step-3);
+  margin-top: var(--space-7);
+  margin-bottom: var(--space-4);
+}
+
+.where {
+  color: var(--accent);
+  font-size: var(--step--1);
+  font-weight: 400;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.modules {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: var(--space-4);
+}
+
+.module {
+  padding-top: var(--space-3);
+  border-top: 1px dashed color-mix(in srgb, var(--text-muted) 55%, transparent);
+}
+
+.moduleTitle {
+  font-size: var(--step-1);
+  margin: 0 0 var(--space-1);
+  overflow-wrap: anywhere;
+}
+
+.code {
+  color: var(--accent);
+  font-size: 0.85em;
+  font-weight: 600;
+  margin-right: var(--space-1);
+}
+
+.tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  margin: 0 0 var(--space-1);
+  color: var(--text-muted);
+  font-size: var(--step--2);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.takeaway {
+  margin: 0;
+}
+
+.related {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+  margin: var(--space-2) 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--step--1);
+}
+
+.related a {
+  font-weight: 600;
+  text-underline-offset: 0.25em;
+}
+
+.continuing {
+  margin: var(--space-4) 0 0;
+  padding-top: var(--space-3);
+  border-top: 1px dashed color-mix(in srgb, var(--text-muted) 55%, transparent);
+  color: var(--text-muted);
+  font-size: var(--step--1);
+}
+
+@media (max-width: 40rem) {
+  .page {
+    padding-inline: var(--space-3);
+  }
+
+  .headerBody {
+    padding: var(--space-5) var(--space-4);
+  }
+
+  .header h1 {
+    font-size: var(--step-4);
+  }
+
+  .body {
+    padding-inline: var(--space-2);
+  }
+}
