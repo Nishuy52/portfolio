@@ -1,5 +1,7 @@
 .climb {
   position: relative;
+  /* The hero plate's feather runs past the edge on small screens. */
+  overflow-x: clip;
   --station: 3rem;
   --gutter: var(--space-5);
 }
@@ -20,8 +22,9 @@
    when the scene behind could get too bright for it (very tall viewports,
    where the hero is still in view past the night hold): its opacity is
    heroScrimAt(tod) from lib/timeOfDay.ts, proven by scenePalette.test.ts.
-   Every glyph sits inside the plate's box (inset below), where the opacity
-   is exactly --hero-scrim; only the soft shadow outside it feathers out. */
+   Every glyph sits inside the text box, where the opacity is exactly
+   --hero-scrim; outside it a mask fades the plate to nothing over
+   --feather, so it has no edge. */
 .heroText {
   position: relative;
   isolation: isolate;
@@ -32,13 +35,18 @@
 }
 
 .heroText::before {
+  --feather: 9rem;
+  /* Eased, or the ends of the ramp show as lines. */
+  --fade: transparent, rgb(0 0 0 / 0.1) calc(0.25 * var(--feather)), rgb(0 0 0 / 0.5) calc(0.55 * var(--feather)),
+    rgb(0 0 0 / 0.9) calc(0.82 * var(--feather)), #000 calc(var(--feather) - 0.5rem);
   content: "";
   position: absolute;
-  inset: calc(-1 * var(--space-4));
+  inset: calc(-1 * var(--feather));
   z-index: -1;
-  border-radius: var(--space-4);
   background: var(--surface);
-  box-shadow: 0 0 var(--space-6) var(--space-2) var(--surface);
+  mask-image: linear-gradient(to right, var(--fade)), linear-gradient(to left, var(--fade)),
+    linear-gradient(to bottom, var(--fade)), linear-gradient(to top, var(--fade));
+  mask-composite: intersect;
   opacity: var(--hero-scrim, 0);
   pointer-events: none;
 }
@@ -63,7 +71,7 @@
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-3);
-  margin: var(--space-5) 0 var(--space-7);
+  margin: var(--space-5) 0 0;
 }
 
 .buttonPrimary,
@@ -97,27 +105,6 @@
   transform: translateY(-1px);
   text-decoration: underline;
   text-underline-offset: 0.25em;
-}
-
-.routeIndex ol {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1) var(--space-4);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  font-size: var(--step--1);
-}
-
-.routeIndex a {
-  color: var(--text-muted);
-  text-decoration: none;
-  padding: var(--space-1) 0;
-}
-
-.routeIndex a:hover {
-  color: var(--accent);
-  text-decoration: underline;
 }
 
 /* ---------- The route: a dashed topo line with a station per segment ---------- */
@@ -416,6 +403,15 @@
 
   .hero h1 {
     font-size: var(--step-5);
+  }
+
+  /* The peak shows above the text instead of behind it. */
+  .hero {
+    justify-content: flex-end;
+  }
+
+  .heroText::before {
+    --feather: 5rem;
   }
 
   .stationMark {

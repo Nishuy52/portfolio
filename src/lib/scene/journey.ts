@@ -165,9 +165,9 @@ function direction(azimuth: number, elevation: number): Vec3 {
 }
 
 /** Lens shift for a viewport: the content column is left-aligned from about
- *  1250px, and fills the width on small screens. */
+ *  1050px, and fills the width on small screens. */
 export function lensShift(width: number): number {
-  return 0.58 * smoothstep(820, 1250, width);
+  return 0.58 * smoothstep(768, 1050, width);
 }
 
 export interface StagePlacement {

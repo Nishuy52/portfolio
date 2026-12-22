@@ -33,18 +33,6 @@ const PITCH_GEAR: Record<number, { terrain: string; protection: string }> = {
 /** Pitches before the glacier crossing; the rest follow it. */
 const PITCHES_BEFORE_GLACIER = 3;
 
-const ROUTE_INDEX = [
-  { href: "#base", label: "Base" },
-  { href: "#p1", label: "P1" },
-  { href: "#p2", label: "P2" },
-  { href: "#p3", label: "P3" },
-  { href: "#glacier", label: "Glacier" },
-  { href: "#p4", label: "P4" },
-  { href: "#p5", label: "P5" },
-  { href: "#on-lead", label: "On lead" },
-  { href: "#still-climbing", label: "Still climbing" },
-];
-
 function Station({ mark, label }: { mark: string; label?: string }) {
   return (
     <div className={styles.station} aria-hidden="true">
@@ -153,15 +141,6 @@ export default function Home() {
               Contact
             </Link>
           </p>
-          <nav aria-label="Route" className={styles.routeIndex}>
-            <ol className="mono">
-              {ROUTE_INDEX.map((r) => (
-                <li key={r.href}>
-                  <a href={r.href}>{r.label}</a>
-                </li>
-              ))}
-            </ol>
-          </nav>
         </div>
       </section>
 
@@ -264,7 +243,7 @@ export default function Home() {
           </div>
         </section>
 
-        <section 
+        <section
           id="still-climbing"
           className={styles.segment}
           aria-labelledby="still-climbing-title"
