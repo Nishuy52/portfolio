@@ -102,6 +102,9 @@ export interface ClimbPlan {
   steps: readonly ClimbStep[];
   /** t in 0..1 over the whole climb. */
   sample(t: number): ClimbState;
+  /** How far each gear step's work has got: 0 before it, 1 once placed. Drive
+   *  the gear's own timeline with it to keep the piece in the hand. */
+  gear(t: number): { step: number; work: number }[];
 }
 
 const X = new Vector3(1, 0, 0);
@@ -146,6 +149,9 @@ const DEFAULT_HARNESS: Record<Side, RigidPose> = {
   left: { position: new Vector3(-0.3, -0.72, 0.62), quaternion: axis(Y, 80).multiply(axis(X, 10)) },
   right: { position: new Vector3(0.3, -0.72, 0.62), quaternion: axis(Y, -80).multiply(axis(X, 10)) },
 };
+
+/** The part of a gear step spent working, between putting the tool away and taking it up. */
+const GEAR_WORK = [0.16, 0.84] as const;
 
 const settle = (t: number) => Math.exp(-7 * t) * Math.cos(26 * t);
 
@@ -317,7 +323,7 @@ export function planClimb(steps: readonly ClimbStep[], opts: ClimbOptions): Clim
     const { hand } = m;
     const from = m.before[hand];
     const none = { impact: 0, load: 0, lift: 0 };
-    const [A, B] = [0.16, 0.84]; // away, work, back
+    const [A, B] = GEAR_WORK; // away, work, back
     const belt = beltAt(m);
 
     // The tool on its own path; a planted tool just stays where it is.
@@ -378,7 +384,11 @@ export function planClimb(steps: readonly ClimbStep[], opts: ClimbOptions): Clim
       load,
     };
   }
-  return { steps, sample };
+  const gear = (t: number) => {
+    const at = clamp01(t) * clock;
+    return moves.flatMap((m, step) => (m.step.kind === "gear" ? [{ step, work: span((at - m.from) / (m.to - m.from), ...GEAR_WORK) }] : []));
+  };
+  return { steps, sample, gear };
 }
 
 /** The tool swung back from its placement about a point behind the hand:

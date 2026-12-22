@@ -202,9 +202,14 @@ export function slideClear(p: HandPlacement, edge: number, tanHalfAcross: number
   for (const q of [tip, p.wrist, cuff]) {
     const v = q.clone().applyMatrix4(toView);
     if (v.z > -0.02) continue; // behind the eye
-    // Half the hand's width as margin.
-    slide = Math.max(slide, (edge - shift) * tanHalfAcross * -v.z + 0.05 - v.x);
+    // Room for a thumb held out to the side.
+    slide = Math.max(slide, (edge - shift) * tanHalfAcross * -v.z + 0.095 - v.x);
   }
-  if (slide > 0) for (const q of [p.wrist, p.arm.wrist, p.arm.elbow, p.arm.shoulder]) q.addScaledVector(right, slide);
+  slideBy(p, right, slide);
   return slide;
+}
+
+/** Move a whole placement, arm and all. */
+export function slideBy(p: HandPlacement, direction: Vector3, distance: number): void {
+  if (distance > 0) for (const q of [p.wrist, p.arm.wrist, p.arm.elbow, p.arm.shoulder]) q.addScaledVector(direction, distance);
 }

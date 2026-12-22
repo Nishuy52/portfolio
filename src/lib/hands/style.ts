@@ -134,7 +134,7 @@ vec3 wash(vec3 base, float ndl, vec3 at, out float light) {
 // How hard the pen works here: the shade by day, the light at night.
 float penDrive(float ndl) {
   float lit = smoothstep(-0.45, 0.6, ndl);
-  return mix(1.0 - lit, lit * 0.62, uNegative);
+  return mix(1.0 - lit, max(lit - 0.5, 0.0) * 0.8, uNegative);
 }
 `;
 

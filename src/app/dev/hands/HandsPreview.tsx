@@ -103,11 +103,12 @@ function Sheet({ state }: { state: State }) {
   const { gl, size, scene } = useThree();
   useFrame(() => {
     const cells: (() => void)[] = [];
-    const [kind, arg] = state.sheet.split(":");
-    if (kind === "poses") for (const n of POSE_NAMES) cells.push(() => stage.showHands({ left: null, right: poseInput(n, n, 0, "right", state) }));
-    if (kind === "tasks") for (const n of TASK_NAMES) cells.push(() => stage.showTask(n, state.t));
-    if (kind === "task") for (let i = 0; i < 9; i++) cells.push(() => stage.showTask((arg as TaskName) || "nut", i / 8));
-    if (kind === "climb") for (let i = 0; i < 24; i++) cells.push(() => void stage.showClimb((arg as RouteName) || "ice", i / 23));
+    const [kind, arg, count] = state.sheet.split(":");
+    const n = Number(count) || (kind === "climb" ? 24 : 9);
+    if (kind === "poses") for (const name of POSE_NAMES) cells.push(() => stage.showHands({ left: null, right: poseInput(name, name, 0, "right", state) }));
+    if (kind === "tasks") for (const name of TASK_NAMES) cells.push(() => stage.showTask(name, state.t));
+    if (kind === "task") for (let i = 0; i < n; i++) cells.push(() => stage.showTask((arg as TaskName) || "nut", i / (n - 1)));
+    if (kind === "climb") for (let i = 0; i < n; i++) cells.push(() => void stage.showClimb((arg as RouteName) || "ice", i / (n - 1)));
     const cols = Math.ceil(Math.sqrt((cells.length * size.width) / size.height / 1.25));
     const rows = Math.ceil(cells.length / cols);
     const w = size.width / cols;

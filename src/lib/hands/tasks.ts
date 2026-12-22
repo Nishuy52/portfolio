@@ -147,10 +147,11 @@ function screw(t: number): TaskFrame {
   const spin = -(Math.floor(push) * 110 + 110 * Math.min(1, stroke / 0.7)) * DEG * (start < 1 ? 1 : 0) - (start >= 1 ? 330 * DEG : 0) - drive * Math.PI * 2 * 5;
   const head = add(S, 0, 0, SCREW_LENGTH - depth - 0.02);
   const q = new Quaternion().setFromAxisAngle(V(0, 0, 1), spin);
-  const palm = handFacing(V(0, 0, -1), V(-0.15, 1, 0));
+  const palm = handFacing(V(0, 0.25, -1), V(-0.5, 0.85, 0.1));
   const palmTurn = turn(0, 0, 1, 40 - 80 * wind).multiply(palm);
   const knob = V(CRANK, 0, 0.034).applyQuaternion(q).add(head);
-  const crank = handFacing(V(-0.25, 0, -1), V(-0.1, 1, -0.25));
+  // From the right and below, so the screw stays in sight past the hand.
+  const crank = handFacing(V(-0.55, 0.35, -0.75), V(-0.6, 0.62, -0.25));
   const right = t < 0.32 ? hand([key(0, add(head, 0, 0, 0.012), palmTurn, "screwPalm")], t) : hand([key(0.32, add(head, 0, 0, 0.012), palmTurn, "screwPalm"), key(0.42, knob, crank, "screwCrank"), key(0.43, knob, crank, "screwCrank")], t);
   if (t > 0.42) right.target!.position.copy(knob);
   return { left: null, right, things: [model("screw", head, q, open)] };
@@ -210,7 +211,7 @@ function thread(t: number): TaskFrame {
   const catchAt = add(b, -r - 0.03 - 0.06 * draw, -0.012 - 0.05 * draw, 0.015 + 0.07 * draw);
   const inQ = handFacing(V(-0.35, 0.1, -0.95), V(-0.85, 0.35, -0.45));
   const outQ = handFacing(V(0.45, 0, -0.9), V(0.62, 0.55, -0.3));
-  const right = hand([key(0, add(b, r + 0.1, -0.03, 0.06), inQ, "slingThread"), key(0.45, push, inQ, "slingThread"), key(0.62, push, inQ, "slingThread"), key(0.9, add(b, r + 0.05, -0.09, 0.09), upright("right", 30, 20), "slingPinch")], t);
+  const right = hand([key(0, add(b, r + 0.1, -0.03, 0.06), inQ, "slingThread"), key(0.05, push, inQ, "slingThread"), key(0.45, push, inQ, "slingThread"), key(0.62, push, inQ, "slingThread"), key(0.9, add(b, r + 0.05, -0.09, 0.09), upright("right", 30, 20), "slingPinch")], t);
   if (t > 0.05 && t < 0.62) right.target!.position.copy(push);
   const left = hand([key(0, add(b, -r - 0.07, -0.06, 0.06), outQ, "reach"), key(0.5, catchAt, outQ, "slingPinch"), key(1, catchAt, outQ, "slingPinch")], t);
   if (t > 0.5) left.target!.position.copy(catchAt);
@@ -247,7 +248,7 @@ function knot(t: number): TaskFrame {
  * the bar in opposite directions, and a ring round the strand being pulled. */
 const BAR_Y = -0.053;
 const BAR_HALF = 0.0056;
-const TAIL = { brake: V(-0.1, -0.52, 0.1), load: V(0.07, -0.6, -0.1) };
+const TAIL = { brake: V(-0.17, -0.5, 0.12), load: V(0.17, -0.55, -0.02) };
 /** Where a turn sits on the bar, for each strand. */
 const SEAT = { brake: V(-0.0115, BAR_Y, 0), load: V(0.0075, BAR_Y, 0) };
 type Strand = keyof typeof SEAT;
@@ -349,7 +350,7 @@ function munter(t: number): TaskFrame {
   const taking = span(t, B.takeIn[0], B.takeIn[1]) * 2;
   const k = taking >= 2 ? 0 : taking % 1;
   const haul = ease(k, 0.02, 0.45), slide = ease(k, 0.58, 0.84);
-  const mind = ease(k, 0.46, 0.57) * (1 - ease(k, 0.86, 1));
+  const mind = ease(k, 0.42, 0.58) * (1 - ease(k, 0.86, 1));
   const tug = (n: "tugLoad" | "tugBrake") => Math.sin(Math.PI * span(t, B[n][0], B[n][1] + 0.01));
   const low = onStrand("brake", 0.12 + 0.03 * tug("tugBrake") + 0.12 * haul * (1 - slide));
   const left: HandInput = {
@@ -363,15 +364,16 @@ function munter(t: number): TaskFrame {
   const feed = handFacing(V(-1, 0, -0.35), V(-0.1, 0.8, -0.5));
   const onLoad = upright("right", 34, 12);
   const sleeveQ = handFacing(V(-0.55, 0.1, -0.85), V(-0.25, 1, -0.3));
-  const held = world(line[t < 0.105 ? 4 : HELD]);
+  const first = world(line[4]);
+  const held = world(line[HELD]);
   const sleeve = add(at, 0.0205, 0.004 - 0.012 * lock, 0.002);
   const load = world(onStrand("load", 0.12));
   const behind = world(clipped[HELD]);
-  const seated = world(SEAT.load);
+  const seated = world(munterLay("brake", SEAT.load, 0.006)[HELD]);
   const right = hand(
     [
-      key(0.1, held, feed, "ropeClip"),
-      key(0.125, add(held, 0.05, -0.02, 0.04), feed, "ropeLoose"),
+      key(B.clip[1], first, feed, "ropeClip"),
+      key(0.125, add(first, 0.05, -0.02, 0.04), feed, "ropeLoose"),
       key(B.reach[1], behind, pronated, "ropeClip"),
       key(B.turn[0], behind, pronated, "ropeClip"),
       key(B.turn[1], held, turned, "ropeClip"),
@@ -384,8 +386,8 @@ function munter(t: number): TaskFrame {
     ],
     t,
   );
-  const holding = t <= 0.1 || (t > B.turn[0] && t < B.clipLoop[1]);
-  if (holding) right.target!.position.copy(held);
+  if (t <= B.clip[1]) right.target!.position.copy(first);
+  else if (t > B.turn[0] && t < B.clipLoop[1]) right.target!.position.copy(held);
   if (t > B.lock[0] && t < B.lock[1]) {
     const twist = (span(t, B.lock[0], B.lock[1]) * 2) % 1;
     const roll = twist < 0.62 ? easeInOut(twist / 0.62) : 1 - easeInOut((twist - 0.62) / 0.38);
@@ -394,7 +396,7 @@ function munter(t: number): TaskFrame {
     right.pose = blendPoses(getPose("sleeveTwist"), getPose("sleeveTwistEnd"), roll);
   }
   if (t >= B.tugLoad[0] - 0.01) {
-    const strand = world(onStrand("load", 0.12 + 0.035 * tug("tugLoad") + (taking > 0 ? 0.09 * (1 - haul) * ease(taking, 0, 0.04) : 0)));
+    const strand = world(onStrand("load", 0.12 + 0.035 * tug("tugLoad") + 0.09 * (1 - haul * (1 - slide)) * ease(t, B.tugBrake[0], B.takeIn[0])));
     right.target!.position.copy(strand).lerp(world(onStrand("brake", 0.33)), mind).add(V(0.05, 0, 0.05).multiplyScalar(Math.sin(Math.PI * mind)));
     right.pose = blendPoses(getPose("ropeFist"), getPose("ropeLoose"), Math.sin(Math.PI * mind));
   }
@@ -499,7 +501,7 @@ export const TASKS = {
   locker: { label: "Screw a locker closed", duration: 4, sample: locker },
   thread: { label: "Thread a sling behind a block", duration: 5, sample: thread },
   knot: { label: "Dress a figure-eight", duration: 4, sample: knot },
-  munter: { label: "Munter hitch, one-handed, checked and taking in", duration: 17, sample: munter },
+  munter: { label: "Munter hitch, one-handed, checked and taking in", duration: 20, sample: munter },
   pulley: { label: "Open a small pulley, lay the rope in", duration: 6, sample: pulley },
   pullUp: { label: "Pull rope up to clip", duration: 3, sample: pullUp },
   takeIn: { label: "Take in hand over hand", duration: 4, sample: takeIn },

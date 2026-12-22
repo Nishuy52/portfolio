@@ -6,7 +6,7 @@
 
 import { Group, Matrix4, Mesh, Quaternion, Vector3 } from "three";
 import type { HandQuality } from "./geometry";
-import { type ArmSpec, DEFAULT_ARM, type HandInput, type HandPlacement, defaultPlacement, placeHand, slideClear } from "./ik";
+import { type ArmSpec, DEFAULT_ARM, type HandInput, type HandPlacement, defaultPlacement, placeHand, slideBy, slideClear } from "./ik";
 import { type PoseSample, blendPoses, clonePose, getPose, resolvePose } from "./poses";
 import { type HandRig, createHandRig } from "./rig";
 import type { Side } from "./skeleton";
@@ -75,19 +75,37 @@ export function createHandPair(quality: HandQuality = "full"): HandPair {
     update(input, { arm = DEFAULT_ARM, clear = null, follow = 1 } = {}) {
       const placed: Record<Side, HandPlacement | null> = { left: null, right: null };
       let moving = false;
+      const poses = {} as Record<Side, PoseSample>;
+      const slides = { left: 0, right: 0 };
+      for (const side of SIDES) {
+        const h = input[side];
+        if (h === null) continue;
+        const pose = (poses[side] = resolvePose(h?.pose ?? h?.target?.pose ?? "rest"));
+        const want = (placed[side] = h?.target ? placeHand(h.target, pose, side, arm) : defaultPlacement(side, arm));
+        if (clear) slides[side] = slideClear(want, clear.edge, clear.tanHalfAcross, clear.shift, clear.toView);
+        // An idle hand in the way drops out of the frame rather than push the busy one along.
+        if (slides[side] > 0 && !h?.target) {
+          slides[side] = 0;
+          slideBy(want, new Vector3(0, -1, 0), 0.4);
+        }
+      }
+      // The pair moves off the card together, so one hand never lands on the other.
+      const slid = Math.max(slides.left, slides.right);
+      if (slid > 0) {
+        const right = new Vector3(1, 0, 0).transformDirection((clear?.toView ?? new Matrix4()).clone().invert());
+        for (const side of SIDES) if (placed[side] && input[side]?.target) slideBy(placed[side], right, slid - slides[side]);
+      }
       for (const side of SIDES) {
         const { rig, tool, live } = hands[side];
         const h = input[side];
         rig.object.visible = h !== null;
         tool.visible = false;
-        if (h === null) {
+        const want = placed[side];
+        if (h === null || !want) {
           live.shown = false;
           continue;
         }
-        const pose = resolvePose(h?.pose ?? h?.target?.pose ?? "rest");
-        const want = h?.target ? placeHand(h.target, pose, side, arm) : defaultPlacement(side, arm);
-        const slid = clear ? slideClear(want, clear.edge, clear.tanHalfAcross, clear.shift, clear.toView) : 0;
-        placed[side] = want;
+        const pose = poses[side];
 
         const k = live.shown ? follow : 1;
         live.shown = true;

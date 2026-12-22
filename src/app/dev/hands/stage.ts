@@ -1,7 +1,7 @@
 /** One preview scene: hands, tools, the things they work on, and a wall. */
 
 import { BoxGeometry, type BufferGeometry, Group, Matrix4, Mesh, PlaneGeometry, Vector3 } from "three";
-import { type ClimbState, type HandQuality, type HandsInput, TASKS, type TaskFrame, type TaskName, createHandPair, finishProp } from "@/lib/hands";
+import { type ClimbState, type HandQuality, type HandsInput, TASKS, type TaskName, type Thing, WORK_SPOT, createHandPair, finishProp } from "@/lib/hands";
 import { createProps } from "./models";
 import { ROUTES, type Route, type RouteName, WALL_Z } from "./sequences";
 
@@ -58,11 +58,8 @@ export function createStage(quality: HandQuality) {
   const root = new Group();
   root.add(pair.object, props.object, climb);
   const walls = new Map<string, Group>();
-
-
-
-  const show = (input: HandsInput, frame?: TaskFrame) => {
-    props.show(frame?.things ?? []);
+  const show = (input: HandsInput, things: readonly Thing[] = []) => {
+    props.show(things);
     return pair.update(input);
   };
 
@@ -76,7 +73,7 @@ export function createStage(quality: HandQuality) {
     showTask(name: TaskName, t: number) {
       climb.visible = false;
       const f = TASKS[name].sample(t);
-      return show({ left: f.left, right: f.right }, f);
+      return show({ left: f.left, right: f.right }, f.things);
     },
     showClimb(name: RouteName, t: number): ClimbState {
       const route: Route = ROUTES[name];
@@ -100,7 +97,10 @@ export function createStage(quality: HandQuality) {
         pose: h.pose,
         tool: h.tool && { position: h.tool.position.clone().add(at), quaternion: h.tool.quaternion },
       });
-      show({ left: move(s.left), right: move(s.right) });
+      const placed = route.piece && route.plan.gear(t)[0].work;
+      const things = route.piece && placed ? TASKS[route.piece.task].sample(placed).things : [];
+      const shift = route.piece && route.piece.at.clone().sub(WORK_SPOT).add(at);
+      show({ left: move(s.left), right: move(s.right) }, things.map((o) => (o.kind === "model" && shift ? { ...o, position: o.position.clone().add(shift) } : o)));
       return s;
     },
     dispose() {
