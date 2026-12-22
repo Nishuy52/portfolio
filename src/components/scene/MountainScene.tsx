@@ -175,6 +175,7 @@ function Journey({
   const state = useRef({
     layout: DEFAULT_LAYOUT,
     progress: -1,
+    moving: false,
     target: 0,
     tod: -1,
     light: isLightRegime(getTimeOfDay()),
@@ -264,9 +265,10 @@ function Journey({
     const { width, height } = three.size;
     let busy = false;
 
-    // Progress. Clamp delta: after an idle gap the first on-demand frame
-    // reports the whole gap, which would make the camera jump.
-    const delta = Math.min(rawDelta, 1 / 30);
+    // Progress. After an idle gap the first on-demand frame reports the
+    // whole gap, which would make the camera jump. While already moving,
+    // count the real time, so a slow device does not trail the scroll.
+    const delta = Math.min(rawDelta, s.moving ? 1 / 4 : 1 / 30);
     if (s.progress < 0 || motion === "static") {
       s.progress = s.target;
     } else {
@@ -278,6 +280,7 @@ function Journey({
       if (Math.abs(s.progress - s.target) > 2e-5) busy = true;
       else s.progress = s.target;
     }
+    s.moving = busy;
 
     const journey = journeyAt(s.progress, s.layout);
     setJourney(journey);
