@@ -16,6 +16,31 @@
   padding: var(--space-10) var(--gutter) var(--space-8);
 }
 
+/* The hero text has no panel. A --surface backplate fades in behind it only
+   when the scene behind could get too bright for it (very tall viewports,
+   where the hero is still in view past the night hold): its opacity is
+   heroScrimAt(tod) from lib/timeOfDay.ts, proven by scenePalette.test.ts.
+   Every glyph sits inside the plate's box (inset below), where the opacity
+   is exactly --hero-scrim; only the soft shadow outside it feathers out. */
+.heroText {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+}
+
+.heroText::before {
+  content: "";
+  position: absolute;
+  inset: calc(-1 * var(--space-4));
+  z-index: -1;
+  border-radius: var(--space-4);
+  background: var(--surface);
+  box-shadow: 0 0 var(--space-6) var(--space-2) var(--surface);
+  opacity: var(--hero-scrim, 0);
+  pointer-events: none;
+}
+
 .hero h1 {
   margin-bottom: var(--space-3);
 }

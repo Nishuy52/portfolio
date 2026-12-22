@@ -139,27 +139,30 @@ export default function Home() {
       <SceneBackdrop />
 
       <section id="approach" className={styles.hero} aria-labelledby="approach-title" data-segment="approach">
-        <p className={`${styles.label} mono`}>Approach</p>
-        <h1 id="approach-title">{approach.name}</h1>
-        <p className={styles.headline}>{approach.headline}</p>
-        <p className={styles.sub}>{approach.sub}</p>
-        <p className={styles.buttons}>
-          <a href="/cv.pdf" className={styles.buttonPrimary} download="Jason-Chen-CV.pdf">
-            Download CV
-          </a>
-          <Link href="/basecamp/contact" className={styles.buttonSecondary}>
-            Contact
-          </Link>
-        </p>
-        <nav aria-label="Route" className={styles.routeIndex}>
-          <ol className="mono">
-            {ROUTE_INDEX.map((r) => (
-              <li key={r.href}>
-                <a href={r.href}>{r.label}</a>
-              </li>
-            ))}
-          </ol>
-        </nav>
+        {/* Backplate behind the text, opacity --hero-scrim (lib/timeOfDay). */}
+        <div className={styles.heroText}>
+          <p className={`${styles.label} mono`}>Approach</p>
+          <h1 id="approach-title">{approach.name}</h1>
+          <p className={styles.headline}>{approach.headline}</p>
+          <p className={styles.sub}>{approach.sub}</p>
+          <p className={styles.buttons}>
+            <a href="/cv.pdf" className={styles.buttonPrimary} download="Jason-Chen-CV.pdf">
+              Download CV
+            </a>
+            <Link href="/basecamp/contact" className={styles.buttonSecondary}>
+              Contact
+            </Link>
+          </p>
+          <nav aria-label="Route" className={styles.routeIndex}>
+            <ol className="mono">
+              {ROUTE_INDEX.map((r) => (
+                <li key={r.href}>
+                  <a href={r.href}>{r.label}</a>
+                </li>
+              ))}
+            </ol>
+          </nav>
+        </div>
       </section>
 
       {/* The route line the rope will follow (phase 4). */}

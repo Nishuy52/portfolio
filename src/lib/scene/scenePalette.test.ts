@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { contrastRatio, luminance, mixHex, paletteAt } from "../timeOfDay";
+import { TOD_CROSSOVER, contrastRatio, heroScrimAt, luminance, mixHex, paletteAt } from "../timeOfDay";
 import { isLightRegime, sceneColorsAt, scenePaletteAt } from "./scenePalette";
 
 /**
@@ -50,10 +50,10 @@ const FALLBACK_SURFACE_MIX =
       .match(/color-mix\(in srgb, var\(--sky\) \d+%, var\(--surface\) (\d+)%\)/)![1],
   ) / 100;
 
-/** The hero text sits directly on the scene (no panel) until it has
- *  scrolled out of view. On the shortest layout (wide desktop) that happens
- *  before this tod; checked in the browser, see README "3D backdrop". */
-const HERO_TOD_MAX = 0.2;
+/** The hero's backplate: its opacity must be exactly --hero-scrim, the
+ *  variable applyTodToDocument writes from heroScrimAt(tod). */
+const PAGE_CSS = fs.readFileSync(path.join(SRC, "app", "page.module.css"), "utf8");
+const HERO_PLATE = PAGE_CSS.match(/\.heroText::before\s*\{([^}]*)\}/)?.[1] ?? "";
 
 function rgb(hex: string): [number, number, number] {
   const n = parseInt(hex.slice(1), 16);
@@ -119,6 +119,20 @@ describe("contrast over the 3D backdrop", () => {
     expect(PANEL_OPACITIES.length).toBeGreaterThan(0);
   });
 
+  it("gives the hero text a --surface backplate whose opacity is --hero-scrim", () => {
+    expect(HERO_PLATE).toMatch(/background:\s*var\(--surface\);/);
+    expect(HERO_PLATE).toMatch(/opacity:\s*var\(--hero-scrim,\s*0\);/);
+  });
+
+  it("keeps the hero open (no backplate) while the scene holds its night palette", () => {
+    for (let i = 0; i <= STEPS * 0.2; i++) expect(heroScrimAt(i / STEPS)).toBe(0);
+    // Rises monotonically within each regime.
+    for (let i = 1; i <= STEPS; i++) {
+      const [a, b] = [(i - 1) / STEPS, i / STEPS];
+      if (b !== TOD_CROSSOVER) expect(heroScrimAt(b)).toBeGreaterThanOrEqual(heroScrimAt(a));
+    }
+  });
+
   for (const { role, min, pick } of ROLES) {
     it(`${role} on every panel stays >= ${min}:1 over the darkest and brightest scene pixel`, () => {
       let worst = { ratio: Infinity, tod: 0, bg: "" };
@@ -144,15 +158,21 @@ describe("contrast over the 3D backdrop", () => {
       expect(worst.ratio, `${role} at tod=${worst.tod} on ${worst.bg}`).toBeGreaterThanOrEqual(min);
     });
 
-    it(`${role} in the hero (no panel) stays >= ${min}:1 over the whole scene while it is in view`, () => {
-      let worst = { ratio: Infinity, tod: 0 };
-      for (let i = 0; i <= STEPS * HERO_TOD_MAX; i++) {
+    it(`${role} in the hero stays >= ${min}:1 over the whole scene at every tod (any viewport)`, () => {
+      // Not tied to when the hero leaves the viewport (that depends on the
+      // viewport's height): the backplate opacity is a function of tod only.
+      let worst = { ratio: Infinity, tod: 0, scrim: 0 };
+      for (let i = 0; i <= STEPS; i++) {
         const tod = i / STEPS;
+        const p = paletteAt(tod);
+        const scrim = heroScrimAt(tod);
         const { darkest, brightest } = envelopeAt(tod);
-        const ratio = worstAgainstRange(pick(tod), darkest, brightest);
-        if (ratio < worst.ratio) worst = { ratio, tod };
+        const ratio = worstAgainstRange(pick(tod), mixHex(darkest, p.surface, scrim), mixHex(brightest, p.surface, scrim));
+        if (ratio < worst.ratio) worst = { ratio, tod, scrim };
       }
-      console.log(`min ${role} in hero over scene: ${worst.ratio.toFixed(2)}:1 at tod=${worst.tod.toFixed(4)}`);
+      console.log(
+        `min ${role} in hero over scene: ${worst.ratio.toFixed(2)}:1 at tod=${worst.tod.toFixed(4)} (scrim ${worst.scrim})`,
+      );
       expect(worst.ratio, `${role} at tod=${worst.tod}`).toBeGreaterThanOrEqual(min);
     });
   }

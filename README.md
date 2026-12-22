@@ -97,8 +97,12 @@ the scene graph root is the `climb-root` group.
 All colours come from `lib/scene/scenePalette.ts`, split at the same crossover as the
 CSS palette; the sky zenith follows the live computed `--sky`, so it stays in step with
 the CSS crossfade. `scenePalette.test.ts` bounds every scene pixel by the per-channel
-envelope of that palette and checks every text role on every panel (and the hero, which
-sits on the scene while tod <= 0.2) over its darkest and brightest end.
+envelope of that palette and checks every text role on every panel over its darkest and
+brightest end. The hero has no panel: behind its text is a `--surface` backplate whose
+opacity `--hero-scrim` is `heroScrimAt(tod)` (`lib/timeOfDay.ts`), 0 through the night
+hold (tod <= 0.2, by when the hero has scrolled away on ordinary screens) and rising
+after it. The hero test checks every role over the envelope under that backplate at every
+tod, so it holds at any viewport height.
 
 Modes (`lib/scene/sceneMode.ts`): full on desktop (DPR <= 1.5); lite on touch, < 768px
 or low-power devices (coarser terrain, no outlines, DPR <= 1, camera moves segment to

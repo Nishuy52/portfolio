@@ -202,6 +202,44 @@ export function skyColorAt(tod: number): string {
   return paletteAt(tod).sky;
 }
 
+/**
+ * Opacity (0..1) of the --surface backplate behind the hero text, which sits
+ * on the open 3D scene with no panel. Zero while the scene holds its night
+ * palette (tod <= 0.2), so on ordinary screens the hero has scrolled away
+ * before it appears; it rises with the alpenglow and is near-solid in the
+ * light regime, for very tall viewports where the hero is still in view.
+ * A function of tod only, so the guarantee holds at any viewport size:
+ * scenePalette.test.ts checks every text role over the whole scene envelope
+ * composited under this opacity at every tod.
+ */
+const HERO_SCRIM_STOPS: readonly (readonly [number, number])[] = [
+  [0.2, 0],
+  [0.28, 0.45],
+  [TOD_CROSSOVER, 0.6],
+];
+const HERO_SCRIM_LIGHT = 0.85;
+
+export function heroScrimAt(tod: number): number {
+  // Rounded up to the 3 decimals written to CSS, so the tested value is the
+  // one the page uses.
+  return Math.ceil(heroScrimRaw(clamp01(tod)) * 1000) / 1000;
+}
+
+function heroScrimRaw(t: number): number {
+  if (t >= TOD_CROSSOVER) return HERO_SCRIM_LIGHT;
+  if (t <= HERO_SCRIM_STOPS[0][0]) return HERO_SCRIM_STOPS[0][1];
+  for (let i = 1; i < HERO_SCRIM_STOPS.length; i++) {
+    const [b, vb] = HERO_SCRIM_STOPS[i];
+    const [a, va] = HERO_SCRIM_STOPS[i - 1];
+    if (t <= b) return va + ((vb - va) * (t - a)) / (b - a);
+  }
+  return HERO_SCRIM_STOPS[HERO_SCRIM_STOPS.length - 1][1];
+}
+
+/** Written alongside the TOD_VAR_NAMES but not saved for the reload script:
+ *  the scrim only matters once the WebGL canvas shows, after hydration. */
+const HERO_SCRIM_VAR = "--hero-scrim";
+
 const VARS = TOD_VAR_NAMES;
 
 export function applyTodToDocument(tod: number, root: HTMLElement): void {
@@ -212,11 +250,13 @@ export function applyTodToDocument(tod: number, root: HTMLElement): void {
   root.style.setProperty("--text", p.text);
   root.style.setProperty("--text-muted", p.textMuted);
   root.style.setProperty("--accent", p.accent);
+  root.style.setProperty(HERO_SCRIM_VAR, heroScrimAt(tod).toFixed(3));
 }
 
 /** Remove inline overrides so the stylesheet's fixed day state applies. */
 export function clearTodFromDocument(root: HTMLElement): void {
   VARS.forEach((v) => root.style.removeProperty(v));
+  root.style.removeProperty(HERO_SCRIM_VAR);
 }
 
 /* ---------- first paint on reload ---------- */
