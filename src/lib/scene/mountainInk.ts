@@ -15,7 +15,7 @@ import { PEAK_HEIGHT, SHELF } from "./terrain";
 const SEED = 9001;
 
 /** Bilinear lookups into a survey. */
-export function surveySampler(s: Survey) {
+function surveySampler(s: Survey) {
   const cell = (axis: Float32Array, v: number): [number, number] => {
     let lo = 0;
     let hi = axis.length - 1;

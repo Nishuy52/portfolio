@@ -51,8 +51,8 @@ class SceneErrorBoundary extends Component<{ onError: () => void; children: Reac
  * Fixed full-viewport backdrop behind the home page (SPEC §5, §9).
  *
  * - Desktop: the full scene; the camera follows scroll (damped).
- * - Touch, narrow (< 768px) or low-power: lite scene (coarser terrain, no
- *   ink outlines, DPR <= 1); the camera moves only segment to segment.
+ * - Touch, narrow (< 768px) or low-power: lite scene (coarser meshes, fewer
+ *   strokes, DPR <= 1.25); the camera moves only segment to segment.
  * - prefers-reduced-motion: the camera never moves; a frame is drawn only
  *   when the light uniforms would change.
  * - No WebGL, a renderer error, or a lost context the browser does not

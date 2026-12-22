@@ -4,6 +4,7 @@ import { type RefObject, useEffect, useMemo, useRef } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import { type BufferGeometry, Group, Mesh, MeshBasicMaterial, type Object3D, PlaneGeometry } from "three";
 import { getJourney } from "@/lib/scene/climbView";
+import { dissolveAt } from "@/lib/scene/journey";
 import { CHUNK_COUNT, CHUNK_HEIGHT, type FaceDetail } from "@/lib/scene/faceMesh";
 import type { Draftsman } from "@/lib/scene/draftsman";
 import { FACE_V } from "@/lib/scene/face";
@@ -21,8 +22,10 @@ const VIEW_RANGE = 4.6;
 
 /** Only the chunks around the climber are drawn. */
 function showNear(chunks: Object3D[]): void {
-  const v = getJourney().eyeV;
-  for (const c of chunks) c.visible = Math.abs(c.userData.v - v) < VIEW_RANGE;
+  const { eyeV, firstPerson } = getJourney();
+  // During a fly-in, only as far as the vignette (and its ragged edge) goes.
+  const reach = (dissolveAt(firstPerson).patchRadius + 1) / 0.85 + CHUNK_HEIGHT / 2;
+  for (const c of chunks) c.visible = Math.abs(c.userData.v - eyeV) < Math.min(VIEW_RANGE, reach);
 }
 
 /**
@@ -42,6 +45,7 @@ export function CloseUpFace({
   outlinePx: number;
 }) {
   const invalidate = useThree((s) => s.invalidate);
+  const get = useThree((s) => s.get);
   const group = useRef<Group>(null);
   const materials = useMemo(
     () => ({
@@ -79,6 +83,11 @@ export function CloseUpFace({
       add(surface, materials.wash, 11);
       add(surface, materials.outline, 12);
       add(ink, materials.strokes, 13);
+      // Not shown until its shaders are compiled, or the first fly-in would
+      // stop dead while they are.
+      const { gl, scene, camera } = get();
+      await gl.compileAsync(chunk, camera, scene);
+      if (!live) return;
       showNear([chunk]);
       root.add(chunk);
       if (chunk.visible) invalidate();
@@ -90,7 +99,7 @@ export function CloseUpFace({
       root.clear();
       made.forEach((g) => g.dispose());
     };
-  }, [detail, draftsman, materials, invalidate]);
+  }, [detail, draftsman, materials, invalidate, get]);
 
   useFrame(() => showNear(group.current!.children));
 

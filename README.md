@@ -25,7 +25,7 @@ content/                 MDX content with frontmatter (validated strictly at bui
   projects/*.mdx         case studies, one per pitch (P1–P5)
   also-built/*.mdx       glacier crossing "Also built" one-liners
   lead.mdx               On lead
-  summit.mdx             closing line
+  still-climbing.mdx     closing line
   contact.mdx            email, LinkedIn, GitHub (no phone number)
   knowledge.mdx          /knowledge: modules per semester (codes and titles only)
   trips/*.mdx            basecamp guidebooks
@@ -44,8 +44,8 @@ src/lib/
   contentSchema.ts       strict frontmatter validation (unknown keys fail the build)
   topo.ts                deterministic contour generator
   basecamp.ts            gear wall item list
-  scene/                 pure 3D-backdrop logic: terrain heightfield and zones, route
-                         and camera path, scene palette, device mode, current segment
+  scene/                 pure 3D-backdrop logic: mountain, close-up face, trail, camera
+                         plan, scene palette, device mode, drawing worker
 public/                  static assets: cv.pdf (no phone number); tracks/, photos/ later
 ```
 
@@ -83,38 +83,59 @@ The Vermont semester (AY26/27 Semester 2) is added only once it begins.
 
 ### 3D backdrop
 
-`/` has a pinned R3F scene behind the panels (`components/scene/`): a generated peak
-(`lib/scene/terrain.ts`, deterministic seed, not a real mountain) in a toon,
-technical-illustration style: three hard light steps, topographic contours, inked snow
-lines, glacier crevasses and silhouette outlines, hazed into the horizon. Terrain zones
-by altitude echo the route: rock (P1–P2), mixed (P3), the glacier band, mixed (P4), the
-ice headwall (P5), summit. The camera rises with scroll: `lib/scene/route.ts` measures
-where each `data-segment` section is centred and eases the camera between segment
-altitudes (damped). It reads the time-of-day store; there is no second scroll listener.
-The current segment is published by `lib/scene/climbSegment.ts` for the gear layer, and
-the scene graph root is the `climb-root` group.
+`/` has a pinned R3F scene behind the panels (`components/scene/`), drawn like a guidebook
+sketch: a pale wash under pen strokes, in paper, ink and one ice tint. In the dark regime
+it is a negative, pale ink on blue paper. Everything is generated from fixed seeds; the
+peak is not a real mountain.
+
+- **Wide mountain** (`terrain`, `survey`, `mountainInk`, `mountain`): snow and rock follow
+  slope and exposure, not altitude. Ink is ridge lines, fall-line hatching that thickens
+  with shade, inked snow edges, crevasses and faint contours.
+- **Trail and climber** (`trail`, `figure`): dashed from the valley to the summit. The
+  climber walks the approach and the glacier, climbs the rest, and stops about
+  three-quarters of the way up.
+- **Close-up face** (`face`, `faceMesh`): one 40 m wall in metres, `u` across, `v` up,
+  height out of the wall. Rock (P1-P2), mixed (P3-P4), ice (P5).
+- **Camera plan** (`journey`): a pure function of scroll progress, so it reverses exactly.
+  Wide approach, fly in before P1, first person to P3, wide across the glacier, first
+  person for P4-P5, then wide to the end. Progress is damped, not the pose. `route.ts`
+  measures the `data-segment` sections; there is no second scroll listener.
+
+Geometry takes seconds to compute, so `drawing.worker.ts` does it (`draftsman.ts` falls
+back to idle time on the main thread). The CSS gradient shows until the mountain is drawn
+and its shaders are compiled.
+
+For the hands, gear and rope layers:
+
+- `useClimbSegment()` / `getClimbSegment()` (`climbSegment.ts`): the section on screen.
+- `getJourney()` (`climbView.ts`): this frame's damped state (`firstPerson` 0..1, `eyeV`,
+  `trail`, `gait`). Read it in `useFrame`.
+- `getFace()` (`climbView.ts`): `heightAt`, `normalAt`, `pointAt`, `iceThicknessAt` and
+  `featuresNear(u, v, radius, kinds?)`, which returns typed cracks, horns, ledges, bolt
+  sites and ice, nearest first.
+- `MountainScene` props `stage` (fixed to the wall, in face metres) and `rig` (origin at
+  the climber's eye, -z towards the wall). In the scene graph: `face-stage` and
+  `first-person-rig`, under `climb-root`.
 
 All colours come from `lib/scene/scenePalette.ts`, split at the same crossover as the
 CSS palette; the sky zenith follows the live computed `--sky`, so it stays in step with
 the CSS crossfade. `scenePalette.test.ts` bounds every scene pixel by the per-channel
 envelope of that palette and checks every text role on every panel over its darkest and
 brightest end. The hero has no panel: behind its text is a `--surface` backplate whose
-opacity `--hero-scrim` is `heroScrimAt(tod)` (`lib/timeOfDay.ts`), 0 through the night
-hold (tod <= 0.2, by when the hero has scrolled away on ordinary screens) and rising
-after it. The hero test checks every role over the envelope under that backplate at every
-tod, so it holds at any viewport height.
+opacity `--hero-scrim` is `heroScrimAt(tod)` (`lib/timeOfDay.ts`); it is always there, to
+knock the linework back behind the letters. The hero test checks every role over the
+envelope under that backplate at every tod, so it holds at any viewport height.
 
 The guarantee is for the steady state at each tod. At the 0.45 crossover the terrain
 colours crossfade over 220ms and the sky follows the live CSS `--sky` for 300ms, so a few
 frames sit between the dark and light palettes, outside the proven envelope. By design
 this coincides with the 220ms CSS crossfade of the text colours themselves.
 
-Modes (`lib/scene/sceneMode.ts`): full on desktop (DPR <= 1.5, plus a finer summit patch
-mesh with extra rock detail and minor contours where the camera is close); lite on touch,
-< 768px or low-power devices (coarser terrain, no patch, no outlines, DPR <= 1, camera
-moves segment to segment); under reduced motion the camera never moves and a frame is
-drawn only when the light uniforms would change; without WebGL or after a renderer error,
-the CSS gradient in `SceneBackdrop.module.css` (same variables). A mode change (resize
+Modes (`lib/scene/sceneMode.ts`): full on desktop (DPR <= 1.5); lite on touch, < 768px or
+low-power devices (coarser meshes, fewer strokes, DPR <= 1.25, camera moves segment to
+segment); under reduced motion the camera stays on the opening wide view, the face is not
+built, and a frame is drawn only when the light uniforms would change;
+without WebGL or after a renderer error, the CSS gradient in `SceneBackdrop.module.css` (same variables). A mode change (resize
 across 768px, touch, reduced motion) remounts the Canvas; the context loss R3F forces on
 that teardown is ignored. A genuine context loss waits up to 3s for the browser to restore
 it once (`lib/scene/contextLoss.ts`); a second loss or no restore falls back to the CSS

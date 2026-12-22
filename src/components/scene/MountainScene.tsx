@@ -186,6 +186,24 @@ function Journey({
     monitor: createFrameMonitor(),
   });
 
+  // Shaders compile in the background; drawing before they are ready would
+  // block the main thread for most of a second.
+  const [compiled, setCompiled] = useState(false);
+  const get = useThree((s) => s.get);
+  useEffect(() => {
+    let live = true;
+    const { gl, scene, camera } = get();
+    void gl.compileAsync(scene, camera).then(() => {
+      if (live) setCompiled(true);
+    });
+    return () => {
+      live = false;
+    };
+  }, [get]);
+  useEffect(() => {
+    if (compiled) invalidate();
+  }, [compiled, invalidate]);
+
   useEffect(() => {
     const s = state.current;
     const retarget = (tod: number) => {
@@ -313,14 +331,14 @@ function Journey({
 
     if (motion !== "static" && s.monitor.frame(now)) onSlow();
     if (busy) invalidate();
-    if (!s.readySent) {
+    if (compiled && !s.readySent) {
       s.readySent = true;
       requestAnimationFrame(onReady);
     }
   }, -1);
 
   return (
-    <group name="climb-root">
+    <group name="climb-root" visible={compiled}>
       <mesh ref={skyRef} geometry={sky.geometry} material={sky.material} frustumCulled={false} renderOrder={-1} />
       <WideMountain
         groupRef={wideRef}

@@ -81,6 +81,9 @@ float vnoise(vec2 p) {
 const PRESENCE = /* glsl */ `
 #ifdef CLOSE_UP
 uniform vec3 uPatch;
+/** Certainly past the vignette: 0.95 is as far as its ragged edge reaches.
+ *  Checked first, so a fly-in does not shade wall it then throws away. */
+#define SKIP_OUTSIDE if (length((vLocal.xy - uPatch.xy) * vec2(1.0, 0.85)) > uPatch.z + 0.95) discard;
 float presence(vec3 p, vec3 world) {
   float d = length((p.xy - uPatch.xy) * vec2(1.0, 0.85));
   float ragged = (vnoise(p.xy * 1.7) - 0.5) * 1.3 + (vnoise(p.xy * 11.0) - 0.5) * 0.4;
@@ -88,6 +91,7 @@ float presence(vec3 p, vec3 world) {
   return edge * (1.0 - smoothstep(uPatch.z - 0.35, uPatch.z + 0.1, d + ragged));
 }
 #else
+#define SKIP_OUTSIDE
 uniform float uWide;
 uniform float uFogDensity;
 float presence(vec3 p, vec3 world) {
@@ -140,6 +144,7 @@ ${NOISE}
 ${PRESENCE}
 
 void main() {
+  SKIP_OUTSIDE
   vec3 n = normalize(vNormal);
   float ndl = dot(n, normalize(uSunDir));
 #ifdef CLOSE_UP
@@ -221,6 +226,7 @@ varying vec3 vWorld;
 ${NOISE}
 ${PRESENCE}
 void main() {
+  SKIP_OUTSIDE
   float here = presence(vLocal, vWorld);
 #ifdef CLOSE_UP
   if (here < 0.004) discard;
@@ -293,6 +299,7 @@ varying float vAlpha;
 ${NOISE}
 ${PRESENCE}
 void main() {
+  SKIP_OUTSIDE
   float cover = 1.0 - smoothstep(vHalf - 0.6, vHalf + 0.6, abs(vAcross));
   // Paper tooth: the pen skips a little.
   float tooth = 0.7 + 0.5 * vnoise(gl_FragCoord.xy / (uDpr * 4.3)) * vnoise(gl_FragCoord.yx / (uDpr * 2.1) + 7.0) * 2.0;
