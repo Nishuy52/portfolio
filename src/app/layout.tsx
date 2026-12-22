@@ -30,8 +30,8 @@ const plexMono = IBM_Plex_Mono({
 const SITE_TITLE = "Jason Chen — Robotics & embedded engineer";
 
 export const metadata: Metadata = {
-  // TODO(deploy): replace with the real Vercel URL / custom domain.
-  metadataBase: new URL("https://portfolio.vercel.app"),
+  // Production URL. Update if a custom domain is added later.
+  metadataBase: new URL("https://nishuy52.vercel.app"),
   title: {
     default: SITE_TITLE,
     template: "%s · Jason Chen",
