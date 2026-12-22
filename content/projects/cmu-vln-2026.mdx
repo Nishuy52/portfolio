@@ -35,13 +35,13 @@ The design is "deterministic geometry first, bounded language reasoning":
 - **Navigation.** A frontier explorer and an A* planner on a costmap drive the robot. Avoid zones are hard costs and corridor gates are mandatory via-segments.
 - **Control.** A finite-state machine runs each question, and a watchdog makes sure every question gets a legal answer before the time limit.
 
-I architected it as an OS-independent Python core behind a thin ROS 2 adapter, so the core could be developed and tested without ROS. I used the challenge to experiment with agentic AI development: I directed LLM coding agents through planning, implementation, adversarial verification and PR review. Each defect became a GitHub issue, each fix got a separate verification pass before merge, and outputs were gated by unit tests and a ground-truth harness. Late in the project, full-stack live runs moved to the NUS SoC compute cluster.
+I architected it as an OS-independent Python core behind a thin ROS 2 adapter, so the core could be developed and tested without ROS. I used the challenge to experiment with agentic AI development: I directed LLM coding agents through planning, implementation, adversarial verification and PR review. Each defect became a GitHub issue, each fix got a separate verification pass before merge, and outputs were gated by unit tests and a ground-truth harness. About two-thirds of the way through the project (26 Jul, in a 10 Jul to 12 Aug build), full-stack live runs moved to the NUS SoC compute cluster.
 
 ## Results
 
 - The question parser reached **100% type classification on the 75 training questions**.
 - On the offline ground-truth battery, the instruction-following score rose from 0.117 to 0.611 during development.
-- Live scores were well below offline ones; the best measured live instruction-following mean was 0.49.
-- The entry was submitted before the 15 Aug 2026 deadline. It was not shortlisted for the real-robot phase, and the repository documents the open issues (perception track flicker, wrong object-reference answers, exploration).
+- Live scores were well below offline ones. On the tree where the vehicle drives correctly, the live instruction-following mean was **0.37**. An older tree measured 0.49, but that figure is inflated by an artefact: the vehicle stopped on 13 of 20 slots, and some of its points came from standing still inside the rubric region.
+- The repository documents the open issues (perception track flicker, wrong object-reference answers, exploration).
 
 TODO(jason): a sentence on what you would do differently, and a screenshot or clip of the simulator run.
