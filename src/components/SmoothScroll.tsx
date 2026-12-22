@@ -5,7 +5,7 @@ import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import { useGSAP } from "@gsap/react";
 import { type LenisRef, ReactLenis, useLenis } from "lenis/react";
-import { usePrefersReducedMotion } from "@/lib/useReducedMotion";
+import { useCoarsePointer, usePrefersReducedMotion } from "@/lib/useReducedMotion";
 
 gsap.registerPlugin(ScrollTrigger, useGSAP);
 
@@ -41,9 +41,11 @@ function LenisOnGsapTicker() {
 }
 
 /** Lenis smooth scrolling wired to GSAP ScrollTrigger. Not mounted at all
- *  when the user prefers reduced motion (native scrolling instead). */
+ *  when the user prefers reduced motion, or on touch-first devices, where
+ *  native (momentum) scrolling is used instead (SPEC §9). */
 export function SmoothScroll() {
   const reduced = usePrefersReducedMotion();
-  if (reduced) return null;
+  const coarse = useCoarsePointer();
+  if (reduced || coarse) return null;
   return <LenisOnGsapTicker />;
 }
