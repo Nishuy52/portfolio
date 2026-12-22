@@ -285,14 +285,21 @@ export function validateSummit(file: string, data: Data): SummitFrontmatter {
   return { title: c.string("title"), closing: c.string("closing") };
 }
 
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const EMAIL_USER_RE = /^[^\s@]+$/;
+const EMAIL_DOMAIN_RE = /^[^\s@.]+(?:\.[^\s@.]+)+$/;
 
 export function validateContact(file: string, data: Data): ContactFrontmatter {
   const c = checker(file, data);
-  c.only(["email", "linkedin", "github"]);
-  const email = c.string("email");
-  if (!EMAIL_RE.test(email)) throw new ContentError(file, `field "email" must be an email address (got "${email}")`);
-  return { email, linkedin: c.httpsUrl("linkedin"), github: c.httpsUrl("github") };
+  c.only(["emailUser", "emailDomain", "linkedin", "github"]);
+  const emailUser = c.string("emailUser");
+  if (!EMAIL_USER_RE.test(emailUser)) {
+    throw new ContentError(file, `field "emailUser" must be the part of an address before "@" (got "${emailUser}")`);
+  }
+  const emailDomain = c.string("emailDomain");
+  if (!EMAIL_DOMAIN_RE.test(emailDomain)) {
+    throw new ContentError(file, `field "emailDomain" must be a domain such as example.com (got "${emailDomain}")`);
+  }
+  return { emailUser, emailDomain, linkedin: c.httpsUrl("linkedin"), github: c.httpsUrl("github") };
 }
 
 /* ---------- knowledge (modules by semester) ---------- */

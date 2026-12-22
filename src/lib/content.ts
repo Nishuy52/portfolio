@@ -115,7 +115,9 @@ export interface SummitFrontmatter {
 }
 
 export interface ContactFrontmatter {
-  email: string;
+  /** The part before the "@"; kept apart from the domain so the address is never one string in source. */
+  emailUser: string;
+  emailDomain: string;
   linkedin: string;
   github: string;
 }

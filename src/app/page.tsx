@@ -15,7 +15,6 @@ import {
   getSummit,
   pitchLabel,
 } from "@/lib/content";
-import { splitEmail } from "@/lib/email";
 import styles from "./page.module.css";
 
 /**
@@ -273,7 +272,7 @@ export default function Home() {
               <p className={styles.summary}>{summit.closing}</p>
               <ul className={`${styles.contactLinks} mono`}>
                 <li>
-                  <Email {...splitEmail(contact.email)} />
+                  <Email user={contact.emailUser} domain={contact.emailDomain} />
                 </li>
                 <li>
                   <a href={contact.linkedin} target="_blank" rel="noopener">

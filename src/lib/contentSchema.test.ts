@@ -209,8 +209,13 @@ describe("single-file sections", () => {
     ).toEqual([{ role: "R", org: "O", period: "2024", detail: "D" }]);
     expect(validateSummit("s", { title: "T", closing: "C" })).toEqual({ title: "T", closing: "C" });
     expect(
-      validateContact("c", { email: "a@b.co", linkedin: "https://linkedin.com/in/x", github: "https://github.com/x" }),
-    ).toEqual({ email: "a@b.co", linkedin: "https://linkedin.com/in/x", github: "https://github.com/x" });
+      validateContact("c", {
+        emailUser: "a",
+        emailDomain: "b.co",
+        linkedin: "https://linkedin.com/in/x",
+        github: "https://github.com/x",
+      }),
+    ).toEqual({ emailUser: "a", emailDomain: "b.co", linkedin: "https://linkedin.com/in/x", github: "https://github.com/x" });
   });
 
   it("rejects unknown keys and bad values", () => {
@@ -221,11 +226,32 @@ describe("single-file sections", () => {
       'missing required field "entries[0].period"',
     );
     expect(() =>
-      validateContact("c", { email: "nope", linkedin: "https://linkedin.com/in/x", github: "https://github.com/x" }),
-    ).toThrow('field "email" must be an email address');
+      validateContact("c", {
+        emailUser: "a@b",
+        emailDomain: "b.co",
+        linkedin: "https://linkedin.com/in/x",
+        github: "https://github.com/x",
+      }),
+    ).toThrow('field "emailUser" must be the part of an address before "@"');
+    expect(() =>
+      validateContact("c", {
+        emailUser: "a",
+        emailDomain: "localhost",
+        linkedin: "https://linkedin.com/in/x",
+        github: "https://github.com/x",
+      }),
+    ).toThrow('field "emailDomain" must be a domain');
     expect(() =>
       validateContact("c", {
         email: "a@b.co",
+        linkedin: "https://linkedin.com/in/x",
+        github: "https://github.com/x",
+      }),
+    ).toThrow('unknown field "email"');
+    expect(() =>
+      validateContact("c", {
+        emailUser: "a",
+        emailDomain: "b.co",
         phone: "x",
         linkedin: "https://linkedin.com/in/x",
         github: "https://github.com/x",

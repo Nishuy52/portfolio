@@ -2,7 +2,6 @@ import type { Metadata } from "next";
 import { Email } from "@/components/Email";
 import { PageShell } from "@/components/PageShell";
 import { getContact } from "@/lib/content";
-import { splitEmail } from "@/lib/email";
 import styles from "./page.module.css";
 
 export const metadata: Metadata = {
@@ -36,7 +35,7 @@ export default function ContactPage() {
       <ul className={styles.channels}>
         <li>
           <span className={`${styles.channel} mono`}>Email</span>
-          <Email {...splitEmail(contact.email)} />
+          <Email user={contact.emailUser} domain={contact.emailDomain} />
         </li>
         {channels.map((c) => (
           <li key={c.label}>
