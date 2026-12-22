@@ -13,7 +13,7 @@
  * colorspace chunk (the site's Canvas is `flat`), like the terrain.
  */
 
-import { BackSide, Color, DoubleSide, FrontSide, ShaderMaterial, type Side, Vector3 } from "three";
+import { BackSide, Color, DoubleSide, Float32BufferAttribute, FrontSide, ShaderMaterial, type Side, Vector3 } from "three";
 import type { HandQuality } from "./geometry";
 
 export interface HandPalette {
@@ -59,22 +59,43 @@ export function handPaletteFor(scene: SceneColours, base: Partial<HandPalette> =
   return { ...DEFAULT_HAND_PALETTE, ...base, ink: scene.ink, paper: scene.snowLit, shade: scene.snowShade, negative: scene.negative };
 }
 
-/** Pen noise shared by the shaders. */
+/** Per-stroke randomness. Slower variation is baked per vertex (`penNoise`). */
 const NOISE = /* glsl */ `
 float hash31(vec3 p) {
   p = fract(p * vec3(443.897, 441.423, 437.195));
   p += dot(p, p.yzx + 19.19);
   return fract((p.x + p.y) * p.z);
 }
-float vnoise(vec3 p) {
-  vec3 i = floor(p);
-  vec3 f = fract(p);
-  f = f * f * (3.0 - 2.0 * f);
-  float a = mix(mix(hash31(i), hash31(i + vec3(1, 0, 0)), f.x), mix(hash31(i + vec3(0, 1, 0)), hash31(i + vec3(1, 1, 0)), f.x), f.y);
-  float b = mix(mix(hash31(i + vec3(0, 0, 1)), hash31(i + vec3(1, 0, 1)), f.x), mix(hash31(i + vec3(0, 1, 1)), hash31(i + vec3(1, 1, 1)), f.x), f.y);
-  return mix(a, b, f.z);
-}
 `;
+
+const hash = (x: number, y: number, z: number) => {
+  const s = Math.sin(x * 127.1 + y * 311.7 + z * 74.7) * 43758.5453;
+  return s - Math.floor(s);
+};
+const smooth = (t: number) => t * t * (3 - 2 * t);
+function noise(x: number, y: number, z: number): number {
+  const [i, j, k] = [Math.floor(x), Math.floor(y), Math.floor(z)];
+  const [u, v, w] = [smooth(x - i), smooth(y - j), smooth(z - k)];
+  let sum = 0;
+  for (let c = 0; c < 8; c++) {
+    const [a, b, d] = [c & 1, (c >> 1) & 1, c >> 2];
+    sum += (a ? u : 1 - u) * (b ? v : 1 - v) * (d ? w : 1 - w) * hash(i + a, j + b, k + d);
+  }
+  return sum;
+}
+
+/** The hand's unevenness, baked per vertex so no pixel pays for it: pen
+ *  pressure, breaks in the line, and the wobble of the wash's edge. */
+export function penNoise(rest: ArrayLike<number>): Float32BufferAttribute {
+  const out = new Float32Array(rest.length);
+  for (let i = 0; i < rest.length; i += 3) {
+    const [x, y, z] = [rest[i], rest[i + 1], rest[i + 2]];
+    out[i] = noise(x * 140, y * 140, z * 140);
+    out[i + 1] = noise(x * 60 + 7, y * 60 + 7, z * 60 + 7);
+    out[i + 2] = noise(x * 110, y * 110, z * 110);
+  }
+  return new Float32BufferAttribute(out, 3);
+}
 
 /** The drawing: wash, ink lines, pen hatching. Shared by glove and tool. */
 const INKING = /* glsl */ `
@@ -97,12 +118,15 @@ float inkLine(float d, float px) {
 // One layer of pen strokes: lines of constant c.x, each broken into strokes
 // along c.y that start and stop where they like and taper at both ends. The
 // spacing steps by octaves so strokes keep their size on screen.
-float strokes(vec2 c, float spacing, float strokeLength, float drive, float seed) {
-  float per = max(fwidth(c.x), 1e-7) / uPixelRatio; // metres per CSS px
+// fw is fwidth(c.x), taken by the caller outside any branch.
+float strokes(vec2 c, float fw, float spacing, float strokeLength, float drive, float seed) {
+  if (drive < 0.02) return 0.0;
+  fw = max(fw, 1e-7);
+  float per = fw / uPixelRatio; // metres per CSS px
   float oct = exp2(floor(log2(max(per * 4.4 / spacing, 1e-3)) + 0.5));
   spacing *= oct;
   strokeLength *= oct;
-  float bend = (vnoise(vec3(c * 45.0 / oct, seed)) - 0.5) * spacing * 0.8;
+  float bend = 0.3 * spacing * sin((c.y * 80.0 + c.x * 37.0) / oct + seed);
   float x = (c.x + bend) / spacing;
   float row = floor(x);
   float r1 = hash31(vec3(row, seed, 3.1));
@@ -114,13 +138,13 @@ float strokes(vec2 c, float spacing, float strokeLength, float drive, float seed
   float taper = smoothstep(0.0, 0.25, along) * (1.0 - smoothstep(reach - 0.3, reach, along));
   float gate = smoothstep(r2 * 0.75 - 0.1, r2 * 0.75 + 0.12, drive);
   float halfPx = (0.4 + 0.45 * drive) * taper * gate * uPixelRatio;
-  float d = abs(fract(x) - 0.5) * spacing / max(fwidth(c.x), 1e-7);
+  float d = abs(fract(x) - 0.5) * spacing / fw;
   return (1.0 - smoothstep(halfPx - 0.5, halfPx + 0.5, d)) * step(0.02, taper * gate) * min(1.0, halfPx * 2.0);
 }
 
 // Two-tone wash over the sheet with an uneven brushed edge.
-vec3 wash(vec3 base, float ndl, vec3 at, out float light) {
-  float wobble = (vnoise(at * 110.0) - 0.5) * 0.24;
+vec3 wash(vec3 base, float ndl, float brush, out float light) {
+  float wobble = (brush - 0.5) * 0.24;
   float aa = fwidth(ndl) + 0.03;
   light = 0.55 * smoothstep(-aa, aa, ndl - 0.02 + wobble) + 0.45 * smoothstep(-aa, aa, ndl - 0.5 + wobble);
   vec3 lit = mix(uPaper, uPaper * base, 0.92);
@@ -142,6 +166,7 @@ const vertexCommon = /* glsl */ `
 #include <common>
 #include <skinning_pars_vertex>
 attribute vec3 aRest;
+attribute vec3 aPen;
 attribute float aPart;
 attribute vec3 aLine;
 attribute float aJoint;
@@ -150,6 +175,7 @@ attribute float aJoint;
 const fillVertex = /* glsl */ `
 ${vertexCommon}
 varying vec3 vRest;
+varying vec3 vPen;
 varying float vPart;
 varying vec3 vLine;
 varying float vJoint;
@@ -166,6 +192,7 @@ void main() {
   vNormalV = normalize(normalMatrix * objectNormal);
   vViewPos = mv.xyz;
   vRest = aRest;
+  vPen = aPen;
   vPart = aPart;
   vLine = aLine;
   vJoint = aJoint;
@@ -182,6 +209,7 @@ ${NOISE}
 ${INKING}
 
 varying vec3 vRest;
+varying vec3 vPen;
 varying float vPart;
 varying vec3 vLine;
 varying float vJoint;
@@ -204,8 +232,8 @@ void main() {
   bool isSleeve = vPart > 3.5;
 
   // Pen pressure, and the odd skip.
-  float wob = vnoise(vRest * 140.0);
-  float gap = smoothstep(0.07, 0.17, vnoise(vRest * 60.0 + 7.0));
+  float wob = vPen.x;
+  float gap = smoothstep(0.07, 0.17, vPen.y);
 
   vec3 base = uShell;
   float ink = 0.0;
@@ -225,7 +253,8 @@ void main() {
     ink = max(ink, inkLine(p.y + 0.004, 1.0 + wob) * palmar * gap);
     // Reinforced patch across the palm, stitched just inside its edge.
     vec2 q = vec2((p.x + 0.001) / 0.027, (p.y - 0.054) / 0.029);
-    float level = pow(pow(abs(q.x), 4.0) + pow(abs(q.y), 4.0), 0.25);
+    vec2 q2 = q * q;
+    float level = sqrt(length(q2));
     ink = max(ink, inkLine(level - 1.0, 1.0 + wob) * palmar * gap);
     float dash = step(0.42, fract(atan(q.y, q.x) * 8.0));
     ink = max(ink, inkLine(level - 0.88, 0.9) * palmar * dash * 0.8 * uQuality);
@@ -258,7 +287,7 @@ void main() {
     base = mix(base, uLeather, step(0.0, edge));
     ink = max(ink, inkLine(edge, 1.0 + wob * 0.9) * gap * 0.9);
     // Creases where the finger bends: across the back, and folds in front.
-    float shift = vJoint + (vnoise(vRest * 300.0) - 0.5) * 0.0012;
+    float shift = vJoint + 0.0004 * sin(across * 700.0 + vRest.y * 90.0);
     float crease = max(inkLine(shift - 0.0022, 0.9), inkLine(shift + 0.0026, 0.9));
     crease = max(crease, inkLine(shift, 1.0) * palmar);
     ink = max(ink, crease * smoothstep(0.0085, 0.004, abs(across + 0.0012 * sin(shift * 900.0))) * gap * 0.75 * uQuality);
@@ -276,19 +305,20 @@ void main() {
     ink = max(ink, max(inkLine(s - 0.024, 1.1), inkLine(s - 0.043, 1.1)) * step(onBack, 0.13));
     ink = max(ink, inkLine(onBack - 0.13, 1.1) * step(0.024, s) * step(s, 0.043));
     float valley = smoothstep(-0.55, -0.85, fold);
-    float long_ = smoothstep(0.35, 0.6, vnoise(vec3(around * 9.0, s * 30.0, 4.0)));
+    float long_ = smoothstep(0.35, 0.6, 0.5 + 0.28 * sin(around * 23.0 + s * 41.0) + 0.22 * sin(s * 77.0 - around * 31.0));
     ink = max(ink, inkLine(fold + 0.8, 1.2 + wob) * long_ * gap * 0.85 * uQuality * step(0.05, s));
     base = mix(base, base * 0.8, valley * long_);
   }
 
   float ndl = dot(n, uLightDir);
   float light;
-  vec3 col = wash(base, ndl, vRest, light);
+  vec3 col = wash(base, ndl, vPen.z, light);
 
 #ifdef HATCH
   float drive = penDrive(ndl + (isSleeve ? vLine.z * 0.25 : 0.0));
-  float pen = strokes(hatchAt, 0.002, 0.034, drive, 1.0 + vPart);
-  pen = max(pen, strokes(vec2(hatchAt.x + hatchAt.y * 0.8, hatchAt.y), 0.0026, 0.026, max(drive - 0.5, 0.0) * 1.5, 9.0 + vPart));
+  float cross_ = hatchAt.x + hatchAt.y * 0.8;
+  float pen = strokes(hatchAt, fwidth(hatchAt.x), 0.002, 0.034, drive, 1.0 + vPart);
+  pen = max(pen, strokes(vec2(cross_, hatchAt.y), fwidth(cross_), 0.0026, 0.026, max(drive - 0.5, 0.0) * 1.5, 9.0 + vPart));
   col = mix(col, uInk, pen * 0.72);
 #endif
 
@@ -308,7 +338,6 @@ const outlineVertex = /* glsl */ `
 ${vertexCommon}
 uniform float uOutline; // view-space width of one CSS px at unit depth
 uniform float uOutlinePx;
-${NOISE}
 void main() {
   #include <beginnormal_vertex>
   #include <skinbase_vertex>
@@ -318,7 +347,7 @@ void main() {
   vec4 mv = modelViewMatrix * vec4(transformed, 1.0);
   vec3 nv = normalize(normalMatrix * objectNormal);
   // Pen pressure: the stroke swells and thins along the contour.
-  float weight = 0.5 + 1.0 * vnoise(aRest * 70.0);
+  float weight = 0.5 + aPen.y;
   mv.xyz += nv * uOutline * uOutlinePx * weight * max(-mv.z, 0.0);
   gl_Position = projectionMatrix * mv;
 }
@@ -343,7 +372,9 @@ export interface HandMaterials {
 const propVertex = /* glsl */ `
 attribute vec3 aColor;
 attribute vec3 aRest;
+attribute vec3 aPen;
 varying vec3 vRest;
+varying vec3 vPen;
 varying vec3 vColor3;
 varying vec3 vNormalV;
 varying vec3 vViewPos;
@@ -352,6 +383,7 @@ void main() {
   vNormalV = normalize(normalMatrix * normal);
   vViewPos = mv.xyz;
   vRest = aRest;
+  vPen = aPen;
   vColor3 = aColor;
   gl_Position = projectionMatrix * mv;
 }
@@ -361,6 +393,7 @@ const propFragment = /* glsl */ `
 ${NOISE}
 ${INKING}
 varying vec3 vRest;
+varying vec3 vPen;
 varying vec3 vColor3;
 varying vec3 vNormalV;
 varying vec3 vViewPos;
@@ -369,9 +402,10 @@ void main() {
   if (!gl_FrontFacing) n = -n;
   float ndl = dot(n, uLightDir);
   float light;
-  vec3 col = wash(vColor3, ndl, vRest, light);
+  vec3 col = wash(vColor3, ndl, vPen.z, light);
 #ifdef HATCH
-  float pen = strokes(vec2(vRest.y + vRest.z * 0.6 + vRest.x, vRest.z - vRest.y * 0.6 + vRest.x), 0.002, 0.03, penDrive(ndl), 2.0);
+  vec2 at = vec2(vRest.y + vRest.z * 0.6 + vRest.x, vRest.z - vRest.y * 0.6 + vRest.x);
+  float pen = strokes(at, fwidth(at.x), 0.002, 0.03, penDrive(ndl), 2.0);
   col = mix(col, uInk, pen * 0.7);
 #endif
   float rim = 1.0 - smoothstep(0.08, 0.2, dot(n, normalize(-vViewPos)));
@@ -383,14 +417,13 @@ void main() {
 
 const propOutlineVertex = /* glsl */ `
 attribute vec3 outlineNormal;
-attribute vec3 aRest;
+attribute vec3 aPen;
 uniform float uOutline;
 uniform float uOutlinePx;
-${NOISE}
 void main() {
   vec4 mv = modelViewMatrix * vec4(position, 1.0);
   vec3 nv = normalize(normalMatrix * outlineNormal);
-  float weight = 0.5 + 1.0 * vnoise(aRest * 70.0);
+  float weight = 0.5 + aPen.y;
   mv.xyz += nv * uOutline * uOutlinePx * weight * max(-mv.z, 0.0);
   gl_Position = projectionMatrix * mv;
 }

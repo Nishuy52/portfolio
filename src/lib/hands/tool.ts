@@ -12,6 +12,7 @@
  */
 
 import { BufferAttribute, BufferGeometry, Matrix4, Quaternion, Vector3 } from "three";
+import { penNoise } from "./style";
 import { HANDLE_SLANT } from "./poses";
 import type { Side } from "./skeleton";
 
@@ -249,6 +250,7 @@ export function finishProp(pos: number[], color: number[], index: number[]): Buf
   const p = Float32Array.from(pos);
   g.setAttribute("position", new BufferAttribute(p, 3));
   g.setAttribute("aRest", new BufferAttribute(p.slice(), 3));
+  g.setAttribute("aPen", penNoise(p));
   g.setAttribute("aColor", new BufferAttribute(Float32Array.from(color), 3));
   g.setIndex(index);
   g.computeVertexNormals();

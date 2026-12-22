@@ -12,6 +12,7 @@
  *
  * Extra attributes for the style shader:
  *   aRest  vec3  sculpt position, right-hand frame (pattern space)
+ *   aPen   vec3  pen noise at aRest (style.ts penNoise)
  *   aPart  float 0 palm, 1 finger, 2 thumb, 3 (unused), 4 sleeve
  *   aLine  vec3  digits: across (m), distance from the tip (m, <= 0),
  *                towards the back (m); sleeve: angle 0..1, along (m), fold
@@ -19,6 +20,7 @@
  */
 
 import { BufferAttribute, BufferGeometry, Quaternion, Vector3 } from "three";
+import { penNoise } from "./style";
 import {
   BONES,
   BONE_INDEX,
@@ -39,7 +41,7 @@ export type HandQuality = "full" | "lite";
 export const PART = { palm: 0, finger: 1, thumb: 2, sleeve: 4 } as const;
 
 /** Edge of a meshing cell, metres. */
-const CELL: Record<HandQuality, number> = { full: 0.0027, lite: 0.0044 };
+const CELL: Record<HandQuality, number> = { full: 0.003, lite: 0.0044 };
 
 /** Joints that get a half-way bone, so a sharp bend keeps its thickness. */
 export const HALF_JOINTS: readonly JointName[] = ["thumbCmc", "thumbMcp", "thumbIp", ...FINGERS.flatMap((f) => digitBones(f))];
@@ -519,6 +521,7 @@ export function buildHandGeometry(side: Side, quality: HandQuality = "full"): Bu
   g.setAttribute("position", new BufferAttribute(pos, 3));
   g.setAttribute("normal", new BufferAttribute(normal, 3));
   g.setAttribute("aRest", new BufferAttribute(Float32Array.from(m.rest), 3));
+  g.setAttribute("aPen", penNoise(m.rest));
   g.setAttribute("aPart", new BufferAttribute(Float32Array.from(m.part), 1));
   g.setAttribute("aLine", new BufferAttribute(Float32Array.from(m.line), 3));
   g.setAttribute("aJoint", new BufferAttribute(Float32Array.from(m.joint), 1));
