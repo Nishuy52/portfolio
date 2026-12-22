@@ -26,7 +26,6 @@ export function Nav() {
                 </span>
               )}
               {"external" in link ? (
-                // TODO(phase 2): add public/cv.pdf (no phone number). Until then this 404s.
                 <a href={link.href} className={styles.link}>
                   {link.label}
                 </a>
