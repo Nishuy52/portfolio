@@ -41,6 +41,16 @@ export function bisect(f: (x: number) => number, lo: number, hi: number, steps =
   return (lo + hi) / 2;
 }
 
+/** Solve f = 0 where f is nearly straight, in a few steps. */
+export function secant(f: (x: number) => number, a: number, b: number, steps = 5): number {
+  let fa = f(a), fb = f(b);
+  for (let i = 0; i < steps && Math.abs(fb) > 1e-6 && fa !== fb; i++) {
+    const c = b - (fb * (b - a)) / (fb - fa);
+    [a, fa, b, fb] = [b, fb, c, f(c)];
+  }
+  return b;
+}
+
 export const QUAT_IDENTITY: Quat = [0, 0, 0, 1];
 
 export function quatAxisAngle(axis: Vec3, angle: number): Quat {

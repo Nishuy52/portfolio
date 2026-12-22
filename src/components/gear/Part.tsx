@@ -49,6 +49,7 @@ export function SoftTube({
   closed = false,
   up,
   radial = 10,
+  slide = 0,
   ...look
 }: Look & {
   points: readonly Vec3[];
@@ -58,6 +59,8 @@ export function SoftTube({
   /** Flat sections: the direction the width lies along, fixed or per point. */
   up?: Vec3 | readonly Vec3[];
   radial?: number;
+  /** Metres the weave has run along: rope moving through its own shape. */
+  slide?: number;
 }) {
   const live = useRef<LiveTube | null>(null);
   const body = useRef<Mesh>(null);
@@ -66,12 +69,12 @@ export function SoftTube({
 
   useLayoutEffect(() => {
     const shape = typeof section === "number" ? { a: section, b: section } : section;
-    const tube = sweepLiveTube(live.current, points, { section: shape, closed, up, radial });
+    const tube = sweepLiveTube(live.current, points, { section: shape, closed, up, radial, uStart: slide });
     live.current = tube;
     if (body.current) body.current.geometry = tube.geometry;
     if (hull.current) hull.current.geometry = tube.geometry;
     invalidate();
-  }, [points, section, closed, up, radial, invalidate]);
+  }, [points, section, closed, up, radial, slide, invalidate]);
 
   useEffect(
     () => () => {

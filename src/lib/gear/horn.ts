@@ -9,7 +9,7 @@
 
 import { carabinerPoints } from "./carabiner";
 import { narrowRod, narrowWrap } from "./draw";
-import { QUAT_IDENTITY, clamp, easeInOut, lerp, smoothstep, spans, vAdd, vCross, vDot, vLerp, vNorm, vScale, vSub } from "./math";
+import { QUAT_IDENTITY, clamp, easeInOut, lerp, secant, smoothstep, spans, vAdd, vCross, vDot, vLerp, vNorm, vScale, vSub } from "./math";
 import { WEBBING } from "./sling";
 import { lengths, pointsAt, rockFromSections, tautLoop, tautLoopOfLength, type Rock, type RockSection, type TautLoop } from "./taut";
 import { grip, timelineFrame } from "./timeline";
@@ -198,16 +198,6 @@ function bandAcross({ normals, contact: [first, last] }: TautLoop, points: reado
     const free = i < first ? 1 - i / first : i > last ? (i - last) / (n - 1 - last) : 0;
     return free ? square(vLerp(across, [across[0] < 0 ? -1 : 1, 0, 0], free), d) : across;
   });
-}
-
-/** Solve f = 0 where f is nearly straight, in a few steps. */
-function secant(f: (x: number) => number, a: number, b: number, steps = 5): number {
-  let fa = f(a), fb = f(b);
-  for (let i = 0; i < steps && Math.abs(fb) > 1e-6 && fa !== fb; i++) {
-    const c = b - (fb * (b - a)) / (fb - fa);
-    [a, fa, b, fb] = [b, fb, c, f(c)];
-  }
-  return b;
 }
 
 /** A path with its corners eased into curves, about 5 cm long: slack webbing takes no sharp bend. */

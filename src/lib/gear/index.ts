@@ -8,4 +8,7 @@ export * from "./sling";
 export * from "./draw";
 export * from "./placements";
 export * from "./horn";
+export * from "./chockstone";
+export * from "./figureEight";
+export * from "./munter";
 export { ANODISED, GEAR_COLORS, GEAR_LIGHT, INK, PAPER, ICE_TINT, outlineMaterial, toonMaterial } from "./style";

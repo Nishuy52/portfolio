@@ -3,10 +3,12 @@
 import { useThree } from "@react-three/fiber";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { BoxGeometry, BufferAttribute, BufferGeometry, MeshBasicMaterial, PlaneGeometry } from "three";
-import { AlpineDraw, Ball, BoltHanger, Cam, Carabiner, Cordelette, IceScrew, Nut, Part, Posed, Sling, SoftTube, SportDraw } from "@/components/gear";
+import { AlpineDraw, Ball, BoltHanger, Cam, Carabiner, ChockstoneCord, Cordelette, IceScrew, MunterBelay, Nut, Part, Posed, Sling, SoftTube, SportDraw, hmsAt } from "@/components/gear";
 import { Rope } from "@/components/rope/Rope";
 import { hangerSeat } from "@/lib/gear/bolt";
 import { CAM_SIZES, camDims, camLobeAngleForWidth, camSize, camWidthAtLobeAngle } from "@/lib/gear/cam";
+import { CHOCKSTONE, chockstonePlacement, chockstoneSections } from "@/lib/gear/chockstone";
+import { munterBelay, munterPath, type Strand } from "@/lib/gear/munter";
 import type { CarabinerKind, GateKind } from "@/lib/gear/carabiner";
 import { ROPE_BAR, alpineDraw, sportDraw } from "@/lib/gear/draw";
 import { HORN_EXAMPLES, hornPlacement, hornSections, type Horn } from "@/lib/gear/horn";
@@ -164,33 +166,80 @@ function ScrewView({ v }: { v: Values }) {
 const faceGeometry = () => new PlaneGeometry(0.5, 0.7);
 const Face = ({ y = -0.12 }: { y?: number }) => <Part shape="face" build={faceGeometry} color={ROCK} hatch={false} position={[0, y, 0]} creases={false} />;
 
+/** Rock from rings of points, closed at the last ring. Wound so that faces point out. */
+function rockMesh(rings: readonly (readonly Vec3[])[], close: readonly [boolean, boolean]): BufferGeometry {
+  const pos: number[] = [];
+  const middle = (r: readonly Vec3[]) => vScale(r.reduce(vAdd), 1 / r.length);
+  rings.forEach((a, r) => {
+    const b = rings[r + 1];
+    a.forEach((p, i) => {
+      const q = a[(i + 1) % a.length];
+      if (b) pos.push(...p, ...b[i], ...b[(i + 1) % a.length], ...p, ...b[(i + 1) % a.length], ...q);
+      if (r === 0 && close[0]) pos.push(...p, ...q, ...middle(a));
+      if (!b && close[1]) pos.push(...p, ...middle(a), ...q);
+    });
+  });
+  const g = new BufferGeometry();
+  g.setAttribute("position", new BufferAttribute(new Float32Array(pos), 3));
+  g.computeVertexNormals();
+  return g;
+}
+
 /** The rock of a horn, from its slices: rooted in the wall, with the notch behind it. */
-function HornShape({ horn, id }: { horn: Horn; id: string }) {
+const HornShape = ({ horn, id }: { horn: Horn; id: string }) => (
+  <Part shape={`horn|${id}`} build={() => rockMesh(hornSections(horn).map(({ y, outline }) => outline.map(([x, z]): Vec3 => [x, y, z])), [false, true])} color={ROCK} />
+);
+
+const stoneMesh = () => rockMesh(chockstoneSections(CHOCKSTONE).map(({ y: x, outline }) => outline.map(([z, y]): Vec3 => [x, y, z])), [true, true]);
+const gully = (side: 1 | -1) => () => {
+  // Side walls of the crack, closing downwards so that the stone is wedged.
+  const g = new BoxGeometry(0.3, 2.2, 0.7);
+  const p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) if (p.getX(i) * side < 0) p.setX(i, p.getX(i) + side * p.getY(i) * 0.07);
+  g.translate(side * (CHOCKSTONE.width / 2 + 0.135), -0.35, -0.2);
+  g.computeVertexNormals();
+  return g;
+};
+function Gully() {
   return (
-    <Part
-      shape={`horn|${id}`}
-      build={() => {
-        const slices = hornSections(horn).map(({ y, outline }) => outline.map(([x, z]): Vec3 => [x, y, z]));
-        const top = slices[slices.length - 1];
-        const mid = vScale(top.reduce(vAdd), 1 / top.length);
-        const peak = vAdd(mid, [0, horn.height * 0.05, 0]);
-        const pos: number[] = [];
-        for (let r = 0; r <= slices.length - 1; r++) {
-          const a = slices[r], b = slices[r + 1];
-          for (let i = 0; i < a.length; i++) {
-            const j = (i + 1) % a.length;
-            // Outline runs anticlockwise in (x, z), which is clockwise seen from above.
-            if (b) pos.push(...a[i], ...b[i], ...b[j], ...a[i], ...b[j], ...a[j]);
-            else pos.push(...a[i], ...peak, ...a[j]);
-          }
-        }
-        const g = new BufferGeometry();
-        g.setAttribute("position", new BufferAttribute(new Float32Array(pos), 3));
-        g.computeVertexNormals();
-        return g;
-      }}
-      color={ROCK}
-    />
+    <>
+      <Part shape="gully-r" build={gully(1)} color={ROCK} hatch={false} />
+      <Part shape="gully-l" build={gully(-1)} color={ROCK} hatch={false} />
+      <Part shape="gully-back" build={() => new PlaneGeometry(1.1, 2.2)} color={ROCK} hatch={false} creases={false} position={[0, -0.35, -CHOCKSTONE.depth / 2 - CHOCKSTONE.gap]} />
+      <Part shape="stone" build={stoneMesh} color="#D6CDBB" />
+    </>
+  );
+}
+
+/** The last belay: the stone, its cord and knot, then the Munter on the master point. */
+function BelayView({ v }: { v: Values }) {
+  const f = chockstonePlacement(Number(v.anchor));
+  const m = munterBelay(Number(v.munter), 0.3);
+  const at = f.state.masterPoint;
+  return (
+    <>
+      <Gully />
+      <ChockstoneCord state={f.state} />
+      {!at && <GripMarks grips={f.grips} />}
+      {at && Number(v.munter) > 0 && (
+        <group position={hmsAt(at)}>
+          <MunterBelay state={m.state} />
+          <GripMarks grips={m.grips} />
+        </group>
+      )}
+    </>
+  );
+}
+
+/** The hitch alone on its carabiner. */
+function MunterView({ v }: { v: Values }) {
+  const holding = v.show === "tie" ? null : munterPath(v.show as Strand);
+  const m = munterBelay(Number(v.progress));
+  return (
+    <>
+      <MunterBelay state={holding ? { ...m.state, carabiner: [0, 0, 0], gateOpen: 0, locked: 1, rope: holding } : m.state} />
+      {!holding && <GripMarks grips={m.grips} />}
+    </>
   );
 }
 
@@ -482,6 +531,36 @@ export const SCENES: Record<string, Scene> = {
     controls: { progress, horn: pick(Object.keys(HORN_EXAMPLES)) },
     note: hornNote,
     View: HornView,
+  },
+  belay: {
+    label: "Chockstone belay",
+    camera: [0.95, 0.35, 2.3],
+    target: [0, -0.3, 0],
+    views: {
+      above: { camera: [0.5, 1.5, 1.1], target: [0, 0, 0] },
+      side: { camera: [0.36, -0.1, 2.2], target: [0, -0.2, 0] },
+      knot: { camera: [0.12, -0.42, 0.75], target: [0, -0.62, 0.25] },
+    },
+    controls: { anchor: range(0, 1, 1), munter: range(0, 1, 0) },
+    note: (v) => {
+      const f = chockstonePlacement(Number(v.anchor));
+      const { fit } = f.state;
+      return fit.fits ? `anchor ${f.phase} · ${fit.cord} m cord · ${Math.round(fit.angle / DEG)}° at the knot\nMunter ${munterBelay(Number(v.munter)).phase}` : `does not fit: ${fit.reason}`;
+    },
+    View: BelayView,
+  },
+  munter: {
+    label: "Munter hitch",
+    camera: [0.06, -0.02, 0.36],
+    target: [0, -0.05, 0],
+    views: {
+      close: { camera: [0.03, -0.03, 0.17], target: [0, -0.052, 0] },
+      back: { camera: [-0.05, -0.02, -0.18], target: [0, -0.052, 0] },
+      under: { camera: [0.06, -0.17, 0.12], target: [0, -0.052, 0] },
+    },
+    controls: { progress, show: pick(["tie", "brake", "load"]) },
+    note: (v) => (v.show === "tie" ? `phase ${munterBelay(Number(v.progress)).phase}` : `ring round the ${v.show} strand: ${v.show === "brake" ? "taking in" : "holding the second"}`),
+    View: MunterView,
   },
   clip: { label: "Rope clip", camera: [0.4, -0.2, 1.5], target: [0.02, -0.4, 0.08], controls: { progress }, note: (v) => `phase ${ropeClip(Number(v.progress)).phase}`, View: ClipView },
   rope: {

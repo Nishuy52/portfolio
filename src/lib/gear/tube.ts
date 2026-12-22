@@ -28,6 +28,8 @@ export interface TubeOptions {
   caps?: boolean;
   /** Metres of rope per unit of u (for the weave texture); default 1. */
   uScale?: number;
+  /** Slides the weave along the tube, metres: rope running past. */
+  uStart?: number;
 }
 
 export interface TubeArrays {
@@ -184,7 +186,7 @@ export function writeTube(pts: ArrayLike<number>, n: number, opts: TubeOptions, 
   const P = out.positions;
   const Nn = out.normals;
   const UV = out.uvs;
-  let u = 0;
+  let u = opts.uStart ?? 0;
   // A closed strip may come back to its start half a turn round.
   const e0 = N0 + (n - 1) * 3;
   const seam = T[N0] * T[e0] + T[N0 + 1] * T[e0 + 1] + T[N0 + 2] * T[e0 + 2] < 0 ? -1 : 1;

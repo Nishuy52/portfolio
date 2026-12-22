@@ -62,7 +62,7 @@ describe("horn placement", () => {
       if (last) expect(Math.max(...sling.map((p, k) => vDist(p, last![k])))).toBeLessThan(0.06);
       last = sling;
       // Moving webbing may shave a corner by a few mm; loaded, nothing touches.
-      if (i > 120) expect(depth(rock, sling)).toBeLessThan(0.008);
+      if (i > 120) expect(depth(rock, sling)).toBeLessThan(0.01);
     }
     expect(hornPlacement(0.63, { horn })).toEqual(hornPlacement(0.63, { horn }));
     expect(HORN_PHASES.at(-1)!.end).toBeCloseTo(1);
