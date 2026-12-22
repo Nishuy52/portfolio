@@ -123,7 +123,7 @@ float strokes(vec2 c, float fw, float spacing, float strokeLength, float drive, 
   if (drive < 0.02) return 0.0;
   fw = max(fw, 1e-7);
   float per = fw / uPixelRatio; // metres per CSS px
-  float oct = exp2(floor(log2(max(per * 4.4 / spacing, 1e-3)) + 0.5));
+  float oct = exp2(floor(log2(max(per * 4.4 / spacing, 0.3)) + 0.5));
   spacing *= oct;
   strokeLength *= oct;
   float bend = 0.3 * spacing * sin((c.y * 80.0 + c.x * 37.0) / oct + seed);

@@ -245,7 +245,7 @@ function knot(t: number): TaskFrame {
 /* Munter hitch, tied one-handed on a hanging HMS (narrow end up, spine left,
  * gate right). Rope points are relative to the carabiner, +Z towards the eye.
  * Same lay as the gear library: brake strand on the spine side, two turns over
- * the bar in opposite directions, and a ring round the strand being pulled. */
+ * the bar in opposite directions, and a ring round the strand that takes the pull. */
 const BAR_Y = -0.053;
 const BAR_HALF = 0.0056;
 const TAIL = { brake: V(-0.17, -0.5, 0.12), load: V(0.17, -0.55, -0.02) };
@@ -304,23 +304,30 @@ function munterClipped(offset: Vector3): Vector3[] {
 const HELD = 12; // The control point in the hand while the loop is made.
 const mix = (a: readonly Vector3[], b: readonly Vector3[], u: number) => a.map((p, i) => p.clone().lerp(b[i], u));
 
-/** When each part of the hitch happens, as fractions of the whole. */
+/** When each part happens, as fractions of the whole: the gear library's own
+ *  phases and pace (munterBelay), so the two can run off one progress. */
 export const MUNTER_BEATS = {
-  clip: [0.02, 0.1],
-  reach: [0.11, 0.17],
-  turn: [0.18, 0.3],
-  clipLoop: [0.31, 0.39],
-  dress: [0.42, 0.48],
-  lock: [0.51, 0.62],
-  tugLoad: [0.67, 0.71],
-  tugBrake: [0.73, 0.77],
-  takeIn: [0.79, 1],
+  clip: [0, 0.103],
+  reach: [0.103, 0.134],
+  loop: [0.134, 0.258],
+  turn: [0.258, 0.309],
+  clipLoop: [0.309, 0.392],
+  dress: [0.392, 0.443],
+  lock: [0.443, 0.495],
+  flip: [0.495, 0.577],
+  flipBack: [0.577, 0.66],
+  ready: [0.66, 0.742],
+  takeIn: [0.742, 1],
 } as const;
+/** How far a hand travels rolling the hitch through, or taking in. */
+const STROKE = 0.1;
 
 /**
- * Clip a strand, reach behind for it, turn the wrist to make the loop, clip
- * the loop, dress it, lock; tug each strand so the hitch rolls through and
- * back; then take in. The left hand is on the brake strand throughout.
+ * Clip a strand; take it again behind, palm up; flick up a loop and turn it;
+ * clip the loop, dress it, lock. As tied it rings the load strand. To check
+ * it, pull the brake strand and it rolls through, pull the load strand and it
+ * rolls back, pull the brake strand again; then take in. The left hand is on
+ * the brake strand throughout.
  */
 function munter(t: number): TaskFrame {
   const B = MUNTER_BEATS;
@@ -331,74 +338,86 @@ function munter(t: number): TaskFrame {
   // In through the gate, then down on to the bar.
   const outside = V(0.062, BAR_Y + 0.02, 0.012), inside = V(0.012, BAR_Y + 0.024, 0.002);
   const through = (seat: Vector3, u: number) => (u < 0.6 ? outside.clone().lerp(inside, u / 0.6) : inside.clone().lerp(seat, (u - 0.6) / 0.4));
-  const clip = beat("clip"), wrap = beat("turn"), into = beat("clipLoop"), dress = beat("dress"), lock = beat("lock");
-  const flip = beat("tugLoad") * (1 - beat("tugBrake"));
+  const clip = beat("clip"), into = beat("clipLoop"), dress = beat("dress"), lock = ease(t, 0.457, B.lock[1]);
+  const wrap = ease(t, B.loop[0], B.turn[1]);
+  const [over, back, again] = [beat("flip"), beat("flipBack"), beat("ready")];
+  /** 0 the load strand is ringed, 1 the brake strand. */
+  const flip = over * (1 - back) + again;
 
-  const clipped = munterClipped(through(SEAT.brake, clip).sub(SEAT.brake));
+  /** The first strand on its way in, relative to its seat. */
+  const incoming = through(SEAT.brake, clip).sub(SEAT.brake);
+  const clipped = munterClipped(incoming);
   let line: Vector3[];
   if (t < B.clipLoop[0]) {
-    line = mix(clipped, munterLay("brake", outside, 0.006), wrap);
-    // The hand carries its strand forward, under and round the other.
+    line = mix(clipped, munterLay("load", outside, 0.006), wrap);
+    // The hand carries its strand out from behind and up to the gate.
     const carry = Math.sin(Math.PI * wrap);
-    for (let i = 9; i <= 14; i++) line[i].add(V(0.02, -0.02, 0.045).multiplyScalar(carry * (1 - Math.abs(i - HELD) / 5)));
-  } else line = mix(munterLay("brake", through(SEAT.load, into), 0.006 - 0.0055 * dress), munterLay("load"), flip);
+    for (let i = 9; i <= 14; i++) line[i].add(V(0.02, -0.02, 0.03).multiplyScalar(carry * (1 - Math.abs(i - HELD) / 5)));
+  } else line = mix(munterLay("load", through(SEAT.load, into), 0.006 - 0.0055 * dress), munterLay("brake"), flip);
 
   const ajar = (u: number) => ease(u, 0.12, 0.35) * (1 - ease(u, 0.62, 0.85));
   const gate = Math.max(ajar(clip), ajar(into));
 
-  // Taking in: haul and feed, then the right hand minds the brake strand while the left slides up it.
+  // Taking in: the right hand pinches the brake strand below while the left
+  // slides back up it; then the left hauls and the right feeds.
   const taking = span(t, B.takeIn[0], B.takeIn[1]) * 2;
-  const k = taking >= 2 ? 0 : taking % 1;
-  const haul = ease(k, 0.02, 0.45), slide = ease(k, 0.58, 0.84);
-  const mind = ease(k, 0.42, 0.58) * (1 - ease(k, 0.86, 1));
-  const tug = (n: "tugLoad" | "tugBrake") => Math.sin(Math.PI * span(t, B[n][0], B[n][1] + 0.01));
-  const low = onStrand("brake", 0.12 + 0.03 * tug("tugBrake") + 0.12 * haul * (1 - slide));
+  const k = taking >= 2 ? 1 : taking % 1;
+  const mind = ease(k, 0, 0.15) * (1 - ease(k, 0.42, 0.57));
+  const slide = ease(k, 0.17, 0.4), haul = ease(k, 0.6, 0.98);
+  const running = (n: "flip" | "flipBack" | "ready") => Math.sin(Math.PI * span(t, B[n][0], B[n][1]));
+  const HIGH = 0.11;
+  const pulled = t < B.takeIn[0] ? flip : 1 - slide + haul;
   const left: HandInput = {
-    target: { position: world(low), quaternion: upright("left", 34, 12), pose: "ropeFist" },
-    pose: blendPoses(getPose("ropeFist"), getPose("ropeLoose"), Math.sin(Math.PI * slide)),
+    target: { position: world(onStrand("brake", HIGH + STROKE * pulled).addScaledVector(incoming, 0.65)), quaternion: upright("left", 34, 12), pose: "ropeFist" },
+    // Rope runs through it when the other strand is pulled; never let go.
+    pose: blendPoses(getPose("ropeFist"), getPose("ropeLoose"), Math.max(Math.sin(Math.PI * slide), 0.6 * running("flipBack"))),
   };
 
-  // Thumb down and palm away on the strand behind; thumb up once turned.
-  const pronated = handFacing(V(-0.1, -0.15, -1), V(-0.72, 0.25, -0.6));
-  const turned = handFacing(V(-0.75, -0.1, 0.35), V(-0.5, 0.35, -0.8));
+  // Palm up under the strand behind; the palm comes round to face the climber
+  // as the loop is made, and the fingers swing across to turn it.
+  const under = handFacing(V(-0.1, 0.95, 0.15), V(-0.85, 0.15, -0.5));
+  const looped = handFacing(V(-0.45, 0.1, 0.85), V(-0.6, 0.65, -0.35));
+  const turned = handFacing(V(-0.45, 0.05, 0.85), V(-0.88, 0.25, -0.4));
   const feed = handFacing(V(-1, 0, -0.35), V(-0.1, 0.8, -0.5));
   const onLoad = upright("right", 34, 12);
   const sleeveQ = handFacing(V(-0.55, 0.1, -0.85), V(-0.25, 1, -0.3));
   const first = world(line[4]);
   const held = world(line[HELD]);
-  const sleeve = add(at, 0.0205, 0.004 - 0.012 * lock, 0.002);
-  const load = world(onStrand("load", 0.12));
   const behind = world(clipped[HELD]);
-  const seated = world(munterLay("brake", SEAT.load, 0.006)[HELD]);
+  const seated = world(munterLay("load", SEAT.load, 0.006)[HELD]);
+  const sleeve = add(at, 0.0205, 0.004 - 0.012 * lock, 0.002);
+  const load = world(onStrand("load", HIGH));
   const right = hand(
     [
       key(B.clip[1], first, feed, "ropeClip"),
-      key(0.125, add(first, 0.05, -0.02, 0.04), feed, "ropeLoose"),
-      key(B.reach[1], behind, pronated, "ropeClip"),
-      key(B.turn[0], behind, pronated, "ropeClip"),
+      key(B.reach[1], behind, under, "ropeClip"),
+      key(B.loop[1], held, looped, "ropeClip"),
       key(B.turn[1], held, turned, "ropeClip"),
       key(B.clipLoop[1], seated, turned, "ropeClip"),
-      key(B.dress[0], load, onLoad, "ropeFist"),
-      key(B.dress[1], world(onStrand("load", 0.14)), onLoad, "ropeFist"),
-      key(B.lock[0], sleeve, sleeveQ, "sleeveTwist"),
+      key(0.412, load, onLoad, "ropeFist"),
+      key(0.436, world(onStrand("load", HIGH + 0.02)), onLoad, "ropeFist"),
+      key(0.457, sleeve, sleeveQ, "sleeveTwist"),
       key(B.lock[1], sleeve, sleeveQ, "sleeveTwist"),
-      key(B.tugLoad[0] - 0.01, load, onLoad, "ropeFist"),
+      key(0.52, load, onLoad, "ropeFist"),
     ],
     t,
   );
   if (t <= B.clip[1]) right.target!.position.copy(first);
-  else if (t > B.turn[0] && t < B.clipLoop[1]) right.target!.position.copy(held);
-  if (t > B.lock[0] && t < B.lock[1]) {
-    const twist = (span(t, B.lock[0], B.lock[1]) * 2) % 1;
-    const roll = twist < 0.62 ? easeInOut(twist / 0.62) : 1 - easeInOut((twist - 0.62) / 0.38);
+  else if (t < B.reach[1]) right.target!.position.add(V(0.05, 0, 0.03).multiplyScalar(Math.sin(Math.PI * beat("reach"))));
+  else if (t < B.clipLoop[1]) right.target!.position.copy(held);
+  if (t > 0.457 && t < B.lock[1]) {
+    const u = span(t, 0.457, B.lock[1]);
     right.target!.position.copy(sleeve);
-    right.target!.quaternion.premultiply(turn(0, 1, 0, 26 * (1 - Math.cos(Math.PI * roll)) * -0.5));
-    right.pose = blendPoses(getPose("sleeveTwist"), getPose("sleeveTwistEnd"), roll);
+    right.target!.quaternion.premultiply(turn(0, 1, 0, -26 * Math.sin(Math.PI * u)));
+    right.pose = blendPoses(getPose("sleeveTwist"), getPose("sleeveTwistEnd"), Math.sin(Math.PI * u));
   }
-  if (t >= B.tugLoad[0] - 0.01) {
-    const strand = world(onStrand("load", 0.12 + 0.035 * tug("tugLoad") + 0.09 * (1 - haul * (1 - slide)) * ease(t, B.tugBrake[0], B.takeIn[0])));
-    right.target!.position.copy(strand).lerp(world(onStrand("brake", 0.33)), mind).add(V(0.05, 0, 0.05).multiplyScalar(Math.sin(Math.PI * mind)));
-    right.pose = blendPoses(getPose("ropeFist"), getPose("ropeLoose"), Math.sin(Math.PI * mind));
+  if (t >= 0.52) {
+    const drawn = t < B.takeIn[0] ? back * (1 - again) : slide * (1 - haul);
+    right.target!.position
+      .copy(world(onStrand("load", HIGH + STROKE * drawn)))
+      .lerp(world(onStrand("brake", HIGH + STROKE + 0.1)), mind)
+      .add(V(0.05, 0, 0.05).multiplyScalar(Math.sin(Math.PI * mind)));
+    right.pose = blendPoses(getPose("ropeFist"), getPose("ropeLoose"), Math.max(Math.sin(Math.PI * mind), 0.6 * running("ready")));
   }
   return {
     left,
@@ -501,7 +520,7 @@ export const TASKS = {
   locker: { label: "Screw a locker closed", duration: 4, sample: locker },
   thread: { label: "Thread a sling behind a block", duration: 5, sample: thread },
   knot: { label: "Dress a figure-eight", duration: 4, sample: knot },
-  munter: { label: "Munter hitch, one-handed, checked and taking in", duration: 20, sample: munter },
+  munter: { label: "Munter hitch, one-handed, checked and taking in", duration: 19.4, sample: munter },
   pulley: { label: "Open a small pulley, lay the rope in", duration: 6, sample: pulley },
   pullUp: { label: "Pull rope up to clip", duration: 3, sample: pullUp },
   takeIn: { label: "Take in hand over hand", duration: 4, sample: takeIn },
