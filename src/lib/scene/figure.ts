@@ -1,0 +1,98 @@
+/**
+ * The climber on the wide mountain: a tiny ink figure, drawn as a dozen
+ * tapered pen strokes in the plane facing the camera. Built to read at
+ * 25–40 px: a big helmet and pack, clear gaps between the limbs. Pure; the
+ * pose is a function of the distance covered, so scrolling back walks the
+ * same steps in reverse.
+ */
+
+import { lerp } from "./math";
+
+/** Coordinates are in body heights: (0, 0) between the feet, 1 = top of the
+ *  helmet, +x = the way the figure faces. */
+export interface Limb {
+  from: [number, number];
+  to: [number, number];
+  /** Stroke radius at each end. */
+  radius: [number, number];
+  /** Drawn in the headlamp colour. */
+  lamp?: boolean;
+}
+
+export const FIGURE_LIMBS = 13;
+
+type P = [number, number];
+
+/** Knee or elbow between two joints, bent by `bend` to one side. */
+function joint(a: P, b: P, bend: number): P {
+  const [dx, dy] = [b[0] - a[0], b[1] - a[1]];
+  const l = Math.hypot(dx, dy) || 1;
+  return [(a[0] + b[0]) / 2 - (dy / l) * bend, (a[1] + b[1]) / 2 + (dx / l) * bend];
+}
+
+/** Side view, walking with an axe in the leading hand; `phase` in strides. */
+export function walkPose(phase: number): Limb[] {
+  const s = Math.sin(phase * Math.PI * 2);
+  const c = Math.cos(phase * Math.PI * 2);
+  const bob = 0.018 * Math.abs(c);
+  const hip: P = [0, 0.46 + bob];
+  const neck: P = [0.09, 0.76 + bob];
+  const head: P = [0.13, 0.885 + bob];
+  const foot = (q: number, lift: number): P => [0.19 * q, Math.max(0, 0.11 * lift)];
+  const f1 = foot(s, c);
+  const f2 = foot(-s, -c);
+  const k1 = joint(hip, f1, 0.05 + 0.06 * Math.max(0, c));
+  const k2 = joint(hip, f2, 0.05 + 0.06 * Math.max(0, -c));
+  const hand: P = [0.25 + 0.05 * s, 0.5 + bob];
+  const hand2: P = [0.04 - 0.13 * s, 0.48 + bob];
+  const axeFoot: P = [hand[0] + 0.05 + 0.06 * s, 0.02 + 0.05 * Math.max(0, c)];
+  return [
+    { from: [neck[0] - 0.13, neck[1] + 0.02], to: [hip[0] - 0.13, hip[1] + 0.08], radius: [0.085, 0.075] },
+    { from: neck, to: hip, radius: [0.062, 0.055] },
+    { from: hip, to: k2, radius: [0.045, 0.036] },
+    { from: k2, to: f2, radius: [0.034, 0.028] },
+    { from: f2, to: [f2[0] + 0.07, f2[1]], radius: [0.028, 0.024] },
+    { from: hip, to: k1, radius: [0.05, 0.04] },
+    { from: k1, to: f1, radius: [0.038, 0.03] },
+    { from: f1, to: [f1[0] + 0.075, f1[1]], radius: [0.03, 0.025] },
+    { from: neck, to: hand2, radius: [0.034, 0.024] },
+    { from: neck, to: hand, radius: [0.036, 0.025] },
+    { from: [hand[0] - 0.05, hand[1] + 0.05], to: axeFoot, radius: [0.016, 0.012] },
+    { from: head, to: [head[0] + 0.012, head[1] + 0.02], radius: [0.082, 0.082] },
+    { from: [head[0] + 0.085, head[1] + 0.015], to: [head[0] + 0.1, head[1] + 0.01], radius: [0.04, 0.034], lamp: true },
+  ];
+}
+
+/** Seen from behind, on the wall: hands and feet move in turn. */
+export function climbPose(phase: number): Limb[] {
+  const s = Math.sin(phase * Math.PI * 2);
+  const up = (k: number) => 0.5 + 0.5 * k * s;
+  const hip: P = [0.02 * s, 0.42];
+  const neck: P = [0.03 * s, 0.7];
+  const head: P = [0.035 * s, 0.83];
+  const handL: P = [-0.2, lerp(0.84, 1.08, up(1))];
+  const handR: P = [0.21, lerp(0.84, 1.1, up(-1))];
+  const footL: P = [-0.17, lerp(-0.02, 0.17, up(-1))];
+  const footR: P = [0.18, lerp(-0.02, 0.17, up(1))];
+  const shoulderL: P = [neck[0] - 0.075, neck[1] - 0.01];
+  const shoulderR: P = [neck[0] + 0.075, neck[1] - 0.01];
+  const eL = joint(shoulderL, handL, 0.07);
+  const eR = joint(shoulderR, handR, -0.07);
+  const kL = joint(hip, footL, -0.1);
+  const kR = joint(hip, footR, 0.1);
+  return [
+    { from: [neck[0], neck[1] - 0.03], to: [hip[0], hip[1] + 0.1], radius: [0.095, 0.08] },
+    { from: shoulderL, to: shoulderR, radius: [0.045, 0.045] },
+    { from: hip, to: kL, radius: [0.048, 0.04] },
+    { from: kL, to: footL, radius: [0.038, 0.03] },
+    { from: footL, to: [footL[0] - 0.045, footL[1] + 0.012], radius: [0.03, 0.024] },
+    { from: hip, to: kR, radius: [0.048, 0.04] },
+    { from: kR, to: footR, radius: [0.038, 0.03] },
+    { from: footR, to: [footR[0] + 0.045, footR[1] + 0.012], radius: [0.03, 0.024] },
+    { from: shoulderL, to: eL, radius: [0.036, 0.03] },
+    { from: eL, to: handL, radius: [0.03, 0.026] },
+    { from: shoulderR, to: eR, radius: [0.036, 0.03] },
+    { from: eR, to: handR, radius: [0.03, 0.026] },
+    { from: head, to: [head[0], head[1] + 0.015], radius: [0.08, 0.08] },
+  ];
+}

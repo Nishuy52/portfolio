@@ -1,20 +1,21 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
-import { BufferAttribute, type BufferGeometry, MathUtils, type Mesh, PlaneGeometry, SphereGeometry } from "three";
+import { type Group, MathUtils, type Mesh, type PerspectiveCamera, SphereGeometry } from "three";
 import { getTimeOfDay, skyColorAt, subscribeTimeOfDay } from "@/lib/timeOfDay";
 import { setClimbSegment } from "@/lib/scene/climbSegment";
+import { setJourney } from "@/lib/scene/climbView";
 import {
-  CAMERA_FOV,
-  DEFAULT_STOPS,
-  type SegmentStop,
+  EYE_DISTANCE,
+  FACE_SCALE,
+  WIDE_FOV,
   cameraPoseAt,
-  routeAltitudeAt,
-  segmentAt,
-  steppedAltitudeAt,
-  stopsFromLayout,
-} from "@/lib/scene/route";
+  dissolveAt,
+  journeyAt,
+  stageAt,
+} from "@/lib/scene/journey";
+import { DEFAULT_LAYOUT, type RouteLayout, layoutFromBoxes, segmentAt, steppedProgressAt } from "@/lib/scene/route";
 import {
   type ScenePalette,
   isLightRegime,
@@ -23,8 +24,12 @@ import {
 } from "@/lib/scene/scenePalette";
 import { type SceneConfig, createFrameMonitor, lowerDpr } from "@/lib/scene/sceneMode";
 import { RESTORE_TIMEOUT_MS, createContextLossTracker } from "@/lib/scene/contextLoss";
-import { SUMMIT_PATCH_HALF, type Terrain, createTerrain, gridCoordinate } from "@/lib/scene/terrain";
-import { applyPalette, createPatchMaterial, createSkyMaterial, createTerrainMaterial } from "./materials";
+import { createTerrain } from "@/lib/scene/terrain";
+import { createTrail } from "@/lib/scene/trail";
+import { ClimberFigure } from "./ClimberFigure";
+import { CloseUpFace, DepthBreak } from "./CloseUpFace";
+import { WideMountain } from "./WideMountain";
+import { applyPalette, applyView, createSceneUniforms, createSkyMaterial } from "./materials";
 
 type WebGLConfig = Extract<SceneConfig, { kind: "webgl" }>;
 
@@ -36,72 +41,30 @@ const FOLLOW_MS = 300;
  *  they sit outside the steady-state envelope scenePalette.test.ts proves;
  *  they coincide with the CSS text crossfade by design. */
 const CROSSFADE_MS = 220;
-/** Camera damping (1/s). Low = weighty and deliberate (SPEC §3 motion). */
-const DAMPING = { smooth: 2.2, stepped: 3, static: 0 } as const;
-
-function finishTerrain(geo: BufferGeometry, terrain: Terrain, height: (x: number, z: number) => number) {
-  const pos = geo.attributes.position;
-  const jitter = new Float32Array(pos.count);
-  for (let i = 0; i < pos.count; i++) {
-    const x = pos.getX(i);
-    const z = pos.getZ(i);
-    pos.setXYZ(i, x, height(x, z), z);
-    jitter[i] = terrain.jitterAt(x, z);
-  }
-  geo.setAttribute("aJitter", new BufferAttribute(jitter, 1));
-  geo.computeVertexNormals();
-  geo.computeBoundingSphere();
-}
-
-/** The whole peak on the summit-dense grid. With a summit patch, the quads
- *  lying entirely inside it are dropped (the patch draws there), so the two
- *  meshes overlap by at most one coarse quad along the patch edge. */
-function buildTerrainGeometry(terrain: Terrain, segments: number, withPatch: boolean): BufferGeometry {
-  const geo = new PlaneGeometry(2, 2, segments, segments);
-  geo.rotateX(-Math.PI / 2);
-  const pos = geo.attributes.position;
-  for (let i = 0; i < pos.count; i++) pos.setXYZ(i, gridCoordinate(pos.getX(i)), 0, gridCoordinate(pos.getZ(i)));
-  if (withPatch) {
-    const inside = (i: number) =>
-      Math.abs(pos.getX(i)) < SUMMIT_PATCH_HALF && Math.abs(pos.getZ(i)) < SUMMIT_PATCH_HALF;
-    const index = geo.index!;
-    const kept: number[] = [];
-    // PlaneGeometry writes two triangles per quad, in order.
-    for (let t = 0; t < index.count; t += 6) {
-      const quad = Array.from({ length: 6 }, (_, k) => index.getX(t + k));
-      if (!quad.every(inside)) kept.push(...quad);
-    }
-    geo.setIndex(kept);
-  }
-  finishTerrain(geo, terrain, terrain.heightAt);
-  return geo;
-}
-
-/** Even, finer grid over the upper mountain with the extra rock detail. */
-function buildPatchGeometry(terrain: Terrain, segments: number): BufferGeometry {
-  const geo = new PlaneGeometry(SUMMIT_PATCH_HALF * 2, SUMMIT_PATCH_HALF * 2, segments, segments);
-  geo.rotateX(-Math.PI / 2);
-  finishTerrain(geo, terrain, terrain.fineHeightAt);
-  return geo;
-}
+/** Damping of the journey (1/s). Low = weighty and deliberate (SPEC §3). */
+const DAMPING = { smooth: 2.8, stepped: 2.6, static: 0 } as const;
+/** Jumps longer than this many screens (a click on "P5") cut to just short
+ *  of the target instead of replaying every fly-in on the way. */
+const CUT_SCREENS = 2.5;
+const CUT_LEAD_SCREENS = 0.3;
 
 /** Everything the light uniforms are written from at `tod`, as a string:
  *  colours are whole sRGB values, so a scroll step that leaves them (and the
  *  sun, fog and line opacity, to 0.01) unchanged would draw the same frame. */
 function lightKey(tod: number): string {
   const p = scenePaletteAt(tod);
-  const numbers = [...p.sun, p.glowStrength, p.fogDensity * 1000, p.lineAlpha].map((n) => n.toFixed(2));
+  const numbers = [...p.sun, p.glowStrength, p.fogDensity * 1000, p.lineAlpha, p.negative].map((n) => n.toFixed(2));
   return [skyColorAt(tod), ...Object.values(p).filter((v) => typeof v === "string"), ...numbers].join();
 }
 
-/** Progress (0..1) at which each [data-segment] section is centred. */
-function measureStops(): readonly SegmentStop[] {
+/** Where every [data-segment] section sits in scroll progress. */
+function measureLayout(): RouteLayout {
   const root = document.documentElement;
   const boxes = [...document.querySelectorAll<HTMLElement>("[data-segment]")].map((el) => {
     const r = el.getBoundingClientRect();
     return { id: el.id, top: r.top + window.scrollY, height: r.height };
   });
-  return stopsFromLayout(boxes, window.innerHeight, root.scrollHeight - window.innerHeight);
+  return layoutFromBoxes(boxes, window.innerHeight, root.scrollHeight - window.innerHeight);
 }
 
 interface SceneProps {
@@ -109,6 +72,8 @@ interface SceneProps {
   onReady: () => void;
   onSlow: () => void;
   onContextLost: () => void;
+  stage?: ReactNode;
+  rig?: ReactNode;
 }
 
 /**
@@ -158,45 +123,32 @@ function useContextLossGuard(onContextLost: () => void) {
   }, [gl, invalidate]);
 }
 
-function ClimbScene({ config, onReady, onSlow, onContextLost }: SceneProps) {
+function ClimbScene({ config, onReady, onSlow, onContextLost, stage, rig }: SceneProps) {
   useContextLossGuard(onContextLost);
   const invalidate = useThree((s) => s.invalidate);
   const setFrameloop = useThree((s) => s.setFrameloop);
-  const camera = useThree((s) => s.camera);
+  const { motion, detail } = config;
+  const outlinePx = config.quality === "full" ? 1.5 : 1.1;
 
   const terrain = useMemo(() => createTerrain(), []);
-  const withPatch = config.patchSegments > 0;
-  const geometry = useMemo(
-    () => buildTerrainGeometry(terrain, config.segments, withPatch),
-    [terrain, config.segments, withPatch],
+  const trail = useMemo(() => createTrail(terrain), [terrain]);
+  const uniforms = useMemo(() => createSceneUniforms(), []);
+  const sky = useMemo(
+    () => ({ geometry: new SphereGeometry(1500, 32, 16), material: createSkyMaterial(uniforms) }),
+    [uniforms],
   );
-  const patchGeometry = useMemo(
-    () => (withPatch ? buildPatchGeometry(terrain, config.patchSegments) : null),
-    [terrain, config.patchSegments, withPatch],
-  );
-  const terrainMaterial = useMemo(() => createTerrainMaterial(config.quality), [config.quality]);
-  const patchMaterial = useMemo(() => createPatchMaterial(terrainMaterial), [terrainMaterial]);
-  const skyMaterial = useMemo(() => createSkyMaterial(), []);
-  const skyGeometry = useMemo(() => new SphereGeometry(1500, 32, 16), []);
-
-  useEffect(
-    () => () => {
-      geometry.dispose();
-      patchGeometry?.dispose();
-      terrainMaterial.dispose();
-      patchMaterial.dispose();
-      skyMaterial.dispose();
-      skyGeometry.dispose();
-    },
-    [geometry, patchGeometry, terrainMaterial, patchMaterial, skyMaterial, skyGeometry],
-  );
+  useEffect(() => () => Object.values(sky).forEach((x) => x.dispose()), [sky]);
 
   const skyRef = useRef<Mesh>(null);
+  const wideRef = useRef<Group>(null);
+  const stageRef = useRef<Group>(null);
+  const rigRef = useRef<Group>(null);
+  const depthBreakRef = useRef<Mesh>(null);
   // Mutable per-frame state, never React state.
   const state = useRef({
-    stops: DEFAULT_STOPS as readonly SegmentStop[],
-    altitude: -1,
-    targetAltitude: 0,
+    layout: DEFAULT_LAYOUT,
+    progress: -1,
+    target: 0,
     tod: -1,
     light: isLightRegime(getTimeOfDay()),
     fadeFrom: null as ScenePalette | null,
@@ -210,14 +162,12 @@ function ClimbScene({ config, onReady, onSlow, onContextLost }: SceneProps) {
   useEffect(() => {
     const s = state.current;
     const retarget = (tod: number) => {
-      if (config.motion === "static") s.targetAltitude = 0;
-      else if (config.motion === "stepped") s.targetAltitude = steppedAltitudeAt(tod, s.stops);
-      else s.targetAltitude = routeAltitudeAt(tod, s.stops);
-      setClimbSegment(segmentAt(tod, s.stops));
+      s.target = motion === "static" ? 0 : motion === "stepped" ? steppedProgressAt(tod, s.layout) : tod;
+      setClimbSegment(segmentAt(tod, s.layout));
     };
     const onTod = (tod: number) => {
       retarget(tod);
-      if (config.motion === "static") {
+      if (motion === "static") {
         // The camera never moves: draw only when the light would change.
         const key = lightKey(tod);
         if (key === s.lightKey) return;
@@ -229,7 +179,7 @@ function ClimbScene({ config, onReady, onSlow, onContextLost }: SceneProps) {
       invalidate();
     };
     const remeasure = () => {
-      s.stops = measureStops();
+      s.layout = measureLayout();
       retarget(getTimeOfDay());
       invalidate();
     };
@@ -257,33 +207,60 @@ function ClimbScene({ config, onReady, onSlow, onContextLost }: SceneProps) {
       window.removeEventListener("resize", remeasure);
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [config.motion, invalidate, setFrameloop]);
+  }, [motion, invalidate, setFrameloop]);
 
+  // Priority -1: before every other useFrame, so they all see this frame's
+  // journey (children subscribe first). Only priorities > 0 take over
+  // rendering from R3F.
   useFrame((three, rawDelta) => {
     const s = state.current;
     const now = performance.now();
+    const camera = three.camera as PerspectiveCamera;
+    const { width, height } = three.size;
     let busy = false;
 
-    // Camera. Clamp delta: after an idle gap the first on-demand frame
+    // Progress. Clamp delta: after an idle gap the first on-demand frame
     // reports the whole gap, which would make the camera jump.
     const delta = Math.min(rawDelta, 1 / 30);
-    if (s.altitude < 0 || config.motion === "static") {
-      s.altitude = s.targetAltitude;
+    if (s.progress < 0 || motion === "static") {
+      s.progress = s.target;
     } else {
-      s.altitude = MathUtils.damp(s.altitude, s.targetAltitude, DAMPING[config.motion], delta);
-      if (Math.abs(s.altitude - s.targetAltitude) > 1e-4) busy = true;
-      else s.altitude = s.targetAltitude;
+      const gap = s.target - s.progress;
+      if (Math.abs(gap) > CUT_SCREENS * s.layout.screen) {
+        s.progress = s.target - Math.sign(gap) * CUT_LEAD_SCREENS * s.layout.screen;
+      }
+      s.progress = MathUtils.damp(s.progress, s.target, DAMPING[motion], delta);
+      if (Math.abs(s.progress - s.target) > 2e-5) busy = true;
+      else s.progress = s.target;
     }
-    const pose = cameraPoseAt(s.altitude, three.size.width / Math.max(1, three.size.height));
+
+    const journey = journeyAt(s.progress, s.layout);
+    setJourney(journey);
+    const pose = cameraPoseAt(journey, trail, { width, height });
     camera.position.set(...pose.position);
     camera.lookAt(...pose.target);
+    camera.fov = pose.fov;
+    camera.near = pose.near;
+    camera.setViewOffset(width, height, (-pose.shift * width) / 2, 0, width, height);
+    camera.updateMatrixWorld();
+
+    // The two drawings, and the cross-dissolve between them.
+    const placement = stageAt(journey, trail);
+    const dissolve = dissolveAt(journey.firstPerson);
+    const stageGroup = stageRef.current!;
+    stageGroup.position.set(...placement.origin);
+    stageGroup.visible = dissolve.patchRadius > 0;
+    rigRef.current!.position.set(0, journey.eyeV, EYE_DISTANCE);
+    wideRef.current!.visible = dissolve.wide > 0;
+    depthBreakRef.current!.visible = dissolve.wide > 0;
+    applyView(uniforms, three.gl, dissolve.wide, journey.eyeV, dissolve.patchRadius);
 
     // Light. Terrain colours follow the store's tod, with a short crossfade
     // when it crosses between the dark and light regimes.
     const tod = getTimeOfDay();
     const light = isLightRegime(tod);
     if (light !== s.light) {
-      s.fadeFrom = config.motion === "static" ? null : scenePaletteAt(s.tod < 0 ? tod : s.tod);
+      s.fadeFrom = motion === "static" ? null : scenePaletteAt(s.tod < 0 ? tod : s.tod);
       s.fadeStart = now;
       s.light = light;
     }
@@ -302,25 +279,41 @@ function ClimbScene({ config, onReady, onSlow, onContextLost }: SceneProps) {
       if (live) zenith = live;
       busy = true;
     }
-    applyPalette(terrainMaterial, skyMaterial, palette, zenith);
+    applyPalette(uniforms, palette, zenith);
     // The dome travels with the camera so it never parallaxes.
     skyRef.current?.position.copy(camera.position);
 
-    if (config.motion !== "static" && s.monitor.frame(now)) onSlow();
+    if (motion !== "static" && s.monitor.frame(now)) onSlow();
     if (busy) invalidate();
     if (!s.readySent) {
       s.readySent = true;
       requestAnimationFrame(onReady);
     }
-  });
+  }, -1);
 
   return (
-    // Scene graph root of the climb. Phases 4–5 add the rope team and gear
-    // under it; read the current segment from lib/scene/climbSegment.
     <group name="climb-root">
-      <mesh ref={skyRef} geometry={skyGeometry} material={skyMaterial} frustumCulled={false} renderOrder={-1} />
-      <mesh name="peak" geometry={geometry} material={terrainMaterial} />
-      {patchGeometry && <mesh name="summit-patch" geometry={patchGeometry} material={patchMaterial} />}
+      <mesh ref={skyRef} geometry={sky.geometry} material={sky.material} frustumCulled={false} renderOrder={-1} />
+      <WideMountain
+        groupRef={wideRef}
+        terrain={terrain}
+        trail={trail}
+        detail={detail}
+        uniforms={uniforms}
+        outlinePx={outlinePx}
+      />
+      <ClimberFigure trail={trail} uniforms={uniforms} />
+      <DepthBreak meshRef={depthBreakRef} />
+      {/* The close-up face in its own metres: x = u, y = v, z = out of the
+          wall (lib/scene/face). `stage` is fixed to the wall; `rig` travels
+          with the climber: origin at the eye, -z towards the wall. */}
+      <group ref={stageRef} name="face-stage" scale={FACE_SCALE} visible={false}>
+        {motion !== "static" && <CloseUpFace detail={detail.face} uniforms={uniforms} outlinePx={outlinePx} />}
+        {stage}
+        <group ref={rigRef} name="first-person-rig">
+          {rig}
+        </group>
+      </group>
     </group>
   );
 }
@@ -329,10 +322,16 @@ export default function MountainScene({
   config,
   onReady,
   onContextLost,
+  stage,
+  rig,
 }: {
   config: WebGLConfig;
   onReady: () => void;
   onContextLost: () => void;
+  /** Things fixed to the close-up face (placed gear), in face metres. */
+  stage?: ReactNode;
+  /** Things that move with the climber (hands, harness end of the rope). */
+  rig?: ReactNode;
 }) {
   const [dpr, setDpr] = useState(config.maxDpr);
   return (
@@ -340,8 +339,8 @@ export default function MountainScene({
       dpr={dpr}
       frameloop="demand"
       flat
-      gl={{ antialias: config.quality === "full", alpha: false, powerPreference: "default" }}
-      camera={{ fov: CAMERA_FOV, near: 1, far: 4000 }}
+      gl={{ antialias: true, alpha: false, powerPreference: "default" }}
+      camera={{ fov: WIDE_FOV, near: 1, far: 4000 }}
       aria-hidden="true"
     >
       <ClimbScene
@@ -349,6 +348,8 @@ export default function MountainScene({
         onReady={onReady}
         onSlow={() => setDpr((d) => lowerDpr(d))}
         onContextLost={onContextLost}
+        stage={stage}
+        rig={rig}
       />
     </Canvas>
   );

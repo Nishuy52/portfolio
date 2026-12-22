@@ -10,7 +10,7 @@ import {
   validateKnowledgeLinks,
   validateLead,
   validateProject,
-  validateSummit,
+  validateStillClimbing,
   validateTrip,
 } from "./contentSchema";
 
@@ -197,7 +197,7 @@ describe("validateTrip", () => {
 });
 
 describe("single-file sections", () => {
-  it("validates approach, about, lead, summit and contact", () => {
+  it("validates approach, about, lead, still-climbing and contact", () => {
     expect(validateApproach("a", { name: "N", headline: "H", sub: "S" })).toEqual({ name: "N", headline: "H", sub: "S" });
     expect(validateAbout("a", { title: "T", hardSkills: ["C"], languages: ["English"] })).toEqual({
       title: "T",
@@ -207,7 +207,7 @@ describe("single-file sections", () => {
     expect(
       validateLead("l", { title: "On lead", entries: [{ role: "R", org: "O", period: "2024", detail: "D" }] }).entries,
     ).toEqual([{ role: "R", org: "O", period: "2024", detail: "D" }]);
-    expect(validateSummit("s", { title: "T", closing: "C" })).toEqual({ title: "T", closing: "C" });
+    expect(validateStillClimbing("s", { title: "T", closing: "C" })).toEqual({ title: "T", closing: "C" });
     expect(
       validateContact("c", {
         emailUser: "a",

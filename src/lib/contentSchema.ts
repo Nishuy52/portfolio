@@ -17,7 +17,7 @@ import type {
   KnowledgeSemester,
   LeadFrontmatter,
   ProjectFrontmatter,
-  SummitFrontmatter,
+  StillClimbingFrontmatter,
   TripFrontmatter,
 } from "./content";
 
@@ -279,7 +279,7 @@ export function validateLead(file: string, data: Data): LeadFrontmatter {
   };
 }
 
-export function validateSummit(file: string, data: Data): SummitFrontmatter {
+export function validateStillClimbing(file: string, data: Data): StillClimbingFrontmatter {
   const c = checker(file, data);
   c.only(["title", "closing"]);
   return { title: c.string("title"), closing: c.string("closing") };

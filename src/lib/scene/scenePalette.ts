@@ -1,18 +1,23 @@
 /**
  * Colours and light of the 3D backdrop over the time of day: night (moonlit,
- * blue hour) -> alpenglow -> day -> summit glare. Built from the SPEC §3
- * tokens and split at TOD_CROSSOVER exactly like the CSS palette, so the
- * scene is dark while the panels are dark and light while they are light.
+ * blue hour) -> alpenglow -> day -> summit glare. Split at TOD_CROSSOVER
+ * exactly like the CSS palette, so the scene is dark while the panels are
+ * dark and light while they are light.
  *
- * Every pixel the terrain and sky shaders write is a blend of these colours
- * (plus the CSS sky), so the contrast tests can bound the scene behind the
- * panels and the hero from this table alone (see scenePalette.test.ts).
+ * A reduced palette (SPEC §13): paper, ink and one ice tint, with the time of
+ * day as a light wash over them. By day it is ink on paper; in the dark
+ * regime the same drawing is a negative, pale lines on blue paper, so the
+ * linework never disappears.
+ *
+ * Every pixel the shaders write is a blend of these colours (plus the CSS
+ * sky), so the contrast tests can bound the scene behind the panels and the
+ * hero from this table alone (see scenePalette.test.ts).
  */
 
 import { TOD_CROSSOVER, mixHex, skyColorAt } from "../timeOfDay";
 
 export interface ScenePalette {
-  /** Sky at the horizon and fog colour (distance haze blends into it). */
+  /** Bare sheet: sky at the horizon, and what the drawing fades into. */
   horizon: string;
   /** Glow around the sun (alpenglow, summit glare). */
   glow: string;
@@ -20,15 +25,14 @@ export interface ScenePalette {
   rockLit: string;
   snowShade: string;
   snowLit: string;
-  /** Blue ice of the headwall. */
-  iceShade: string;
-  iceLit: string;
-  glacierShade: string;
-  glacierLit: string;
-  /** Contour lines. */
-  line: string;
-  /** Silhouette ink outlines. */
+  /** The one tint: glacier and water ice. */
+  ice: string;
+  /** Every drawn line. Pale in the dark regime (a negative). */
   ink: string;
+  /** Inside cracks and under overhangs: always the darkest tone. */
+  void: string;
+  /** The climber's headlamp. */
+  lamp: string;
   /** Direction towards the sun (or moon), not normalised. */
   sun: [number, number, number];
   /** 0..1: how far the glow spreads around the sun. */
@@ -37,155 +41,115 @@ export interface ScenePalette {
   fogDensity: number;
   /** Opacity of the contour lines. */
   lineAlpha: number;
+  /** 1 in the dark regime (hatching marks light), 0 by day (marks shade). */
+  negative: number;
 }
 
 type Stop = { at: number } & ScenePalette;
 
 const NIGHT: ScenePalette = {
-  horizon: "#1A2A42",
-  glow: "#1E2D47",
-  rockShade: "#101826",
-  rockLit: "#1C2738",
-  snowShade: "#1A273B",
-  snowLit: "#2C3B53",
-  iceShade: "#162438",
-  iceLit: "#23354F",
-  glacierShade: "#172638",
-  glacierLit: "#26384F",
-  line: "#33435B",
-  ink: "#0A111C",
+  horizon: "#1B2B44",
+  glow: "#22344F",
+  rockShade: "#121D2F",
+  rockLit: "#1C2A40",
+  snowShade: "#1D2C44",
+  snowLit: "#2C3F5C",
+  ice: "#27455F",
+  ink: "#8FA4BA",
+  void: "#0A111C",
+  lamp: "#F2B33D",
   sun: [-0.6, 0.55, 0.45],
   glowStrength: 0.15,
-  fogDensity: 0.0024,
-  lineAlpha: 0.55,
+  fogDensity: 0.0014,
+  lineAlpha: 0.2,
+  negative: 1,
+};
+
+const ALPENGLOW: ScenePalette = {
+  // The sun is still below the horizon for the valleys; the upper snow
+  // catches pink-orange light.
+  horizon: "#5A3D57",
+  glow: "#744659",
+  rockShade: "#262640",
+  rockLit: "#43344D",
+  snowShade: "#34334F",
+  snowLit: "#6A4B5E",
+  ice: "#3C4866",
+  ink: "#E3C6B8",
+  void: "#141322",
+  lamp: "#F2B33D",
+  sun: [0.85, 0.22, 0.35],
+  glowStrength: 0.6,
+  fogDensity: 0.0014,
+  lineAlpha: 0.16,
+  negative: 1,
 };
 
 const DARK_STOPS: readonly Stop[] = [
   { at: 0, ...NIGHT },
-  // Night holds through the hero, so the text over the open scene stays on
-  // a dark backdrop until it has scrolled away.
-  { at: 0.2, ...NIGHT },
-  {
-    // Alpenglow: the sun is still below the horizon for the valleys; the
-    // upper snow catches pink-orange light.
-    at: 0.28,
-    horizon: "#5A3D57",
-    glow: "#6E4255",
-    rockShade: "#1B1F31",
-    rockLit: "#3E3346",
-    snowShade: "#2B2E48",
-    snowLit: "#6A4B5E",
-    iceShade: "#232B45",
-    iceLit: "#4F4560",
-    glacierShade: "#252D48",
-    glacierLit: "#544A64",
-    line: "#1A1828",
-    ink: "#120F1A",
-    sun: [0.85, 0.12, 0.25],
-    glowStrength: 0.6,
-    fogDensity: 0.002,
-    lineAlpha: 0.5,
-  },
-  {
-    at: TOD_CROSSOVER,
-    horizon: "#5E405A",
-    glow: "#744659",
-    rockShade: "#1D2133",
-    rockLit: "#42364A",
-    snowShade: "#2D3049",
-    snowLit: "#6E4E61",
-    iceShade: "#252D47",
-    iceLit: "#524863",
-    glacierShade: "#272F4A",
-    glacierLit: "#574C66",
-    line: "#1A1828",
-    ink: "#120F1A",
-    sun: [0.85, 0.16, 0.25],
-    glowStrength: 0.65,
-    fogDensity: 0.002,
-    lineAlpha: 0.5,
-  },
+  // Night holds through the hero.
+  { at: 0.12, ...NIGHT },
+  { at: 0.28, ...ALPENGLOW },
+  { at: TOD_CROSSOVER, ...ALPENGLOW, sun: [0.85, 0.26, 0.35], glowStrength: 0.65 },
 ];
 
 const LIGHT_STOPS: readonly Stop[] = [
   {
     // Sunrise: warm, long light from the east.
     at: TOD_CROSSOVER,
-    horizon: "#F1D6C4",
+    horizon: "#F3E0CF",
     glow: "#FBE6CF",
-    rockShade: "#8E7F86",
-    rockLit: "#C9A08E",
-    snowShade: "#C7C2D3",
-    snowLit: "#F8E3D3",
-    iceShade: "#8FA3C2",
-    iceLit: "#C9D4E2",
-    glacierShade: "#8AA2C4",
-    glacierLit: "#CBD8E6",
-    line: "#B0703A",
-    ink: "#2A2A33",
-    sun: [0.8, 0.3, 0.35],
+    rockShade: "#C0AFAE",
+    rockLit: "#EBD7C5",
+    snowShade: "#DAD3D8",
+    snowLit: "#FBEFE2",
+    ice: "#C3D6E0",
+    ink: "#26262C",
+    void: "#26262C",
+    lamp: "#E2683C",
+    sun: [0.8, 0.34, 0.38],
     glowStrength: 0.5,
-    fogDensity: 0.0016,
-    lineAlpha: 0.45,
+    fogDensity: 0.0012,
+    lineAlpha: 0.2,
+    negative: 0,
   },
   {
-    // Full day: guidebook illustration.
+    // Full day: ink on guidebook paper.
     at: 0.62,
-    horizon: "#D4E5EF",
-    glow: "#F4F6F2",
-    rockShade: "#6F7680",
-    rockLit: "#A89F94",
-    snowShade: "#B9CDDB",
-    snowLit: "#F4F6F3",
-    iceShade: "#5F93BA",
-    iceLit: "#A8CCE1",
-    glacierShade: "#4A8FC0",
-    glacierLit: "#A3C8DE",
-    line: "#8F5A30",
+    horizon: "#F3EDE1",
+    glow: "#FBF8F2",
+    rockShade: "#C2BDB4",
+    rockLit: "#E8E1D5",
+    snowShade: "#D9E0E2",
+    snowLit: "#FBF8F1",
+    ice: "#B7D7E5",
     ink: "#1E2328",
-    sun: [0.8, 0.5, 0.3],
+    void: "#1E2328",
+    lamp: "#E2683C",
+    sun: [0.8, 0.5, 0.36],
     glowStrength: 0.3,
-    fogDensity: 0.0013,
-    lineAlpha: 0.4,
-  },
-  {
-    at: 0.85,
-    horizon: "#E3EEF4",
-    glow: "#FBFCFB",
-    rockShade: "#7C838C",
-    rockLit: "#B8B0A6",
-    snowShade: "#C6D8E4",
-    snowLit: "#FAFBFA",
-    iceShade: "#6E9FC2",
-    iceLit: "#B6D5E7",
-    glacierShade: "#5C9AC6",
-    glacierLit: "#B2D2E5",
-    line: "#8F5A30",
-    ink: "#1E2328",
-    sun: [0.6, 0.65, 0.35],
-    glowStrength: 0.55,
-    fogDensity: 0.0016,
-    lineAlpha: 0.38,
+    fogDensity: 0.0011,
+    lineAlpha: 0.2,
+    negative: 0,
   },
   {
     // Summit glare: high sun, bleached snow, bright haze.
     at: 1,
-    horizon: "#EEF6F9",
+    horizon: "#F9F6EF",
     glow: "#FFFFFF",
-    rockShade: "#8C939B",
-    rockLit: "#C9C3BB",
-    snowShade: "#D3E2EB",
+    rockShade: "#CDC9C1",
+    rockLit: "#F0EBE1",
+    snowShade: "#E2E9EB",
     snowLit: "#FFFFFF",
-    iceShade: "#80ACCB",
-    iceLit: "#C6E0EE",
-    glacierShade: "#74A8CC",
-    glacierLit: "#C2DDEC",
-    line: "#9A6638",
-    ink: "#2A3036",
-    sun: [0.45, 0.8, 0.4],
-    glowStrength: 0.9,
-    fogDensity: 0.0019,
-    lineAlpha: 0.32,
+    ice: "#C4DFEA",
+    ink: "#23282D",
+    void: "#23282D",
+    lamp: "#E2683C",
+    sun: [0.6, 0.66, 0.42],
+    glowStrength: 0.8,
+    fogDensity: 0.0012,
+    lineAlpha: 0.18,
+    negative: 0,
   },
 ];
 
@@ -196,15 +160,13 @@ const COLOR_KEYS = [
   "rockLit",
   "snowShade",
   "snowLit",
-  "iceShade",
-  "iceLit",
-  "glacierShade",
-  "glacierLit",
-  "line",
+  "ice",
   "ink",
+  "void",
+  "lamp",
 ] as const satisfies readonly (keyof ScenePalette)[];
 
-const NUMBER_KEYS = ["glowStrength", "fogDensity", "lineAlpha"] as const;
+const NUMBER_KEYS = ["glowStrength", "fogDensity", "lineAlpha", "negative"] as const;
 
 /** Linear blend of two palettes (colours in sRGB space, like mixHex). */
 export function mixScenePalette(a: ScenePalette, b: ScenePalette, t: number): ScenePalette {

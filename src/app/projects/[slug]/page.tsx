@@ -112,8 +112,8 @@ export default async function ProjectPage({ params }: PageProps<"/projects/[slug
             <span>{next.title}</span>
           </Link>
         ) : (
-          <Link href="/#summit" className={styles.next}>
-            <span className={`${styles.pagerLabel} mono`}>Summit →</span>
+          <Link href="/#still-climbing" className={styles.next}>
+            <span className={`${styles.pagerLabel} mono`}>Still climbing →</span>
             <span>Contact and basecamp</span>
           </Link>
         )}

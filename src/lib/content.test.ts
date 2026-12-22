@@ -10,7 +10,7 @@ import {
   getContact,
   getKnowledge,
   getLead,
-  getSummit,
+  getStillClimbing,
 } from "./content";
 import { PITCH_COUNT } from "./contentSchema";
 
@@ -25,7 +25,7 @@ const CONTENT = path.join(process.cwd(), "content");
 
 describe("content/ (the real files)", () => {
   it("loads and validates every section", () => {
-    expect(() => [getApproach(), getAbout(), getLead(), getSummit(), getContact(), getAlsoBuilt(), getAllTrips()]).not.toThrow();
+    expect(() => [getApproach(), getAbout(), getLead(), getStillClimbing(), getContact(), getAlsoBuilt(), getAllTrips()]).not.toThrow();
   });
 
   it("has exactly one project per pitch, P1 to P5", () => {

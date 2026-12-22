@@ -4,6 +4,9 @@
  * choice is unit-tested; SceneBackdrop gathers the inputs.
  */
 
+import type { FaceDetail } from "./faceMesh";
+import type { InkDetail } from "./mountainInk";
+
 export interface SceneEnvironment {
   /** A WebGL2 context could be created (and has not been lost). */
   webgl: boolean;
@@ -22,32 +25,47 @@ export type SceneConfig =
   | { kind: "css" }
   | {
       kind: "webgl";
-      /** "lite": coarser terrain, no ink outlines, lower resolution. */
+      /** "lite": coarser terrain, fewer pen strokes, lower resolution. */
       quality: "full" | "lite";
       /**
        * "smooth": camera follows scroll continuously (damped).
        * "stepped": camera moves only from segment to segment.
-       * "static": camera never moves; a frame is drawn only when the light
-       * changes (prefers-reduced-motion).
+       * "static": camera never moves from the opening wide view; a frame is
+       * drawn only when the light changes (prefers-reduced-motion).
        */
       motion: "smooth" | "stepped" | "static";
-      /** Grid resolution of the terrain mesh (quads per side). */
-      segments: number;
-      /** Quads per side of the finer summit patch (terrain.ts
-       *  SUMMIT_PATCH_HALF), where the camera is close; 0 = no patch. */
-      patchSegments: number;
+      detail: SceneDetail;
       /** Device-pixel-ratio cap; the frame monitor can go lower. */
       maxDpr: number;
     };
+
+/** How finely things are drawn. */
+export interface SceneDetail {
+  /** Grid spacing of the peak where it matters, world units. */
+  terrainStep: number;
+  mountain: InkDetail;
+  face: FaceDetail;
+}
+
+const DETAIL: Record<"full" | "lite", SceneDetail> = {
+  full: {
+    terrainStep: 1.7,
+    mountain: { hatchSpacing: 2.3, ridgeThreshold: 4.6 },
+    face: { step: 0.033, hatch: 0.03 },
+  },
+  lite: {
+    terrainStep: 2.8,
+    mountain: { hatchSpacing: 4, ridgeThreshold: 3.8 },
+    face: { step: 0.06, hatch: 0.055 },
+  },
+};
 
 export function selectSceneConfig(env: SceneEnvironment, devicePixelRatio = 1): SceneConfig {
   if (!env.webgl) return { kind: "css" };
   const lite = env.coarsePointer || env.smallViewport || env.lowPower;
   const motion = env.reducedMotion ? "static" : lite ? "stepped" : "smooth";
-  if (lite) {
-    return { kind: "webgl", quality: "lite", motion, segments: 110, patchSegments: 0, maxDpr: Math.min(devicePixelRatio, 1) };
-  }
-  return { kind: "webgl", quality: "full", motion, segments: 260, patchSegments: 220, maxDpr: Math.min(devicePixelRatio, 1.5) };
+  const quality = lite ? "lite" : "full";
+  return { kind: "webgl", quality, motion, detail: DETAIL[quality], maxDpr: Math.min(devicePixelRatio, lite ? 1.25 : 1.5) };
 }
 
 /** Lowest resolution the monitor will drop to. */

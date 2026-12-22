@@ -12,7 +12,7 @@ import {
   getApproach,
   getContact,
   getLead,
-  getSummit,
+  getStillClimbing,
   pitchLabel,
 } from "@/lib/content";
 import styles from "./page.module.css";
@@ -42,7 +42,7 @@ const ROUTE_INDEX = [
   { href: "#p4", label: "P4" },
   { href: "#p5", label: "P5" },
   { href: "#on-lead", label: "On lead" },
-  { href: "#summit", label: "Summit" },
+  { href: "#still-climbing", label: "Still climbing" },
 ];
 
 function Station({ mark, label }: { mark: string; label?: string }) {
@@ -128,7 +128,7 @@ export default function Home() {
   const projects = getAllProjects();
   const alsoBuilt = getAlsoBuilt();
   const lead = getLead().frontmatter;
-  const summit = getSummit().frontmatter;
+  const ending = getStillClimbing().frontmatter;
   const contact = getContact();
 
   const before = projects.filter((p) => p.frontmatter.pitch <= PITCHES_BEFORE_GLACIER);
@@ -264,15 +264,20 @@ export default function Home() {
           </div>
         </section>
 
-        <section id="summit" className={styles.segment} aria-labelledby="summit-title" data-segment="summit">
-          <Station mark="▲" label="Summit" />
+        <section 
+          id="still-climbing"
+          className={styles.segment}
+          aria-labelledby="still-climbing-title"
+          data-segment="still-climbing"
+        >
+          <Station mark="…" label="Climbing" />
           <div className={styles.panel}>
-            <Topo seed="summit" />
-            <div className={styles.anchorSlot} data-anchor-slot="summit" aria-hidden="true" />
+            <Topo seed="still-climbing" />
+            <div className={styles.anchorSlot} data-anchor-slot="last-belay" aria-hidden="true" />
             <div className={styles.panelBody}>
-              <p className={`${styles.label} mono`}>Summit</p>
-              <h2 id="summit-title">{summit.title}</h2>
-              <p className={styles.summary}>{summit.closing}</p>
+              <p className={`${styles.label} mono`}>Last belay</p>
+              <h2 id="still-climbing-title">{ending.title}</h2>
+              <p className={styles.summary}>{ending.closing}</p>
               <ul className={`${styles.contactLinks} mono`}>
                 <li>
                   <Email user={contact.emailUser} domain={contact.emailDomain} />

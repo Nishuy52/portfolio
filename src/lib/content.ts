@@ -19,7 +19,7 @@ import {
   validateKnowledgeLinks,
   validateLead,
   validateProject,
-  validateSummit,
+  validateStillClimbing,
   validateTrip,
 } from "./contentSchema";
 
@@ -109,7 +109,7 @@ export interface LeadFrontmatter {
   entries: LeadEntry[];
 }
 
-export interface SummitFrontmatter {
+export interface StillClimbingFrontmatter {
   title: string;
   closing: string;
 }
@@ -241,7 +241,7 @@ export function getAlsoBuilt(): AlsoBuiltFrontmatter[] {
 export const getApproach = () => loadOne("approach", validateApproach);
 export const getAbout = () => loadOne("about", validateAbout);
 export const getLead = () => loadOne("lead", validateLead);
-export const getSummit = () => loadOne("summit", validateSummit);
+export const getStillClimbing = () => loadOne("still-climbing", validateStillClimbing);
 export const getContact = () => loadOne("contact", validateContact).frontmatter;
 
 /* ---------- knowledge (modules by semester) ---------- */

@@ -16,11 +16,22 @@ function fade(t: number): number {
   return t * t * t * (t * (t * 6 - 15) + 10);
 }
 
+/** Unit gradients for the 1024 hash values noise uses. */
+const GRAD = Float64Array.from({ length: 2048 }, (_, i) => {
+  const a = ((i >> 1) / 1024) * Math.PI * 2;
+  return i & 1 ? Math.sin(a) : Math.cos(a);
+});
+
+/** Deterministic pseudo-random number in [0, 1) for an integer pair. */
+export function hash01(ix: number, iy: number, seed: number): number {
+  return hash(ix, iy, seed) / 4294967296;
+}
+
 /** Perlin-style gradient noise, roughly in [-1, 1]. */
 export function makeNoise2D(seed: number): Noise2D {
   const grad = (ix: number, iy: number, dx: number, dy: number) => {
-    const a = ((hash(ix, iy, seed) & 1023) / 1024) * Math.PI * 2;
-    return Math.cos(a) * dx + Math.sin(a) * dy;
+    const g = (hash(ix, iy, seed) & 1023) * 2;
+    return GRAD[g] * dx + GRAD[g + 1] * dy;
   };
   return (x, y) => {
     const ix = Math.floor(x);

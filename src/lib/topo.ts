@@ -247,7 +247,7 @@ export const TOPO_SEEDS: readonly string[] = [
   "p5",
   "glacier",
   "on-lead",
-  "summit",
+  "still-climbing",
   "case",
 ];
 

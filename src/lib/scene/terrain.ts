@@ -1,52 +1,42 @@
 /**
- * The generated peak behind the climb (SPEC §5): a deterministic heightfield,
- * not modelled on any real mountain. A concave alpine cone with three arêtes
- * (two framing the south face the camera climbs, one behind), ridged rock
- * detail that grows with altitude, and low foothills that fade into the fog.
+ * The generated peak behind the climb (SPEC §5, §13): a deterministic
+ * heightfield, not modelled on any real mountain. A concave alpine cone with
+ * three arêtes (two framing the south face the route climbs, one behind),
+ * ridged rock detail that grows with altitude, a glacier shelf across the
+ * face, and low foothills that fade into the fog.
  *
- * Terrain zones are bands of altitude (fraction of PEAK_HEIGHT) that echo the
- * route: rock for P1–P2, mixed for P3, the glacier band crossed between P3
- * and P4, mixed for P4, the steep ice headwall for P5, then the summit. The
- * terrain shader reads the same bands (see components/scene/terrainMaterial).
+ * Nothing here is coloured by altitude: snow and rock follow steepness,
+ * exposure and curvature (see survey.ts).
  */
 
 import { type Noise2D, fbm, makeNoise2D, ridged } from "./noise";
+import { smoothstep } from "./math";
 
 export const TERRAIN_SEED = 5252;
 /** Summit height in world units. */
 export const PEAK_HEIGHT = 100;
-/** Side of the square terrain mesh, centred on the summit. The grid is
- *  denser near the summit (see gridCoordinate). */
+/** Side of the square terrain mesh, centred on the summit. */
 export const TERRAIN_SIZE = 1040;
 /** Radius of the main cone at its base. */
 export const PEAK_RADIUS = 175;
 /** Cone profile exponent: > 1 is concave (steep top, long gentle base). */
-export const PEAK_PROFILE = 1.8;
+export const PEAK_PROFILE = 1.55;
 
-export type ZoneId = "rock" | "mixed" | "glacier" | "ice" | "summit";
+/** The glacier shelf: the altitude band (fraction of PEAK_HEIGHT) where the
+ *  profile flattens into a bench. */
+export const SHELF = { from: 0.42, to: 0.54 } as const;
+/** How strongly the shelf flattens the profile (0 = none, < 2). At 1.4 the
+ *  slope in the middle of the bench is 0.3x, and 2.4x at its rims. */
+const SHELF_STRENGTH = 1.4;
 
-export interface TerrainZone {
-  id: ZoneId;
-  /** Altitude band as a fraction of PEAK_HEIGHT, [from, to). */
-  from: number;
-  to: number;
-}
-
-export const TERRAIN_ZONES: readonly TerrainZone[] = [
-  { id: "rock", from: -Infinity, to: 0.3 },
-  { id: "mixed", from: 0.3, to: 0.42 },
-  { id: "glacier", from: 0.42, to: 0.55 },
-  { id: "mixed", from: 0.55, to: 0.65 },
-  { id: "ice", from: 0.65, to: 0.88 },
-  { id: "summit", from: 0.88, to: Infinity },
-];
-
-/** Zone boundaries in ascending order, for the shader uniforms. */
-export const ZONE_BOUNDARIES = TERRAIN_ZONES.slice(1).map((z) => z.from);
-
-export function zoneAt(altitude: number): ZoneId {
-  for (const z of TERRAIN_ZONES) if (altitude < z.to) return z.id;
-  return "summit";
+/** Monotonic remap of a normalised height that flattens the shelf band
+ *  (and steepens its rims), leaving the ends of the band fixed. */
+export function shelf(b: number): number {
+  const { from, to } = SHELF;
+  if (b <= from || b >= to) return b;
+  const t = (b - from) / (to - from);
+  const g = t + SHELF_STRENGTH * (t - t * t * (3 - 2 * t));
+  return from + (to - from) * g;
 }
 
 /** Arête directions (atan2(z, x)); +z points at the camera (south face). */
@@ -59,22 +49,9 @@ function angleDiff(a: number, b: number): number {
   return d;
 }
 
-/** Half the side of the square summit patch: a finer mesh (full quality
- *  only) over the upper mountain, where the camera is close (P4–summit). */
-export const SUMMIT_PATCH_HALF = 110;
-/** Width of the band inside the patch edge over which the fine detail fades
- *  out, so the patch meets the coarse mesh at the same height. */
-const PATCH_FADE = 30;
-
 export interface Terrain {
   /** Ground height at (x, z), in world units. Deterministic for a seed. */
   heightAt(x: number, z: number): number;
-  /** heightAt plus rock detail too small for the coarse mesh: extra ridged
-   *  octaves that grow with altitude, zero at the summit point and outside
-   *  the summit patch. Sampled only by the summit patch mesh. */
-  fineHeightAt(x: number, z: number): number;
-  /** Low-frequency value in [-1, 1] used to wobble zone and snow edges. */
-  jitterAt(x: number, z: number): number;
 }
 
 function rawHeight(n: Noise2D, nWarp: Noise2D, nDetail: Noise2D, x: number, z: number): number {
@@ -98,7 +75,11 @@ function rawHeight(n: Noise2D, nWarp: Noise2D, nDetail: Noise2D, x: number, z: n
   // Faces between the arêtes sit lower (concave). Faded in away from the
   // summit so the top is a point, not a star.
   const faceDip = 0.3 * (1 - ridge) * Math.min(1, r / 0.18);
-  const body = cone * (1 - faceDip);
+  const profile = cone * (1 - faceDip);
+  const body = shelf(profile);
+  // The glacier fills in the ground it lies on: hardly any rock breaks it.
+  const bench = smoothstep(SHELF.from - 0.05, SHELF.from + 0.03, profile) * smoothstep(SHELF.to + 0.02, SHELF.to - 0.05, profile);
+  const rough = 1 - 0.85 * bench * smoothstep(-40, 20, z);
 
   // A fore-summit on the south-west arête breaks the symmetry.
   const fx = x + 78;
@@ -106,17 +87,21 @@ function rawHeight(n: Noise2D, nWarp: Noise2D, nDetail: Noise2D, x: number, z: n
   const foreSummit = 15 * Math.exp(-(fx * fx + fz * fz) / (2 * 30 * 30));
 
   // Spurs and couloirs running down the fall line: noise sampled around a
-  // circle (seamless in theta), varied along the radius.
+  // circle (seamless in theta) so it is stretched along the radius. Big
+  // buttresses first, then the ribs and gullies that cut them.
+  const [ct, st] = [Math.cos(theta), Math.sin(theta)];
+  const flank = Math.pow(cone, 0.7) * smoothstep(1.05, 0.8, cone);
+  const wander = 0.35 * fbm(nDetail, r * 3.1, theta * 0.8, 2);
   const spurs =
-    (ridged(nDetail, Math.cos(theta) * 5.5 + 11, Math.sin(theta) * 5.5 - 4, 3) - 0.45) *
-    (0.6 + 0.4 * fbm(nDetail, r * 6, theta * 0.5, 2)) *
-    14 *
-    cone *
-    (1.2 - cone);
+    ((ridged(nDetail, ct * 3.4 + 11 + wander, st * 3.4 - 4, 2) - 0.5) * 26 +
+      (ridged(nWarp, ct * 8.5 + 3 + wander * 1.6, st * 8.5 + 9 + r * 0.6, 2) - 0.5) * 13 * (0.7 + 0.5 * fbm(nDetail, r * 5, theta, 2))) *
+    flank *
+    rough;
   // Rock ribs, buttresses and ledges, stronger where the mountain is high.
   const detail =
-    (ridged(nDetail, x * 0.022, z * 0.022, 4) - 0.5) * 16 * (0.2 + cone) +
-    (ridged(nWarp, x * 0.07, z * 0.07, 2) - 0.5) * 4 * (0.3 + cone);
+    rough *
+    ((ridged(nDetail, x * 0.022, z * 0.022, 4) - 0.5) * 12 * (0.2 + cone) +
+    (ridged(nWarp, x * 0.07, z * 0.07, 2) - 0.5) * 4 * (0.3 + cone));
   // Foothills and moraine, fading out on the cone itself.
   const foothills = (fbm(n, x * 0.008, z * 0.008, 4) * 0.5 + 0.35) * 22 * (1 - Math.min(1, cone * 3));
   // Distant ranges behind and beside the peak: layered silhouettes in the haze.
@@ -126,48 +111,11 @@ function rawHeight(n: Noise2D, nWarp: Noise2D, nDetail: Noise2D, x: number, z: n
   return PEAK_HEIGHT * body + foreSummit + spurs + detail + foothills + ranges;
 }
 
-function smoothstep(a: number, b: number, x: number): number {
-  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
-  return t * t * (3 - 2 * t);
-}
-
 export function createTerrain(seed: number = TERRAIN_SEED): Terrain {
   const n = makeNoise2D(seed);
   const nWarp = makeNoise2D(seed + 1);
   const nDetail = makeNoise2D(seed + 2);
-  const nJitter = makeNoise2D(seed + 3);
-  const nFine = makeNoise2D(seed + 4);
   // Normalise so the summit sits at PEAK_HEIGHT whatever the noise did.
   const scale = PEAK_HEIGHT / rawHeight(n, nWarp, nDetail, 0, 0);
-  const heightAt = (x: number, z: number) => rawHeight(n, nWarp, nDetail, x, z) * scale;
-  return {
-    heightAt,
-    fineHeightAt: (x, z) => {
-      const h = heightAt(x, z);
-      const edge = Math.max(Math.abs(x), Math.abs(z));
-      const w =
-        smoothstep(0.3, 0.8, h / PEAK_HEIGHT) *
-        smoothstep(SUMMIT_PATCH_HALF, SUMMIT_PATCH_HALF - PATCH_FADE, edge) *
-        (1 - Math.exp(-(x * x + z * z) / (2 * 5 * 5)));
-      if (w <= 0) return h;
-      // Buttresses and gullies (~11 units), then facets and steps (~3).
-      const fine =
-        (ridged(nFine, x * 0.09, z * 0.09, 2) - 0.5) * 7 + (ridged(nFine, x * 0.3 + 17, z * 0.3 - 5, 2) - 0.5) * 2.4;
-      return h + fine * w;
-    },
-    jitterAt: (x, z) => fbm(nJitter, x * 0.03, z * 0.03, 2),
-  };
-}
-
-/** Distance from the summit axis to the south face at `altitude` (0..1),
- *  ignoring noise: the inverse of the cone profile. Used to aim the camera. */
-export function faceRadiusAt(altitude: number): number {
-  const a = Math.min(1, Math.max(0, altitude));
-  return PEAK_RADIUS * (1 - Math.pow(a, 1 / PEAK_PROFILE));
-}
-
-/** Maps an even grid coordinate u in [-1, 1] to world space so vertices are
- *  about 6x denser at the summit than at the fogged edges of the mesh. */
-export function gridCoordinate(u: number): number {
-  return (TERRAIN_SIZE / 2) * u * (0.35 + 0.65 * u * u);
+  return { heightAt: (x, z) => rawHeight(n, nWarp, nDetail, x, z) * scale };
 }
