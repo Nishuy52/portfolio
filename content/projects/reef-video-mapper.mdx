@@ -1,0 +1,45 @@
+---
+slug: reef-video-mapper
+title: Reef Video Mapper
+label: Reef Video Mapper
+pitch: 4
+period: "2026"
+role: "TODO(jason): role"
+team: "TODO(jason): team"
+stack:
+  - Python
+  - DeepReefMap (fork)
+  - uv
+  - Slurm
+  - LAS / LAZ
+  - Potree
+repos:
+  - name: reef-video-mapper
+    url: "https://github.com/Nishuy52/reef-video-mapper"
+summary: "Software that turns recreational dive video from GoPro and Insta360 cameras into metric-scale 3D point clouds of coral reefs, for people to explore in a browser and for robots to navigate."
+media: []
+---
+
+## Problem
+
+Recreational divers already film reefs. The aim is to turn that footage into 3D reef point clouds with a real metric scale, that people can examine in a web browser and robots can use to navigate.
+
+## What I built
+
+The pipeline is designed to:
+
+1. Read the recordings from one survey (any GoPro or Insta360; 360° recordings are cut into virtual views).
+2. Find the usable segments automatically, with manual correction.
+3. Reconstruct a survey cloud with a fork of [DeepReefMap](https://github.com/eceo-epfl/deepreefmap).
+4. Set the metric scale from the scuba cylinders visible in the footage, or fall back to a depth model and mark the scale as low confidence.
+5. Align the survey clouds from one site into a site cloud, keeping each point's survey tag.
+6. Write each cloud as LAS or LAZ, the format LiDAR scanners use, with a colour and a coral class per point.
+7. Publish the clouds to a Potree web viewer.
+
+The reconstruction runs as Slurm jobs in `uv` Python environments on the NUS SoC compute cluster, which does not allow containers; a laptop command sends the recordings, starts the job over `ssh` and copies the results back. Design decisions are recorded as ADRs in the repository.
+
+## Results
+
+The project is new: the full sequence does not run end to end yet.
+
+TODO(jason): first results (a site cloud, scale accuracy) and a link to the Potree viewer once it is published.

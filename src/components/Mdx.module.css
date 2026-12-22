@@ -1,0 +1,58 @@
+.prose {
+  max-width: var(--measure);
+}
+
+.prose h2 {
+  font-size: var(--step-3);
+  margin-top: var(--space-7);
+}
+
+.prose h3 {
+  font-size: var(--step-1);
+  margin-top: var(--space-6);
+}
+
+.prose ul,
+.prose ol {
+  padding-left: 1.25em;
+  margin: 0 0 var(--space-4);
+}
+
+.prose li {
+  margin-bottom: var(--space-2);
+}
+
+.prose li::marker {
+  color: var(--text-muted);
+}
+
+.prose code {
+  font-family: var(--font-mono), ui-monospace, monospace;
+  font-size: 0.9em;
+}
+
+.prose strong {
+  font-weight: 600;
+}
+
+.todo {
+  color: var(--text-muted);
+  font-size: var(--step--1);
+  font-style: italic;
+}
+
+li.todo::marker {
+  content: "– ";
+}
+
+.todoLabel {
+  display: inline-block;
+  font-style: normal;
+  font-size: var(--step--2);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  padding: 0 var(--space-2);
+  margin-right: var(--space-1);
+  border: 1px dashed currentColor;
+  border-radius: 4px;
+}

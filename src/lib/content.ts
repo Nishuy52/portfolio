@@ -9,30 +9,60 @@
 import fs from "node:fs";
 import path from "node:path";
 import matter from "gray-matter";
-import { assertUniqueSlugs, validateProject, validateTrip } from "./contentSchema";
+import {
+  assertUnique,
+  validateAbout,
+  validateAlsoBuilt,
+  validateApproach,
+  validateContact,
+  validateLead,
+  validateProject,
+  validateSummit,
+  validateTrip,
+} from "./contentSchema";
 
 const CONTENT_DIR = path.join(process.cwd(), "content");
 
 /* ---------- types ---------- */
 
 export interface ProjectMedia {
+  /** Site path under /media/, or an https URL. */
   src: string;
   alt: string;
   caption?: string;
 }
 
+export interface ProjectRepo {
+  /** Short label, e.g. "Nav2 bringup". */
+  name: string;
+  url: string;
+}
+
 export interface ProjectFrontmatter {
   slug: string;
   title: string;
-  /** Pitch number on the climb, 1–5. */
+  /** Short topo name for the pitch label, e.g. "Multi-robot ROS 2". */
+  label: string;
+  /** Pitch number on the climb, 1–5, unique across projects. */
   pitch: number;
   period: string;
   role: string;
   team: string;
   stack: string[];
-  repo?: string;
+  repos: ProjectRepo[];
   media?: ProjectMedia[];
   summary: string;
+}
+
+export interface AlsoBuiltFrontmatter {
+  slug: string;
+  title: string;
+  /** Position in the glacier-crossing list, unique. */
+  order: number;
+  period?: string;
+  stack: string[];
+  link?: string;
+  oneLiner: string;
 }
 
 export interface TripRoute {
@@ -48,8 +78,44 @@ export interface TripFrontmatter {
   dates: string;
   type: string;
   routes: TripRoute[];
-  /** File name under public/tracks/, if a track exists. */
+  /** Site path under /tracks/, if a track exists. */
   gpx?: string;
+}
+
+export interface ApproachFrontmatter {
+  name: string;
+  headline: string;
+  sub: string;
+}
+
+export interface AboutFrontmatter {
+  title: string;
+  hardSkills: string[];
+  softSkills?: string[];
+  languages: string[];
+}
+
+export interface LeadEntry {
+  role: string;
+  org: string;
+  period: string;
+  detail?: string;
+}
+
+export interface LeadFrontmatter {
+  title: string;
+  entries: LeadEntry[];
+}
+
+export interface SummitFrontmatter {
+  title: string;
+  closing: string;
+}
+
+export interface ContactFrontmatter {
+  email: string;
+  linkedin: string;
+  github: string;
 }
 
 export interface ContentEntry<T> {
@@ -66,7 +132,12 @@ function listMdx(dir: string): string[] {
   return fs
     .readdirSync(full)
     .filter((f) => f.endsWith(".mdx"))
+    .sort()
     .map((f) => path.join(full, f));
+}
+
+function relName(file: string): string {
+  return path.relative(process.cwd(), file).split(path.sep).join("/");
 }
 
 function readEntry(file: string): { data: Record<string, unknown>; body: string } {
@@ -76,25 +147,36 @@ function readEntry(file: string): { data: Record<string, unknown>; body: string 
 
 /** Load and validate every MDX file in `dir`. Throws (failing the build) on
  *  the first invalid file, naming the file and field. */
-function loadAll<T extends { slug: string }>(
+function loadAll<T>(
   dir: string,
   validate: (file: string, data: Record<string, unknown>, expectedSlug: string) => T,
-): ContentEntry<T>[] {
-  const entries = listMdx(dir).map((file) => {
-    const rel = path.relative(process.cwd(), file).split(path.sep).join("/");
+): { file: string; entry: ContentEntry<T> }[] {
+  return listMdx(dir).map((file) => {
+    const rel = relName(file);
     const { data, body } = readEntry(file);
-    const frontmatter = validate(rel, data, path.basename(file, ".mdx"));
-    return { rel, entry: { frontmatter, body } };
+    return { file: rel, entry: { frontmatter: validate(rel, data, path.basename(file, ".mdx")), body } };
   });
-  assertUniqueSlugs(entries.map((e) => ({ file: e.rel, slug: e.entry.frontmatter.slug })));
-  return entries.map((e) => e.entry);
+}
+
+/** Load one required MDX file, e.g. content/about.mdx. */
+function loadOne<T>(name: string, validate: (file: string, data: Record<string, unknown>) => T): ContentEntry<T> {
+  const file = path.join(CONTENT_DIR, `${name}.mdx`);
+  const rel = relName(file);
+  if (!fs.existsSync(file)) throw new Error(`[content] ${rel}: file is missing`);
+  const { data, body } = readEntry(file);
+  return { frontmatter: validate(rel, data), body };
 }
 
 /* ---------- projects ---------- */
 
 /** All projects, ordered by pitch. */
 export function getAllProjects(): ContentEntry<ProjectFrontmatter>[] {
-  return loadAll("projects", validateProject).sort((a, b) => a.frontmatter.pitch - b.frontmatter.pitch);
+  const all = loadAll("projects", validateProject);
+  assertUnique(
+    "pitch",
+    all.map((p) => ({ file: p.file, value: p.entry.frontmatter.pitch })),
+  );
+  return all.map((p) => p.entry).sort((a, b) => a.frontmatter.pitch - b.frontmatter.pitch);
 }
 
 export function getProjectSlugs(): string[] {
@@ -105,10 +187,34 @@ export function getProject(slug: string): ContentEntry<ProjectFrontmatter> | nul
   return getAllProjects().find((p) => p.frontmatter.slug === slug) ?? null;
 }
 
+/** Topo-style pitch label, e.g. "P1 · Multi-robot ROS 2 · 2025–26". */
+export function pitchLabel(fm: Pick<ProjectFrontmatter, "pitch" | "label" | "period">): string {
+  return `P${fm.pitch} · ${fm.label} · ${fm.period}`;
+}
+
+/* ---------- also built (glacier crossing) ---------- */
+
+export function getAlsoBuilt(): AlsoBuiltFrontmatter[] {
+  const all = loadAll("also-built", validateAlsoBuilt);
+  assertUnique(
+    "order",
+    all.map((a) => ({ file: a.file, value: a.entry.frontmatter.order })),
+  );
+  return all.map((a) => a.entry.frontmatter).sort((a, b) => a.order - b.order);
+}
+
+/* ---------- single-file sections ---------- */
+
+export const getApproach = () => loadOne("approach", validateApproach);
+export const getAbout = () => loadOne("about", validateAbout);
+export const getLead = () => loadOne("lead", validateLead);
+export const getSummit = () => loadOne("summit", validateSummit);
+export const getContact = () => loadOne("contact", validateContact).frontmatter;
+
 /* ---------- trips ---------- */
 
 export function getAllTrips(): ContentEntry<TripFrontmatter>[] {
-  return loadAll("trips", validateTrip);
+  return loadAll("trips", validateTrip).map((t) => t.entry);
 }
 
 export function getTrip(slug: string): ContentEntry<TripFrontmatter> | null {

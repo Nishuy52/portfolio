@@ -1,26 +1,56 @@
 ---
 slug: multi-robot-ros2
-title: Multi-robot ROS 2
+title: Multi-robot ROS 2 and a two-level lift
+label: Multi-robot ROS 2
 pitch: 1
 period: "2025–26"
-role: "TODO: role"
-team: "TODO: team size / composition"
+role: Undergraduate researcher (CDE2605R)
+team: 2, with a teammate
 stack:
-  - ROS 2
+  - ROS 2 Humble
   - Nav2
+  - SLAM Toolbox
+  - TF
+  - Cyclone DDS / Fast DDS
   - TurtleBot3
-repo: "https://github.com/Nishuy52/tb3_2_navigation2"
-summary: "TODO: one-paragraph summary of the multi-robot ROS 2 navigation and lift-control work (UREx)."
+  - Python
+  - C++
+  - Raspberry Pi
+repos:
+  - name: Nav2 + SLAM bringup (tb3_2_navigation2)
+    url: "https://github.com/Nishuy52/tb3_2_navigation2"
+  - name: Lift control package (lift_control)
+    url: "https://github.com/Nishuy52/lift_control"
+  - name: Lift system, lab repository (edic-nus/OPEN-RMF)
+    url: "https://github.com/edic-nus/OPEN-RMF"
+summary: "A ROS 2 Humble system that runs Nav2 and SLAM Toolbox on each of up to four TurtleBot3s sharing one network, a latency study of DDS middleware under multi-robot load, and a two-level lift driven by a C++ ROS 2 action server."
+media: []
 ---
 
 ## Problem
 
-TODO: describe the problem this project set out to solve.
+For my Undergraduate Research Experience (CDE2605R), up to four TurtleBot3 Burgers shared one network to study multi-robot communication. The stock `turtlebot3_navigation2` launch assumes a single robot publishing into the root namespace. With several robots, every robot needs its own `/<ns>/scan`, `/<ns>/odom`, `/<ns>/map` and `<ns>/...` TF frames, and the goal was to get there without editing Nav2 or SLAM Toolbox.
 
-## What was built
+The project also included a two-level lift for the CDE2310 course (AY25/26).
 
-TODO: describe the system and Jason's part in it.
+## What I built
+
+With a teammate, I built the ROS 2 Humble multi-robot system so that Nav2 and SLAM Toolbox ran per robot:
+
+- **Launch-time parameter rewriting.** The launch file loads the Nav2 parameters and prefixes every frame ID (`base_footprint`, `odom`, `map`, costmap frames), the odom topic and the costmap sensor topic with the robot's namespace, then hands the rewritten file to `nav2_bringup`. SLAM Toolbox gets absolute `/<ns>/...` topics and `<ns>/...` frames the same way.
+- **Namespaced relay nodes.** Four small `rclpy` relays bridge root and namespaced topics: `/tf` (with a queue depth of 500, which absorbs 50 Hz `map -> odom` bursts over Wi-Fi that otherwise got dropped), `/tf_static` (accumulated and republished `TRANSIENT_LOCAL` so late-starting Nav2 nodes still receive it), `/map` (`TRANSIENT_LOCAL` for late subscribers) and `/map_updates` (so RViz does not freeze between full map publishes).
+- **Live SLAM mode.** SLAM Toolbox provides `map -> odom`, AMCL's TF broadcast is disabled so it cannot publish a competing transform, and the global costmap uses a fixed 20 m x 20 m window around the odom origin to avoid "Robot is out of bounds" after odometry drift.
+
+For the lift, I co-developed the control software: a C++ ROS 2 action server with a state machine and Raspberry Pi GPIO motor control. The public `lift_control` package defines the action interface (stop, go up, go down) and a five-state machine that rejects commands that are not valid in the current state, with feedback while the lift moves.
+
+The navigation package is based on ROBOTIS' `turtlebot3_navigation2` (Apache 2.0); its TF fix was contributed by kenpegrasio.
 
 ## Results
 
-TODO: results, written by Jason. Nothing here is final.
+- Ran controlled latency experiments across network setups and DDS middleware. Under multi-robot Nav2 load, **Cyclone DDS held about 100 ms latency with zero drops**, while **Fast DDS degraded to 2500 ms+ with significant message loss**.
+- Nav2 and SLAM Toolbox ran per robot, namespaced, for up to four TurtleBot3s on one network.
+- The lift work fed into the CDE3310 multi-robot curriculum.
+
+TODO(jason): name the network setups you compared and add a table or plot of the latency runs (robot count, message rates) if you have one.
+
+TODO(jason): photos or a short video of the robots and the lift.

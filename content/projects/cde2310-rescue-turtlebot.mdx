@@ -1,0 +1,39 @@
+---
+slug: cde2310-rescue-turtlebot
+title: Autonomous rescue TurtleBot (CDE2310)
+label: Rescue TurtleBot
+pitch: 3
+period: "2025"
+role: Concept and systems integration lead
+team: "5"
+stack:
+  - ROS 2
+  - TurtleBot3
+  - Python
+  - AMG8833 thermal sensor
+  - PCA9685 servo driver
+  - I2C
+repos:
+  - name: Team repository (r2auto_nav_CDE2310)
+    url: "https://github.com/antonTan96/r2auto_nav_CDE2310"
+summary: "An autonomous maze-exploring rescue robot that finds heat sources and deploys flares. I led concept and systems integration for the five-person team; it won Most Creative Robot Design in the AY24/25 run."
+media: []
+---
+
+## Problem
+
+CDE2310 (Fundamentals of Systems Design) asked each team to build a TurtleBot3 that navigates a disaster-zone maze on its own, detects heat signals through an opaque acrylic wall, and deploys flares (ping-pong balls, fired in a 2-4-2 pattern) at each survivor it finds, without line following. The whole mission, including sensor calibration and mapping, had a 25-minute limit and the build an $80 budget.
+
+## What I built
+
+- Led concept and systems integration for the five-person team.
+- Selected and integrated an **AMG8833 thermal sensor** into the robot's exploration-to-thermal-homing behaviour, with temporal averaging of the readings.
+- Programmed the **nine-servo release system** on a PCA9685 16-channel driver: three balls per survivor for up to three survivors.
+
+TODO(jason): how the exploration and homing hand-off worked (what triggered homing, how visited survivors were remembered), and which parts of the integration you owned end to end.
+
+## Results
+
+- Awarded **Most Creative Robot Design** in the AY24/25 course run.
+
+TODO(jason): how the robot did in the final mission run (survivors found, flares fired, time).

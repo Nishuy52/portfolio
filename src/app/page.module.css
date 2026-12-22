@@ -1,33 +1,199 @@
 .climb {
   position: relative;
+  --station: 3rem;
+  --gutter: var(--space-5);
 }
 
-.segment {
-  min-height: 100vh;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  padding: var(--space-10) var(--space-5);
-  max-width: 72rem;
-  margin: 0 auto;
-}
+/* ---------- Approach (hero), directly on the sky ---------- */
 
 .hero {
   min-height: 100svh;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  max-width: 72rem;
+  margin: 0 auto;
+  padding: var(--space-10) var(--gutter) var(--space-8);
+}
+
+.hero h1 {
+  margin-bottom: var(--space-3);
 }
 
 .headline {
-  font-size: var(--step-2);
-  color: var(--text-muted);
+  font-family: var(--font-display), Georgia, serif;
+  font-size: var(--step-3);
+  line-height: 1.2;
+  margin-bottom: var(--space-3);
 }
 
+.sub {
+  color: var(--text-muted);
+  font-size: var(--step-1);
+}
+
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin: var(--space-5) 0 var(--space-7);
+}
+
+.buttonPrimary,
+.buttonSecondary {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  padding: var(--space-2) var(--space-5);
+  border-radius: 999px;
+  border: 2px solid var(--accent);
+  font-family: var(--font-mono), ui-monospace, monospace;
+  font-size: var(--step--1);
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  text-decoration: none;
+  transition: transform 160ms ease-out;
+}
+
+/* surface-on-accent: covered by the button contrast test */
+.buttonPrimary {
+  background: var(--accent);
+  color: var(--surface);
+}
+
+.buttonSecondary {
+  color: var(--accent);
+}
+
+.buttonPrimary:hover,
+.buttonSecondary:hover {
+  transform: translateY(-1px);
+  text-decoration: underline;
+  text-underline-offset: 0.25em;
+}
+
+.routeIndex ol {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--step--1);
+}
+
+.routeIndex a {
+  color: var(--text-muted);
+  text-decoration: none;
+  padding: var(--space-1) 0;
+}
+
+.routeIndex a:hover {
+  color: var(--accent);
+  text-decoration: underline;
+}
+
+/* ---------- The route: a dashed topo line with a station per segment ---------- */
+
+.route {
+  position: relative;
+  max-width: 72rem;
+  margin: 0 auto;
+  padding: 0 var(--gutter) var(--space-9);
+}
+
+.route::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: var(--space-9);
+  left: calc(var(--gutter) + var(--station) / 2 - 1px);
+  border-left: 2px dashed var(--text-muted);
+  opacity: 0.5;
+  pointer-events: none;
+}
+
+.segment {
+  position: relative;
+  display: grid;
+  grid-template-columns: var(--station) minmax(0, 1fr);
+  column-gap: var(--space-5);
+  align-items: start;
+  padding-block: clamp(var(--space-7), 12vh, var(--space-9));
+}
+
+.station {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-1);
+  padding-top: var(--space-5);
+}
+
+.stationMark {
+  display: grid;
+  place-items: center;
+  width: var(--station);
+  height: var(--station);
+  border-radius: 50%;
+  border: 2px solid var(--accent);
+  background: var(--sky);
+  color: var(--text);
+  font-size: var(--step--1);
+  font-weight: 500;
+}
+
+.stationLabel {
+  font-size: var(--step--2);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  background: var(--sky);
+  padding: 0 var(--space-1);
+}
+
+/* ---------- Guidebook-paper panels ---------- */
+
 .panel {
-  max-width: 40rem;
-  padding: var(--space-6);
+  position: relative;
+  max-width: 46rem;
+  overflow: hidden;
   border-radius: var(--radius);
-  background: color-mix(in srgb, var(--surface) 82%, transparent);
+  background: color-mix(in srgb, var(--surface) 90%, transparent);
+  border: 1px solid color-mix(in srgb, var(--text-muted) 35%, transparent);
+  box-shadow: 0 10px 30px -18px rgb(0 0 0 / 0.45);
   color: var(--text);
   backdrop-filter: blur(6px);
+}
+
+.panelBody {
+  position: relative;
+  z-index: 1;
+  padding: var(--space-6) var(--space-6) var(--space-5);
+}
+
+.panel h2 {
+  font-size: var(--step-4);
+  margin-bottom: var(--space-3);
+}
+
+/* Gear / rope mount points for phases 4–5. Zero-size, no layout effect. */
+.anchorSlot,
+.gearSlot,
+.ropeSlot {
+  position: absolute;
+  left: 0;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+.anchorSlot {
+  top: var(--space-5);
+}
+.gearSlot,
+.ropeSlot {
+  top: 50%;
 }
 
 .label {
@@ -38,6 +204,187 @@
   margin-bottom: var(--space-2);
 }
 
-.placeholder {
+.summary {
+  font-size: var(--step-1);
+  line-height: 1.5;
+}
+
+.meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-6);
+  margin: 0 0 var(--space-4);
+  font-size: var(--step--1);
+}
+
+.meta dt {
   color: var(--text-muted);
+  font-size: var(--step--2);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.meta dd {
+  margin: 0;
+}
+
+.stack {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-5);
+  padding: 0;
+  list-style: none;
+}
+
+.stack li {
+  font-size: var(--step--2);
+  padding: 0.1rem var(--space-2);
+  border: 1px solid color-mix(in srgb, var(--text-muted) 55%, transparent);
+  border-radius: 4px;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2) var(--space-5);
+  margin: 0;
+  max-width: none;
+}
+
+.caseLink {
+  font-weight: 600;
+  text-underline-offset: 0.25em;
+}
+
+.repoLink {
+  color: var(--text);
+  font-size: var(--step--1);
+  text-decoration-color: var(--text-muted);
+  text-underline-offset: 0.25em;
+}
+
+.repoLink:hover,
+.caseLink:hover {
+  color: var(--accent);
+  text-decoration-thickness: 2px;
+}
+
+/* ---------- Base: skills ---------- */
+
+.skills {
+  display: grid;
+  gap: var(--space-3);
+  margin: var(--space-5) 0 0;
+  padding-top: var(--space-4);
+  border-top: 1px dashed color-mix(in srgb, var(--text-muted) 55%, transparent);
+}
+
+.skills dt {
+  color: var(--text-muted);
+  font-size: var(--step--2);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.skills dd {
+  margin: 0;
+}
+
+/* ---------- Glacier crossing and On lead lists ---------- */
+
+.alsoBuilt,
+.lead {
+  margin: var(--space-4) 0 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: var(--space-5);
+}
+
+.alsoBuilt li,
+.lead li {
+  padding-top: var(--space-4);
+  border-top: 1px dashed color-mix(in srgb, var(--text-muted) 55%, transparent);
+}
+
+.alsoTitle,
+.leadRole {
+  font-size: var(--step-1);
+  margin-bottom: var(--space-1);
+}
+
+.alsoTitle a {
+  color: inherit;
+  text-decoration-color: var(--accent);
+  text-underline-offset: 0.2em;
+}
+
+.alsoTitle a:hover {
+  color: var(--accent);
+}
+
+.leadOrg {
+  font-weight: 400;
+}
+
+.alsoMeta {
+  color: var(--text-muted);
+  font-size: var(--step--2);
+  letter-spacing: 0.04em;
+  margin-bottom: var(--space-2);
+}
+
+.alsoLine {
+  margin: 0;
+}
+
+/* ---------- Summit ---------- */
+
+.contactLinks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-5);
+  margin: 0 0 var(--space-5);
+  padding: 0;
+  list-style: none;
+  font-size: var(--step--1);
+}
+
+.contactLinks a {
+  overflow-wrap: anywhere;
+}
+
+/* ---------- Small screens (down to 360px) ---------- */
+
+@media (max-width: 40rem) {
+  .climb {
+    --station: 2rem;
+    --gutter: var(--space-3);
+  }
+
+  .segment {
+    column-gap: var(--space-3);
+  }
+
+  .panelBody {
+    padding: var(--space-5) var(--space-4) var(--space-4);
+  }
+
+  .panel h2 {
+    font-size: var(--step-3);
+  }
+
+  .hero h1 {
+    font-size: var(--step-5);
+  }
+
+  .stationMark {
+    font-size: var(--step--2);
+  }
+
+  .stationLabel {
+    display: none;
+  }
 }

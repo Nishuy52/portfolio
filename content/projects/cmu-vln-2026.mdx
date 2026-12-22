@@ -1,0 +1,47 @@
+---
+slug: cmu-vln-2026
+title: CMU Vision-Language Navigation Challenge 2026
+label: Vision-language navigation
+pitch: 2
+period: "2026"
+role: Solo entrant, directing LLM coding agents
+team: Solo
+stack:
+  - Python
+  - ROS 2
+  - LLMs (cloud API, local qwen2.5vl:3b)
+  - GroundingDINO
+  - A* / frontier exploration
+  - Docker
+  - Slurm
+repos:
+  - name: Challenge entry (cmu-vla-2026)
+    url: "https://github.com/Nishuy52/cmu-vla-2026"
+summary: "A vision-language navigation module for a simulated wheeled robot: it explores an unknown indoor scene and answers one natural-language question within ten minutes. Built solo, as an experiment in agentic AI development."
+media: []
+---
+
+## Problem
+
+In the [CMU Vision-Language Navigation Challenge 2026](https://www.ai-meets-autonomy.com/cmu-vln-challenge), a wheeled robot in an unknown indoor Unity scene gets one natural-language question and has 10 minutes to explore and answer it. Questions are numerical ("how many blue chairs are between the table and the wall?"), object reference (mark the object) or instruction-following (drive a route), and instruction-following carries most of the points. The inputs are a 360° camera, a 3D lidar, a terrain map and odometry; only the `ai_module/` folder of the challenge repository may change.
+
+## What I built
+
+The design is "deterministic geometry first, bounded language reasoning":
+
+- **Perception.** Lidar and an open-vocabulary detector (GroundingDINO) build a tracked 3D object map.
+- **Geometry in code.** Counting, distances, corridors and avoid zones are computed in code; the LLM never does geometry.
+- **Question parser.** An LLM parses the question into a typed plan, falling back from a cloud API to a local `qwen2.5vl:3b` model and then to a regex parser, so the module still answers with the network down.
+- **Navigation.** A frontier explorer and an A* planner on a costmap drive the robot. Avoid zones are hard costs and corridor gates are mandatory via-segments.
+- **Control.** A finite-state machine runs each question, and a watchdog makes sure every question gets a legal answer before the time limit.
+
+I architected it as an OS-independent Python core behind a thin ROS 2 adapter, so the core could be developed and tested without ROS. I used the challenge to experiment with agentic AI development: I directed LLM coding agents through planning, implementation, adversarial verification and PR review. Each defect became a GitHub issue, each fix got a separate verification pass before merge, and outputs were gated by unit tests and a ground-truth harness. Late in the project, full-stack live runs moved to the NUS SoC compute cluster.
+
+## Results
+
+- The question parser reached **100% type classification on the 75 training questions**.
+- On the offline ground-truth battery, the instruction-following score rose from 0.117 to 0.611 during development.
+- Live scores were well below offline ones; the best measured live instruction-following mean was 0.49.
+- The entry was submitted before the 15 Aug 2026 deadline. It was not shortlisted for the real-robot phase, and the repository documents the open issues (perception track flicker, wrong object-reference answers, exploration).
+
+TODO(jason): a sentence on what you would do differently, and a screenshot or clip of the simulator run.

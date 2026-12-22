@@ -6,7 +6,8 @@ import { BASECAMP_ITEMS, getBasecampItem } from "@/lib/basecamp";
 export const dynamicParams = false;
 
 export function generateStaticParams() {
-  return BASECAMP_ITEMS.map((i) => ({ item: i.slug }));
+  // /basecamp/contact has its own static route.
+  return BASECAMP_ITEMS.filter((i) => i.slug !== "contact").map((i) => ({ item: i.slug }));
 }
 
 export async function generateMetadata({
@@ -21,7 +22,7 @@ export default async function BasecampItemPage({
 }: PageProps<"/basecamp/[item]">) {
   const { item: slug } = await params;
   const item = getBasecampItem(slug);
-  if (!item) notFound();
+  if (!item || item.slug === "contact") notFound();
 
   return (
     <PageShell eyebrow={`Basecamp · ${item.gear}`} title={item.title}>
