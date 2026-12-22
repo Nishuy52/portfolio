@@ -19,7 +19,6 @@ const FILE = "content/projects/demo.mdx";
 const validProject = () => ({
   slug: "demo",
   title: "Demo",
-  label: "Demo robot",
   pitch: 2,
   period: "2025–26",
   role: "Lead",
@@ -87,7 +86,7 @@ describe("validateProject", () => {
 
   it("rejects unknown keys with the allowed list", () => {
     expect(() => project({ repo: "https://github.com/x/y" })).toThrow(
-      'unknown field "repo" (allowed: slug, title, label, pitch, period, role, team, stack, repos, summary, media)',
+      'unknown field "repo" (allowed: slug, title, pitch, period, role, team, stack, repos, summary, media)',
     );
     expect(() => project({ repos: [{ name: "a", url: "https://a.example", stars: 3 }] })).toThrow(
       'unknown field "repos[0].stars"',

@@ -149,7 +149,6 @@ function checkSlug(file: string, slug: string, expectedSlug: string): void {
 const PROJECT_KEYS = [
   "slug",
   "title",
-  "label",
   "pitch",
   "period",
   "role",
@@ -167,7 +166,6 @@ export function validateProject(file: string, data: Data, expectedSlug: string):
   const fm: ProjectFrontmatter = {
     slug: c.string("slug"),
     title: c.string("title"),
-    label: c.string("label"),
     pitch: c.integer("pitch", 1, PITCH_COUNT),
     period: c.string("period"),
     role: c.string("role"),

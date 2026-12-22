@@ -43,8 +43,6 @@ export interface ProjectRepo {
 export interface ProjectFrontmatter {
   slug: string;
   title: string;
-  /** Short topo name for the pitch label, e.g. "Multi-robot ROS 2". */
-  label: string;
   /** Pitch number on the climb, 1–5, unique across projects. */
   pitch: number;
   period: string;
@@ -218,11 +216,6 @@ export function getProjectSlugs(): string[] {
 
 export function getProject(slug: string): ContentEntry<ProjectFrontmatter> | null {
   return getAllProjects().find((p) => p.frontmatter.slug === slug) ?? null;
-}
-
-/** Topo-style pitch label, e.g. "P1 · Multi-robot ROS 2 · 2025–26". */
-export function pitchLabel(fm: Pick<ProjectFrontmatter, "pitch" | "label" | "period">): string {
-  return `P${fm.pitch} · ${fm.label} · ${fm.period}`;
 }
 
 /* ---------- also built (glacier crossing) ---------- */

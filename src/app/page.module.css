@@ -2,7 +2,6 @@
   position: relative;
   /* The hero plate's feather runs past the edge on small screens. */
   overflow-x: clip;
-  --station: 3rem;
   --gutter: var(--space-5);
 }
 
@@ -107,7 +106,7 @@
   text-underline-offset: 0.25em;
 }
 
-/* ---------- The route: a dashed topo line with a station per segment ---------- */
+/* ---------- The climb ---------- */
 
 .route {
   position: relative;
@@ -116,55 +115,9 @@
   padding: 0 var(--gutter) var(--space-9);
 }
 
-.route::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  bottom: var(--space-9);
-  left: calc(var(--gutter) + var(--station) / 2 - 1px);
-  border-left: 2px dashed var(--text-muted);
-  opacity: 0.5;
-  pointer-events: none;
-}
-
 .segment {
   position: relative;
-  display: grid;
-  grid-template-columns: var(--station) minmax(0, 1fr);
-  column-gap: var(--space-5);
-  align-items: start;
   padding-block: clamp(var(--space-7), 12vh, var(--space-9));
-}
-
-.station {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--space-1);
-  padding-top: var(--space-5);
-}
-
-.stationMark {
-  display: grid;
-  place-items: center;
-  width: var(--station);
-  height: var(--station);
-  border-radius: 50%;
-  border: 2px solid var(--accent);
-  background: var(--sky);
-  color: var(--text);
-  font-size: var(--step--1);
-  font-weight: 500;
-}
-
-.stationLabel {
-  font-size: var(--step--2);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--text-muted);
-  background: var(--sky);
-  padding: 0 var(--space-1);
 }
 
 /* ---------- Guidebook-paper panels ---------- */
@@ -218,6 +171,13 @@
   text-transform: uppercase;
   color: var(--accent);
   margin-bottom: var(--space-2);
+}
+
+.date {
+  color: var(--text-muted);
+  font-size: var(--step--1);
+  letter-spacing: 0.04em;
+  margin: calc(-1 * var(--space-2)) 0 var(--space-4);
 }
 
 .summary {
@@ -312,7 +272,7 @@
   margin: 0;
 }
 
-/* ---------- Glacier crossing and On lead lists ---------- */
+/* ---------- Also built and On lead lists ---------- */
 
 .alsoBuilt,
 .lead {
@@ -385,12 +345,7 @@
 
 @media (max-width: 40rem) {
   .climb {
-    --station: 2rem;
     --gutter: var(--space-3);
-  }
-
-  .segment {
-    column-gap: var(--space-3);
   }
 
   .panelBody {
@@ -412,13 +367,5 @@
 
   .heroText::before {
     --feather: 5rem;
-  }
-
-  .stationMark {
-    font-size: var(--step--2);
-  }
-
-  .stationLabel {
-    display: none;
   }
 }

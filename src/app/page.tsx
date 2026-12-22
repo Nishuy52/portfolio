@@ -13,7 +13,6 @@ import {
   getContact,
   getLead,
   getStillClimbing,
-  pitchLabel,
 } from "@/lib/content";
 import styles from "./page.module.css";
 
@@ -33,15 +32,6 @@ const PITCH_GEAR: Record<number, { terrain: string; protection: string }> = {
 /** Pitches before the glacier crossing; the rest follow it. */
 const PITCHES_BEFORE_GLACIER = 3;
 
-function Station({ mark, label }: { mark: string; label?: string }) {
-  return (
-    <div className={styles.station} aria-hidden="true">
-      <span className={`${styles.stationMark} mono`}>{mark}</span>
-      {label && <span className={`${styles.stationLabel} mono`}>{label}</span>}
-    </div>
-  );
-}
-
 function Pitch({ project }: { project: ContentEntry<ProjectFrontmatter> }) {
   const fm = project.frontmatter;
   const id = `p${fm.pitch}`;
@@ -55,7 +45,6 @@ function Pitch({ project }: { project: ContentEntry<ProjectFrontmatter> }) {
       data-pitch={fm.pitch}
       data-terrain={gear.terrain}
     >
-      <Station mark={`P${fm.pitch}`} />
       <div className={styles.panel}>
         <Topo seed={id} />
         {/* Gear hooks (phases 4–5): belay anchor at the top of the pitch,
@@ -68,8 +57,8 @@ function Pitch({ project }: { project: ContentEntry<ProjectFrontmatter> }) {
           aria-hidden="true"
         />
         <div className={styles.panelBody}>
-          <p className={`${styles.label} mono`}>{pitchLabel(fm)}</p>
           <h2 id={`${id}-title`}>{fm.title}</h2>
+          <p className={`${styles.date} mono`}>{fm.period}</p>
           <p className={styles.summary}>{fm.summary}</p>
           <dl className={`${styles.meta} mono`}>
             <div>
@@ -129,7 +118,6 @@ export default function Home() {
       <section id="approach" className={styles.hero} aria-labelledby="approach-title" data-segment="approach">
         {/* Backplate behind the text, opacity --hero-scrim (lib/timeOfDay). */}
         <div className={styles.heroText}>
-          <p className={`${styles.label} mono`}>Approach</p>
           <h1 id="approach-title">{approach.name}</h1>
           <p className={styles.headline}>{approach.headline}</p>
           <p className={styles.sub}>{approach.sub}</p>
@@ -144,15 +132,13 @@ export default function Home() {
         </div>
       </section>
 
-      {/* The route line the rope will follow (phase 4). */}
+      {/* The climb itself. The rope layer mounts here (phase 4). */}
       <div className={styles.route} data-rope-track>
         <section id="base" className={styles.segment} aria-labelledby="base-title" data-segment="base">
-          <Station mark="B" />
           <div className={styles.panel}>
             <Topo seed="base" />
             <div className={styles.ropeSlot} data-rope-slot="base-coil" aria-hidden="true" />
             <div className={styles.panelBody}>
-              <p className={`${styles.label} mono`}>Base</p>
               <h2 id="base-title">{about.frontmatter.title}</h2>
               <Mdx source={about.body} />
               <dl className={styles.skills}>
@@ -185,12 +171,10 @@ export default function Home() {
         ))}
 
         <section id="glacier" className={styles.segment} aria-labelledby="glacier-title" data-segment="glacier">
-          <Station mark="~" label="Glacier" />
           <div className={styles.panel}>
             <Topo seed="glacier" />
             <div className={styles.ropeSlot} data-rope-slot="glacier-team" aria-hidden="true" />
             <div className={styles.panelBody}>
-              <p className={`${styles.label} mono`}>Glacier crossing</p>
               <h2 id="glacier-title">Also built</h2>
               <ul className={styles.alsoBuilt}>
                 {alsoBuilt.map((a) => (
@@ -221,7 +205,6 @@ export default function Home() {
         ))}
 
         <section id="on-lead" className={styles.segment} aria-labelledby="on-lead-title" data-segment="on-lead">
-          <Station mark="L" />
           <div className={styles.panel}>
             <Topo seed="on-lead" />
             <div className={styles.panelBody}>
@@ -249,12 +232,10 @@ export default function Home() {
           aria-labelledby="still-climbing-title"
           data-segment="still-climbing"
         >
-          <Station mark="…" label="Climbing" />
           <div className={styles.panel}>
             <Topo seed="still-climbing" />
             <div className={styles.anchorSlot} data-anchor-slot="last-belay" aria-hidden="true" />
             <div className={styles.panelBody}>
-              <p className={`${styles.label} mono`}>Last belay</p>
               <h2 id="still-climbing-title">{ending.title}</h2>
               <p className={styles.summary}>{ending.closing}</p>
               <ul className={`${styles.contactLinks} mono`}>

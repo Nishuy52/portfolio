@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 import { MediaGallery } from "@/components/MediaGallery";
 import { MaybeTodo, Mdx } from "@/components/Mdx";
 import { Topo } from "@/components/Topo";
-import { getAllProjects, getProject, getProjectSlugs, pitchLabel } from "@/lib/content";
+import { getAllProjects, getProject, getProjectSlugs } from "@/lib/content";
 import styles from "./page.module.css";
 
 export const dynamicParams = false;
@@ -36,21 +36,13 @@ export default async function ProjectPage({ params }: PageProps<"/projects/[slug
         <div className={styles.headerBody}>
           <p className={styles.back}>
             <Link href={`/#p${fm.pitch}`}>
-              <span aria-hidden="true">← </span>Back to My journey, P{fm.pitch}
+              <span aria-hidden="true">← </span>Back to My journey
             </Link>
           </p>
-          <p className={`${styles.eyebrow} mono`}>{pitchLabel(fm)}</p>
+          <p className={`${styles.eyebrow} mono`}>{fm.period}</p>
           <h1>{fm.title}</h1>
           <p className={styles.lead}>{fm.summary}</p>
           <dl className={`${styles.meta} mono`}>
-            <div>
-              <dt>Pitch</dt>
-              <dd>P{fm.pitch}</dd>
-            </div>
-            <div>
-              <dt>Period</dt>
-              <dd>{fm.period}</dd>
-            </div>
             <div>
               <dt>Role</dt>
               <dd>
@@ -94,27 +86,27 @@ export default async function ProjectPage({ params }: PageProps<"/projects/[slug
         )}
       </div>
 
-      <nav aria-label="Pitches" className={styles.pager}>
+      <nav aria-label="Projects" className={styles.pager}>
         {prev ? (
           <Link href={`/projects/${prev.slug}`} className={styles.prev}>
-            <span className={`${styles.pagerLabel} mono`}>← P{prev.pitch}</span>
+            <span className={`${styles.pagerLabel} mono`}>← Previous</span>
             <span>{prev.title}</span>
           </Link>
         ) : (
           <Link href="/#base" className={styles.prev}>
-            <span className={`${styles.pagerLabel} mono`}>← Base</span>
+            <span className={`${styles.pagerLabel} mono`}>← Previous</span>
             <span>About</span>
           </Link>
         )}
         {next ? (
           <Link href={`/projects/${next.slug}`} className={styles.next}>
-            <span className={`${styles.pagerLabel} mono`}>P{next.pitch} →</span>
+            <span className={`${styles.pagerLabel} mono`}>Next →</span>
             <span>{next.title}</span>
           </Link>
         ) : (
           <Link href="/#still-climbing" className={styles.next}>
-            <span className={`${styles.pagerLabel} mono`}>Still climbing →</span>
-            <span>Contact and basecamp</span>
+            <span className={`${styles.pagerLabel} mono`}>Next →</span>
+            <span>Still climbing</span>
           </Link>
         )}
       </nav>
