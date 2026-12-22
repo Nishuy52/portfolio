@@ -13,6 +13,7 @@ import { hash01, makeNoise2D } from "./noise";
 import type { HornForm } from "./horn";
 import { type IceCurtain, icicleRadius } from "./ice";
 import { type Block, CRACK_COUNT, FACE_HALF_WIDTH, FACE_V, type Face, fromLattice } from "./face";
+import { CRACK_PLACEMENTS, ICE_PATCHES } from "./mixedLine";
 import { type StrokeArrays, StrokeBuilder } from "./strokes";
 
 /** Height of one chunk, metres. */
@@ -43,6 +44,9 @@ const INK_HALF_WIDTH = 4.3;
 /** Cracks narrower than this are only a line. */
 const MIN_OPEN = 0.004;
 
+/** How icy the wall looks: thin ice has an edge, thick ice is solid. */
+const iceCover = (thickness: number) => 0.55 * smoothstep(0.035, 0.06, thickness) + 0.45 * smoothstep(0.06, 0.2, thickness);
+
 interface Column {
   u: number;
   /** Set for columns inside a crack. The first one is just under the lip,
@@ -66,14 +70,16 @@ function columnsAt(face: Face, v: number, step: number): Column[] {
     const open = c.width > MIN_OPEN;
     const h = Math.max(c.width / 2, 0.0015);
     const m = h + 0.14;
+    // Where the back of the crack starts: straight in, or down a flare.
+    const back = Math.max(0.001, Math.min(c.flare / 2, h - 0.0005));
     fill(prev, c.u - m, k === 0 ? outer : between, k === 0 ? 0.6 : 1);
     fill(c.u - m, c.u - h - 0.001, near);
     out.push(
       { u: c.u - h - 0.001 },
       { u: c.u - h, inside: open ? "lip" : undefined },
-      { u: c.u - h + 0.001, inside: open ? "wall" : undefined },
+      { u: c.u - h + back, inside: open ? "wall" : undefined },
       { u: c.u, inside: open ? "wall" : undefined },
-      { u: c.u + h - 0.001, inside: open ? "wall" : undefined },
+      { u: c.u + h - back, inside: open ? "wall" : undefined },
       { u: c.u + h, inside: open ? "lip" : undefined },
     );
     fill(c.u + h + 0.001, c.u + m, near);
@@ -173,7 +179,7 @@ function buildMesh(face: Face, from: number, to: number, detail: FaceDetail) {
       const n = normalize3([ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx]);
       out.position.push(...p);
       out.normal.push(...n);
-      out.cover.push(face.snowAt(p[0], v), smoothstep(0.02, 0.2, face.iceThicknessAt(p[0], v)), columns[r + 1][c].inside ? 1 : 0);
+      out.cover.push(face.snowAt(p[0], v), iceCover(face.iceThicknessAt(p[0], v)), columns[r + 1][c].inside ? 1 : 0);
       if (r < rows && c < nu - 1) {
         const i = r * nu + c;
         out.index.push(i, i + 1, i + nu, i + nu, i + 1, i + nu + 1);
@@ -385,7 +391,9 @@ function addCracks(b: StrokeBuilder, face: Face, from: number, to: number): void
         run = [];
         widths = [];
       };
-      for (let v = from; v <= to + 0.051; v += 0.05) {
+      // Closer steps where the shape of the crack matters.
+      const nearPlacement = (v: number) => CRACK_PLACEMENTS.some((p) => p.track === k && Math.abs(p.v - v) < 0.3);
+      for (let v = from; v <= to + 0.051; v += nearPlacement(v) ? 0.02 : 0.05) {
         const c = face.crackAt(k, v);
         if (c.width < 0.003 || face.snowAt(c.u, v) > 0.02) {
           flush();
@@ -408,6 +416,61 @@ function addCracks(b: StrokeBuilder, face: Face, from: number, to: number): void
       const u = c.u + side * (c.width / 2 + 0.004);
       wallLine(b, face, [u, v], [u + side * len, v - len * (0.4 + hash01(id, 4, SEED))], [0, 0, 1], { width: 0.005, alpha: 0.9 }, id);
     }
+  }
+}
+
+/** Patches of ice that take a pick: a ragged edge and a few lines where the
+ *  water ran. */
+function addPatches(b: StrokeBuilder, face: Face, from: number, to: number): void {
+  ICE_PATCHES.forEach((p, i) => {
+    if (p.v < from || p.v >= to) return;
+    const isIce = (u: number, v: number) => face.iceThicknessAt(u, v) > 0.045 && face.snowAt(u, v) < 0;
+    const edge: Vec3[] = [];
+    for (let k = 0; k <= 48; k++) {
+      const a = (2 * Math.PI * k) / 48;
+      let r = 0;
+      while (r < 1.5 && isIce(p.u + Math.cos(a) * p.halfWidth * r, p.v + Math.sin(a) * p.halfHeight * r)) r += 0.03;
+      edge.push(face.pointAt(p.u + Math.cos(a) * p.halfWidth * r, p.v + Math.sin(a) * p.halfHeight * r, 0.004));
+    }
+    b.add(edge, [0, 0, 1], { width: edge.map((_, k) => 0.0075 * smoothstep(0.1, 0.55, 0.5 + 0.5 * wave(k * 0.23, i * 3.7))), alpha: 0.95 });
+    for (let k = 0; k < 9; k++) {
+      const u = p.u + p.halfWidth * (-0.75 + (1.5 * k) / 8 + 0.12 * (hash01(i, k, SEED) - 0.5));
+      const top = p.v + p.halfHeight * (0.75 - 0.8 * hash01(i, k + 10, SEED));
+      const run: Vec3[] = [];
+      for (let v = top; v > top - p.halfHeight * (0.5 + 0.7 * hash01(i, k + 20, SEED)) && isIce(u, v); v -= 0.03) run.push(face.pointAt(u + 0.008 * wave(v * 3, k), v, 0.004));
+      if (run.length > 2) b.add(run, [0, 0, 1], { width: 0.004 + 0.003 * hash01(i, k + 30, SEED), alpha: 0.85 });
+    }
+  });
+}
+
+/** Edges for a pick or a hand, and the dimples for tricam points. */
+function addEdges(b: StrokeBuilder, face: Face, from: number, to: number): void {
+  face.edges.forEach((e, i) => {
+    const [u0, v0] = e.position;
+    if (v0 < from || v0 >= to) return;
+    const slope = e.direction[1] / e.direction[0];
+    const at = (t: number, down = 0): [number, number] => [u0 + t * e.length, v0 + slope * t * e.length - down];
+    const lip = Array.from({ length: 7 }, (_, k): Vec3 => face.pointAt(...at(k / 6 - 0.5, 0.003 * hash01(i, k, SEED)), 0.003));
+    b.add(lip, [0, 0, 1], { width: lip.map((_, k) => 0.0125 * (0.55 + 0.45 * Math.sin((Math.PI * (k + 0.5)) / 7))) });
+    // The shadow under it.
+    const n = Math.round(e.length / 0.016);
+    for (let k = 0; k < n; k++) {
+      const t = (k + 0.5) / n - 0.5;
+      const len = (0.35 + 0.65 * hash01(i, k + 20, SEED)) * (0.02 + 1.1 * e.depth);
+      const [u, v] = at(t, 0.008);
+      wallLine(b, face, [u, v], [u - len * 0.25, v - len], [0, 0, 1], { width: 0.004, alpha: 0.9, rank: 0.6 * hash01(i, k + 40, SEED) }, i * 31 + k);
+    }
+  });
+  for (const { pocket } of face.placements) {
+    if (!pocket || pocket.position[1] < from || pocket.position[1] >= to) continue;
+    const [u, v, w] = pocket.position;
+    const ring = Array.from({ length: 10 }, (_, k): Vec3 => {
+      const a = (2 * Math.PI * k) / 9;
+      // In the plane of the crack's wall.
+      const across = Math.cos(a) * pocket.radius;
+      return [u + across * pocket.normal[2], v + Math.sin(a) * pocket.radius, w - across * pocket.normal[0] + 0.002];
+    });
+    b.add(ring, pocket.normal, { width: 0.004, alpha: 0.95 });
   }
 }
 
@@ -629,6 +692,8 @@ function drawInk(face: Face, from: number, to: number, detail: FaceDetail): Stro
   addLedges(b, face, from, to);
   addIce(b, face, from, to);
   addCracks(b, face, from, to);
+  addEdges(b, face, from, to);
+  addPatches(b, face, from, to);
   face.horns.forEach((h, i) => {
     if (h.sling.v >= from && h.sling.v < to) addHornInk(b, face.hornForms[i], h.shape === "block", i + 1);
   });

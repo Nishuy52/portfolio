@@ -237,7 +237,7 @@ export function createRidge(): Ridge {
       const t = (y + sink) / (height + sink);
       const w = lerp(2 * below, 2 * half(1), t);
       const front = zOf(s + 0.04 * t);
-      cracks.push({ kind: "crack", id: `${id}@${y.toFixed(1)}`, position: [x, bottom + y, front], normal: [0, 0, 1], width: w, depth: depth * 0.8, orientation: [0, 1], taper: -(2 * half(1) - 2 * below) / (height + sink) });
+      cracks.push({ kind: "crack", id: `${id}@${y.toFixed(1)}`, position: [x, bottom + y, front], normal: [0, 0, 1], width: w, depth: depth * 0.8, orientation: [0, 1], taper: -(2 * half(1) - 2 * below) / (height + sink), flare: 0 });
     }
   };
   CRACKED.forEach((c, i) => crackPair(`ridge-crack-${i}`, c.x + crestX(c.s), c.s, Math.min(ridgeHeight(c.x, c.s), ridgeHeight(crestX(c.s), c.s)) - 0.05, c.height, c.width, c.taper, 0.6, c.left, c.right, 40 + i * 2));
@@ -278,7 +278,7 @@ export function createRidge(): Ridge {
     pairs.forEach((p, k) => solids.push(box({ id: `notch-${side < 0 ? "left" : "right"}-${k}`, ...p, ...spec, top: spec.top - k * 0.35, front: spec.front + k * 0.02, seed: 60 + k + (side + 1) * 2 })));
     for (let y = 0.4; y < NOTCH.height - 0.5; y += 0.2) {
       const w = lerp(width * 0.7, width, y / (NOTCH.height - 0.35));
-      cracks.push({ kind: "crack", id: `last-belay-crack-${side < 0 ? "left" : "right"}@${y.toFixed(1)}`, position: [outer + (side * w) / 2, floor + y, zOf(NOTCH_AT + 0.02)], normal: [0, 0, 1], width: w, depth: 0.9, orientation: [0, 1], taper: -(width * 0.3) / (NOTCH.height - 0.35) });
+      cracks.push({ kind: "crack", id: `last-belay-crack-${side < 0 ? "left" : "right"}@${y.toFixed(1)}`, position: [outer + (side * w) / 2, floor + y, zOf(NOTCH_AT + 0.02)], normal: [0, 0, 1], width: w, depth: 0.9, orientation: [0, 1], taper: -(width * 0.3) / (NOTCH.height - 0.35), flare: 0 });
     }
   }
 

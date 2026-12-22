@@ -17,6 +17,7 @@
 import { HORNS, type HornForm, type HornShape, createHornForm } from "./horn";
 import { type Ice, createIce } from "./ice";
 import { type Vec3, clamp, clamp01, lerp, normalize3, smoothstep } from "./math";
+import { CRACK_PLACEMENTS, EDGES, ICE_PATCHES, PLACEMENT_REACH } from "./mixedLine";
 import { fbm, hash01, makeNoise2D } from "./noise";
 
 export const FACE_SEED = 7331;
@@ -53,7 +54,7 @@ export function faceTerrainAt(v: number): FaceTerrain {
 
 /* ---------- features ---------- */
 
-export type FeatureKind = "crack" | "horn" | "ledge" | "bolt" | "ice";
+export type FeatureKind = "crack" | "horn" | "ledge" | "bolt" | "ice" | "ice-patch" | "hook" | "hold";
 
 interface FeatureBase {
   kind: FeatureKind;
@@ -75,6 +76,27 @@ export interface CrackFeature extends FeatureBase {
   /** Change of width per metre going down: negative = narrows downward, a
    *  constriction that holds a nut. */
   taper: number;
+  /** How much narrower it is at the back than at the mouth, metres:
+   *  0 = parallel walls. A nut or cam wants little, a tricam copes. */
+  flare: number;
+  /** Set where the crack pinches: a hex or nut slotted in above `position`
+   *  is held there. */
+  constriction?: {
+    position: Vec3;
+    /** Width at the pinch and just above it, metres. */
+    width: number;
+    above: number;
+  };
+  /** Set where one wall has a shallow dimple for the point of a tricam. */
+  pocket?: {
+    /** On the wall of the crack, not on the face. */
+    position: Vec3;
+    /** Out of that wall, across the crack. */
+    normal: Vec3;
+    radius: number;
+    depth: number;
+    wall: "left" | "right";
+  };
 }
 export interface HornFeature extends FeatureBase {
   kind: "horn";
@@ -118,7 +140,26 @@ export interface IceFeature extends FeatureBase {
   /** 0 = columns, edges or bubbly ice; 1 = plain solid ice, best for a screw. */
   quiet: number;
 }
-export type FaceFeature = CrackFeature | HornFeature | LedgeFeature | BoltFeature | IceFeature;
+/** Ice over rock that takes the pick of a tool, on P4. Mostly too thin for a
+ *  screw: those are the "ice" features. */
+export interface IcePatchFeature extends FeatureBase {
+  kind: "ice-patch";
+  /** At `position`, the thickest part, metres. */
+  thickness: number;
+  halfWidth: number;
+  halfHeight: number;
+}
+/** A small positive edge: "hook" for the pick of a tool (P4), "hold" for a
+ *  gloved hand (P3). `position` is on the lip, at its middle. */
+export interface EdgeFeature extends FeatureBase {
+  kind: "hook" | "hold";
+  /** Unit tangent of the edge, pointing right (in the u, v plane). */
+  direction: [number, number];
+  /** Metres. */
+  length: number;
+  depth: number;
+}
+export type FaceFeature = CrackFeature | HornFeature | LedgeFeature | BoltFeature | IceFeature | IcePatchFeature | EdgeFeature;
 
 /* ---------- layout ---------- */
 
@@ -221,6 +262,14 @@ export function fromLattice(a: number, b: number): [number, number] {
   return [(x - SHEAR * y) / det, (y + 0.12 * x) / det];
 }
 
+export interface Crack {
+  u: number;
+  /** Width at the mouth; `flare` is how much narrower the back is. */
+  width: number;
+  depth: number;
+  flare: number;
+}
+
 export interface Face {
   /** Surface height out of the wall at (u, v), metres. */
   heightAt(u: number, v: number): number;
@@ -234,8 +283,8 @@ export interface Face {
   iceThicknessAt(u: number, v: number): number;
   /** Snow cover field: snow where > 0. */
   snowAt(u: number, v: number): number;
-  /** Centre line and width of crack `track` at height v. */
-  crackAt(track: number, v: number): { u: number; width: number; depth: number };
+  /** Centre line and shape of crack `track` at height v. */
+  crackAt(track: number, v: number): Crack;
   /** The block whose face covers (u, v). */
   blockAt(u: number, v: number): Block;
   block(i: number, j: number): Block;
@@ -250,6 +299,11 @@ export interface Face {
   readonly horns: readonly HornFeature[];
   readonly ledges: readonly LedgeFeature[];
   readonly bolts: readonly BoltFeature[];
+  /** Hooks for picks and holds for hands, upwards. */
+  readonly edges: readonly EdgeFeature[];
+  readonly icePatches: readonly IcePatchFeature[];
+  /** The cracks shaped for a hex or a tricam. */
+  readonly placements: readonly CrackFeature[];
 }
 
 function piecewise(knots: readonly (readonly [number, number])[], v: number): number {
@@ -264,6 +318,9 @@ function piecewise(knots: readonly (readonly [number, number])[], v: number): nu
   }
   return knots[knots.length - 1][1];
 }
+
+/** Radius and depth of the dimple for the point of a tricam, metres. */
+const POCKET = { radius: 0.013, depth: 0.007 } as const;
 
 /** Crack features are listed every this many metres along a crack. */
 const CRACK_STEP = 0.25;
@@ -332,6 +389,30 @@ export function createFace(seed: number = FACE_SEED): Face {
     return m;
   };
 
+  /** 1 at the cracks and edges that must stay clear of ice and snow. */
+  const clearAt = (u: number, v: number): number => {
+    let m = 0;
+    for (const p of CRACK_PLACEMENTS) {
+      if (Math.abs(v - p.v) < 0.4) m = Math.max(m, smoothstep(0.36, 0.2, Math.hypot(u - TRACKS[p.track].u, v - p.v)));
+    }
+    for (const e of EDGES) {
+      if (Math.abs(v - e.v) < 0.24) m = Math.max(m, smoothstep(0.22, 0.1, Math.hypot((u - e.u) * 0.8, v - e.v)));
+    }
+    return m;
+  };
+
+  /** Small edges standing out of the wall: sharp above, fading below. */
+  const edgeHeight = (u: number, v: number): number => {
+    let w = 0;
+    for (const e of EDGES) {
+      const below = e.v + e.slope * (u - e.u) - v;
+      if (below < -0.01 || below > 0.3) continue;
+      const along = smoothstep(e.length / 2 + 0.03, e.length / 2 - 0.01, Math.abs(u - e.u));
+      w = Math.max(w, e.depth * along * smoothstep(-0.004, 0.006, below) * Math.exp(-Math.max(0, below - 0.015) / 0.06));
+    }
+    return w;
+  };
+
   /** The wall's large shape: bays and noses, and a corner to the right of
    *  the route. */
   const relief = (u: number, v: number): number =>
@@ -374,7 +455,18 @@ export function createFace(seed: number = FACE_SEED): Face {
     const groove = 0.012 * (1 - smoothstep(0, 0.05, d2 - d1));
     const rough = 0.012 * fbm(nRough, u * 5, v * 5, 2);
     const blank = blankAt(u, v);
-    return relief(u, v) + lerp(blocks - groove, 0.02, blank) + rough * (1 - 0.7 * blank) + ledgeHeight(u, v);
+    return relief(u, v) + lerp(blocks - groove, 0.02, blank) + rough * (1 - 0.7 * blank) + ledgeHeight(u, v) + edgeHeight(u, v);
+  };
+
+  /** Ice that a pick can stick in: 1 in the middle of a patch. */
+  const patchAt = (u: number, v: number): number => {
+    let m = 0;
+    for (const p of ICE_PATCHES) {
+      if (Math.abs(v - p.v) > p.halfHeight * 1.5) continue;
+      const d = Math.hypot((u - p.u) / p.halfWidth, (v - p.v) / p.halfHeight) + 0.45 * nIce(u * 5.5, v * 3.1) - 0.25 * Math.max(0, (p.v - v) / p.halfHeight) * smoothstep(0.1, 0.5, nIce(u * 9, 2.5));
+      m = Math.max(m, smoothstep(1.1, 0.5, d));
+    }
+    return m;
   };
 
   /** How far into the ice headwall (0 rock, 1 all ice). */
@@ -385,8 +477,8 @@ export function createFace(seed: number = FACE_SEED): Face {
     // Smears run down below the edge in streaks.
     const headwall = smoothstep(edge - 0.5, edge + 0.9, v);
     if (headwall >= 1) return bare;
-    const smear = smoothstep(0.32, 0.62, nIce(u * 1.5 + 0.3 * nIce(u, v * 0.4), v * 0.22)) * smoothstep(12.5, 15, v) * 0.42 * (1 - blankAt(u, v));
-    return Math.max(headwall, smear) * bare;
+    const smear = smoothstep(0.32, 0.62, nIce(u * 1.5 + 0.3 * nIce(u, v * 0.4), v * 0.22)) * smoothstep(12.5, 15, v) * 0.42;
+    return Math.max(headwall, Math.max(smear, 0.46 * patchAt(u, v)) * (1 - Math.max(blankAt(u, v), clearAt(u, v)))) * bare;
   };
 
   const ice = createIce(seed + 300);
@@ -411,7 +503,7 @@ export function createFace(seed: number = FACE_SEED): Face {
       onLedge = Math.max(onLedge, along * smoothstep(drift + 0.1, drift - 0.1, above) * smoothstep(-0.09, -0.01, above));
     }
     const patch = fbm(nSnow, u * 0.75 + v * 0.35, v * 1.25, 3);
-    const blank = blankAt(u, v);
+    const blank = Math.max(blankAt(u, v), 1.6 * clearAt(u, v), 1.2 * patchAt(u, v));
     const ragged = 0.22 * nSnow(u * 3.4 + v, v * 4.1);
     return clamp(-0.68 + 0.36 * amount + 1.5 * onLedge * amount + (1.05 * patch + ragged) * amount - blank, -1, 1);
   };
@@ -437,12 +529,22 @@ export function createFace(seed: number = FACE_SEED): Face {
     const open = piecewise(t.widths, v);
     // Ice and snow close the crack over.
     const sealed = Math.max(smoothstep(0.35, 0.7, iceAmount(u, v)), smoothstep(0.02, 0.2, snowAt(u, v)));
-    const width = Math.max(0, open * (1 + 0.22 * nCrack(track * 5 + 30, v * 3.1)) * (1 - sealed));
-    return { u, width, depth: t.depth * smoothstep(0, 0.015, width) };
+    let width = Math.max(0, open * (1 + 0.22 * nCrack(track * 5 + 30, v * 3.1)) * (1 - sealed));
+    // Frost has opened the cracks of the mixed pitches unevenly.
+    let flare = width * smoothstep(11, 12, v) * (0.18 + 0.16 * nCrack(track * 7 + 60, v * 1.7));
+    for (const p of CRACK_PLACEMENTS) {
+      const up = v - p.v;
+      if (p.track !== track || Math.abs(up) > PLACEMENT_REACH) continue;
+      const near = smoothstep(PLACEMENT_REACH, PLACEMENT_REACH * 0.6, Math.abs(up));
+      const shaped = p.suits === "hex" ? p.width * (1 + 0.6 * smoothstep(0.01, 0.13, up) + 0.25 * smoothstep(-0.05, -0.2, up)) : p.width * (1 + 0.15 * smoothstep(0.05, 0.25, Math.abs(up)));
+      width = lerp(width, shaped, near);
+      flare = lerp(flare, (p.suits === "hex" ? 0.1 : 0.5) * shaped, near);
+    }
+    return { u, width, depth: t.depth * smoothstep(0, 0.015, width), flare };
   };
   // A crack's line depends on the height only, and the mesh asks for the same
   // height a whole row at a time.
-  const lastCrack = TRACKS.map(() => ({ v: NaN, crack: { u: 0, width: 0, depth: 0 } }));
+  const lastCrack = TRACKS.map(() => ({ v: NaN, crack: { u: 0, width: 0, depth: 0, flare: 0 } }));
   const crackAt = (track: number, v: number) => {
     const last = lastCrack[track];
     if (last.v !== v) lastCrack[track] = { v, crack: crackOf(track, v) };
@@ -456,7 +558,10 @@ export function createFace(seed: number = FACE_SEED): Face {
       const c = crackAt(k, v);
       const half = c.width / 2;
       const d = Math.abs(u - c.u);
-      if (d < half) w -= c.depth * (1 - 0.25 * (d / half));
+      if (d >= half) continue;
+      // Sloping walls where it flares, then the back.
+      const deep = half - c.flare / 2;
+      w -= c.depth * (d > deep ? 0.75 * clamp01((half - d) / Math.max(1e-4, c.flare / 2)) : 1 - 0.25 * (d / deep));
     }
     return w;
   };
@@ -497,6 +602,15 @@ export function createFace(seed: number = FACE_SEED): Face {
     (b, i): BoltFeature => ({ kind: "bolt", id: b.name ?? `bolt-${i}`, ...(b.name && { name: b.name }), position: pointAt(b.u, b.v), normal: normalAt(b.u, b.v), clearance: b.clearance }),
   );
 
+  /** A point part-way in on one wall of a crack, and the way that wall faces. */
+  const onCrackWall = (c: Crack, v: number, side: -1 | 1, share: number): { position: Vec3; normal: Vec3 } => {
+    const u = c.u + side * (c.width / 2 - (c.flare / 2) * share);
+    return {
+      position: [u, v, hullHeightAt(c.u + side * (c.width / 2), v) - 0.75 * c.depth * share],
+      normal: normalize3([-side * 0.75 * c.depth, 0, c.flare / 2]),
+    };
+  };
+
   const crackFeature = (track: number, v: number): CrackFeature | null => {
     const c = crackAt(track, v);
     if (c.width < MIN_CRACK) return null;
@@ -512,8 +626,36 @@ export function createFace(seed: number = FACE_SEED): Face {
       depth: c.depth,
       orientation: [(hi.u - lo.u) / l, (2 * e) / l],
       taper: (lo.width - hi.width) / (2 * e),
+      flare: c.flare,
     };
   };
+
+  const placements = CRACK_PLACEMENTS.map((p): CrackFeature => {
+    const crack = crackFeature(p.track, p.v)!;
+    const c = crackAt(p.track, p.v);
+    if (p.suits === "hex") {
+      return { ...crack, constriction: { position: crack.position, width: c.width, above: crackAt(p.track, p.v + 0.14).width } };
+    }
+    const side = p.pocket ?? 1;
+    return { ...crack, pocket: { ...onCrackWall(c, p.v, side, 0.3), ...POCKET, wall: side < 0 ? "left" : "right" } };
+  });
+  const edges = EDGES.map((e, i): EdgeFeature => {
+    const l = Math.hypot(1, e.slope);
+    const v = e.v - 0.008;
+    return { kind: e.use, id: `${e.use}-${i}`, position: pointAt(e.u, v), normal: normalAt(e.u, v), direction: [1 / l, e.slope / l], length: e.length, depth: e.depth };
+  });
+  const icePatches = ICE_PATCHES.map((p, i): IcePatchFeature => {
+    // Where the pick should go: the thickest ice in the patch.
+    let best = { u: p.u, v: p.v, thickness: -1 };
+    for (let a = -4; a <= 4; a++) {
+      for (let b = -4; b <= 4; b++) {
+        const [u, v] = [p.u + (a / 8) * p.halfWidth, p.v + (b / 8) * p.halfHeight];
+        const thickness = iceThicknessAt(u, v);
+        if (thickness > best.thickness + 1e-4) best = { u, v, thickness };
+      }
+    }
+    return { kind: "ice-patch", id: `ice-patch-${i}`, position: pointAt(best.u, best.v), normal: normalAt(best.u, best.v), thickness: best.thickness, halfWidth: p.halfWidth, halfHeight: p.halfHeight };
+  });
 
   const featuresNear: Face["featuresNear"] = (u, v, radius, kinds) => {
     const want = (k: FeatureKind) => !kinds || kinds.includes(k);
@@ -528,9 +670,11 @@ export function createFace(seed: number = FACE_SEED): Face {
           push(crackFeature(k, cv), Math.hypot(crackAt(k, cv).u - u, cv - v));
         }
       }
+      for (const p of placements) push(p, Math.hypot(p.position[0] - u, p.position[1] - v));
     }
     if (want("horn")) for (const h of horns) push(h, Math.hypot(h.position[0] - u, h.position[1] - v));
     if (want("bolt")) for (const b of bolts) push(b, Math.hypot(b.position[0] - u, b.position[1] - v));
+    for (const f of [...edges, ...icePatches]) if (want(f.kind)) push(f, Math.hypot(f.position[0] - u, f.position[1] - v));
     if (want("ledge")) {
       for (const l of ledges) {
         const cu = clamp(u, l.from, l.to);
@@ -572,5 +716,8 @@ export function createFace(seed: number = FACE_SEED): Face {
     horns,
     ledges,
     bolts,
+    edges,
+    icePatches,
+    placements,
   };
 }
