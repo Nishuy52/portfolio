@@ -4,14 +4,15 @@
  *
  * First person:
  *   approach        the wide mountain; the climber walks in
- *   base            the one move in: the rock face fills the frame, then
- *                   the close wall takes over from it
+ *   base            the one move in: up behind the climber at the foot of
+ *                   the wall, through the back of their head, and out
+ *                   through their eyes
  *   P1–P3           climbing; the view turns out over the valley for each
  *                   card, and back to the wall
  *   glacier         over the lip and across on foot, past the cards
  *   P4, P5          the upper wall, up to the ridge
  *   on lead         along the crest, past a card per role, to the last belay
- *   still climbing  the one move back out, to the climber on the ridge
+ *   still climbing  the same move backwards, to the climber on the ridge
  *
  * Progression: the wide mountain throughout, the climber moving up it.
  *
@@ -19,6 +20,7 @@
  * together and with weight.
  */
 
+import { CLIMBER_EYE } from "./climberModel";
 import { ARETE_U, FACE_V, WALL_BREAK } from "./face";
 import { EYE_HEIGHT, READING_DISTANCE, cardStand, snowHeightAt } from "./glacier";
 import { type Vec3, clamp, clamp01, lerp, lerp3, normalize3, progressIn, smoothstep } from "./math";
@@ -170,10 +172,12 @@ export function scheduleOf(layout: RouteLayout): Schedule {
 
 /* ---------- where ---------- */
 
-/** Eye to the wall while climbing, metres. */
-export const EYE_DISTANCE = 2.2;
-/** And while placing a piece: within reach. */
-const WORK_DISTANCE = 1.3;
+/** Eye to the wall while looking out from it, metres. */
+export const EYE_DISTANCE = 1.4;
+/** And while climbing and placing gear: the wall is within arm's reach. */
+export const WORK_DISTANCE = 0.75;
+/** At the start, standing at the foot with both gloves on the rock. */
+const WALL_STANCE = 1.12;
 /** The eye's place across the wall. */
 const LINE_U = 0.25;
 /** Looking out, the climber leans in and right: more of the valley shows
@@ -183,7 +187,7 @@ const DEG = Math.PI / 180;
 /** Looking up the wall; out over the valley; over the glacier; along the
  *  crest; at the last belay. */
 const PITCH = { wall: 5 * DEG, out: -12 * DEG, sunrise: -5 * DEG, lip: -20 * DEG, snow: -7 * DEG, ramp: -13 * DEG, gap: -20 * DEG, foot: 12 * DEG, crest: -11 * DEG, belay: -10 * DEG } as const;
-const RIDGE_EYE = 1.55;
+const RIDGE_EYE = CLIMBER_EYE;
 
 const ridgeEyeY = (s: number) => RIDGE_START.y + crestRise(s) + RIDGE_EYE;
 
@@ -210,16 +214,18 @@ function plan(layout: RouteLayout) {
     return [[from, v - drift], [to, v + drift]];
   };
   const rise = (id: WallSiteId) => at(id, (w) => w.eyeV, 0.03);
-  /** In to arm's length, and out again. */
-  const reach = (id: WallSiteId, base = near): Knot[] => {
-    const { from, to } = spot(id);
-    const w = base - near + WORK_DISTANCE;
-    return [[from - 0.07 * layout.screen, base], [from, w], [to, w], [to + 0.07 * layout.screen, base]];
-  };
+  /** At arm's length from the wall, except while looking out at a card. */
+  const work = (id: WallSiteId, wall = 0): Knot[] => at(id, () => wall + WORK_DISTANCE);
+  const card = (w: CardWindow, wall = 0): Knot[] => [
+    [w.out, wall + lerp(WORK_DISTANCE, near, 0.12)],
+    [w.read, wall + near],
+    [w.leave, wall + near],
+    [w.back, wall + lerp(WORK_DISTANCE, near, 0.12)],
+  ];
   const gaze = (id: WallSiteId) => at(id, (w) => Math.atan2(w.v - w.eyeV, WORK_DISTANCE));
 
   const y = createTrack([
-    [s.flyIn[1], 1.6],
+    [s.flyIn[1], CLIMBER_EYE],
     ...rise("p1-protection"),
     ...pitch(c.p1, 3.4),
     ...rise("p1-belay"),
@@ -231,7 +237,7 @@ function plan(layout: RouteLayout) {
     ...rise("simul-glacier"),
     [mid(lip1), top + 0.95],
     [lip1[1], snowHeightAt(0, start) + EYE_HEIGHT],
-    [s.atUpperWall, snowHeightAt(0, far + near) + EYE_HEIGHT],
+    [s.atUpperWall, snowHeightAt(0, far + WALL_STANCE) + EYE_HEIGHT],
     ...rise("p4-protection"),
     ...pitch(c.p4, 22.6),
     ...rise("p4-belay"),
@@ -242,25 +248,30 @@ function plan(layout: RouteLayout) {
     [lip2[1], ridgeEyeY(CREST_START)],
   ]);
   const z = createTrack([
-    [s.flyIn[1], near],
-    ...reach("p1-protection"),
-    ...reach("p1-belay"),
-    ...reach("p2-protection"),
-    ...reach("p2-belay"),
-    ...reach("p3-protection"),
-    ...reach("simul-glacier").slice(0, 3),
-    [mid(lip1), 1.5],
+    [s.flyIn[1], WALL_STANCE],
+    ...work("p1-protection"),
+    ...card(c.p1),
+    ...work("p1-belay"),
+    ...work("p2-protection"),
+    ...card(c.p2),
+    ...work("p2-belay"),
+    ...work("p3-protection"),
+    ...card(c.p3),
+    ...work("simul-glacier"),
+    [mid(lip1), 1],
     [lip1[1], start],
     [s.sunrise.leave, start - 0.15],
     ...s.items.flatMap(([a, b], i): Knot[] => [[a, stand[i]], [b, stand[i]]]),
     [s.atRamp, far + 7.6],
     [s.atGap, far + 3.3],
-    [s.atUpperWall, far + near],
-    ...reach("p4-protection", far + near),
-    ...reach("p4-belay", far + near),
-    ...reach("p5-protection", far + near),
-    ...reach("simul-ridge", far + near).slice(0, 3),
-    [mid(lip2), far + 1.5],
+    [s.atUpperWall, far + WALL_STANCE],
+    ...work("p4-protection", far),
+    ...card(c.p4, far),
+    ...work("p4-belay", far),
+    ...work("p5-protection", far),
+    ...card(c.p5, far),
+    ...work("simul-ridge", far),
+    [mid(lip2), far + 1],
     [lip2[1], far - CREST_START],
     ...s.leads.flatMap(([a, b], i): Knot[] => {
       const site = s.placements.find((q) => q.from > b && q.id.startsWith("ridge") && q.to < (s.leads[i + 1]?.[0] ?? 0));
@@ -278,6 +289,7 @@ function plan(layout: RouteLayout) {
   const swing = (value: (q: (typeof sites)[number]) => number, base: number) =>
     createTrack(sites.length ? sites.flatMap((q): Knot[] => [[q.from - turning, base], [q.from, value(q)], [q.to, value(q)], [q.to + turning, base]]) : [[0, base]]);
   const aside = swing((q) => q.aside, 0);
+  const sway = swing((q) => q.lean, 0);
   const crouch = swing((q) => RIDGE_EYE - q.eye, 0);
   const tilt = createTrack([
     [s.flyIn[1], PITCH.wall],
@@ -315,7 +327,7 @@ function plan(layout: RouteLayout) {
     [c.p4, facing("p4")], [c.p5, facing("p5")],
   ];
   const turn = createTrack(looks.flatMap(([w, to]): Knot[] => [[w.out, 0], [w.read, to], [w.leave, to], [w.back, 0]]));
-  return { schedule: s, y, z, tilt, turn, aside, crouch };
+  return { schedule: s, y, z, tilt, turn, aside, crouch, sway };
 }
 
 const plans = new WeakMap<RouteLayout, ReturnType<typeof plan>>();
@@ -323,6 +335,12 @@ function planOf(layout: RouteLayout) {
   let made = plans.get(layout);
   if (!made) plans.set(layout, (made = plan(layout)));
   return made;
+}
+
+/** The move between the wide view and first person: it leaves the wide view
+ *  gently, and is slow by itself up close (closingIn). */
+function setOff(u: number): number {
+  return 0.5 * u * u + 0.5 * smoothstep(0, 1, u);
 }
 
 /** The climber is already on the way when the page opens. */
@@ -336,7 +354,7 @@ function gaitAt(trail: number): Journey["gait"] {
 /** The journey in first person. */
 export function journeyAt(progress: number, layout: RouteLayout): Journey {
   const p = clamp01(progress);
-  const { schedule: s, y, z, tilt, turn, aside, crouch } = planOf(layout);
+  const { schedule: s, y, z, tilt, turn, aside, crouch, sway } = planOf(layout);
   const [lip1, lip2] = s.topOuts;
   const ground: Ground = p < lerp(...lip1, 0.6) ? "lower-wall" : p < s.atUpperWall ? "glacier" : p < lerp(...lip2, 0.6) ? "upper-wall" : "ridge";
 
@@ -344,11 +362,13 @@ export function journeyAt(progress: number, layout: RouteLayout): Journey {
   const along2 = RIDGE_START.z - eyeZ;
   const onRidge = p >= lip2[1];
   const onSnow = p > lip1[1] && p < s.atUpperWall;
-  const x = ground === "ridge" ? lerp(LINE_U, crestX(along2), smoothstep(-0.5, 3, along2)) : LINE_U * (1 - glacierWalk(eyeZ));
+  const x = ground === "ridge" ? lerp(LINE_U, crestX(along2), smoothstep(-0.5, 3, along2)) + sway(p) : LINE_U * (1 - glacierWalk(eyeZ));
   const trail = along(
     [
       [0, START],
-      [lerp(...s.flyIn, 0.55), keyOf("foot")],
+      // There by the time the camera sets off, and standing while it comes.
+      [s.flyIn[0], keyOf("foot")],
+      [s.flyIn[1], keyOf("foot")],
       [lip1[0], keyOf("glacier-in")],
       [s.atUpperWall, keyOf("glacier-out")],
       [lip2[0], keyOf("ridge")],
@@ -360,7 +380,7 @@ export function journeyAt(progress: number, layout: RouteLayout): Journey {
   const facing = turn(p);
   const lean = ground === "lower-wall" || ground === "upper-wall" ? Math.abs(facing) : 0;
   return {
-    firstPerson: clamp01(smoothstep(...s.flyIn, p) - smoothstep(...s.pullOut, p)),
+    firstPerson: Math.min(setOff(progressIn(...s.flyIn, p)), setOff(1 - progressIn(...s.pullOut, p))),
     trail,
     gait: gaitAt(trail),
     frame: leaving ? "end" : "approach",
@@ -453,15 +473,27 @@ export interface CameraPose {
   distance: number;
   /** World position of the stage's (0, 0, 0). */
   stage: Vec3;
-  /** Opacity of the first-person drawing over the wide mountain. */
+  /** Is the wide mountain drawn. In first person only the stage is. */
+  wide: boolean;
+  /** Opacity of the first-person drawing. While the wide mountain shows it is
+   *  only a patch around the climber. */
   stageAlpha: number;
+  patch: { centre: Vec3; size: Vec3 } | null;
+  /** The climber seen from behind: opacity, and where their eye is (stage
+   *  metres). */
+  climber: number;
+  climberAt: Vec3;
+  /** How far the stage is turned, radians, left +: at the end its crest runs
+   *  the way the ridge of the wide mountain does. */
+  heading: number;
   /** Turn from -z to the left, radians. */
   yaw: number;
 }
 
-/** World units per metre in first person. Large enough that the close wall
- *  takes over from the wide mountain at the same distance from the eye. */
-export const STAGE_SCALE = 4;
+/** World units per metre: the climber on the wide mountain and the ground in
+ *  first person are the same size, so the camera can go from one to the
+ *  other. */
+export const STAGE_SCALE = 2.25;
 export const FIRST_PERSON_FOV = 60;
 export const WIDE_FOV = 36;
 
@@ -530,21 +562,45 @@ export function turnFor(view: Viewport, ground: Ground): { yaw: number; shift: n
   return { yaw: arete - Math.atan((shift - edge) * across), shift };
 }
 
-/** Where the stage stands: its wall on the rock buttress the camera flies
- *  at, and for the way out its last belay on the ridge. */
-function stageOrigin(j: Journey, trail: Trail): Vec3 {
-  if (j.frame === "end") {
-    const [x, y, z] = trail.at(keyOf("last-belay"));
-    const s = NOTCH_AT;
-    return [x - STAGE_SCALE * crestX(s), y + 1 - STAGE_SCALE * (RIDGE_START.y + crestRise(s)), z + 1 - STAGE_SCALE * (RIDGE_START.z - s)];
-  }
-  const [x, y, z] = trail.at(keyOf("foot") + 0.5);
-  return [x, y - STAGE_SCALE * 1.4, z + 0.5];
+/** Where the climber stands while the camera comes and goes: their eye, at
+ *  the foot of the wall and at the last belay. */
+function standAt(end: boolean): Vec3 {
+  return end ? [crestX(BELAY_STAND), ridgeEyeY(BELAY_STAND), RIDGE_START.z - BELAY_STAND] : [LINE_U, CLIMBER_EYE, WALL_STANCE];
 }
 
-/** The stage takes over between these distances to what the camera is
- *  looking at (world units), going in and coming out. */
-const TAKE_OVER = { approach: [11.4, 9], end: [30, 11] } as const;
+/** From the last belay, the way to the summit: radians, left +. */
+function ridgeHeading(trail: Trail): number {
+  const [[x0, , z0], [x1, , z1]] = [trail.at(keyOf("last-belay")), trail.at(keyOf("summit"))];
+  return Math.atan2(x0 - x1, z0 - z1);
+}
+
+/** Turned about the vertical, left +. */
+export function turnBy(angle: number, [x, y, z]: Vec3): Vec3 {
+  const [c, s] = [Math.cos(angle), Math.sin(angle)];
+  return [x * c + z * s, y, z * c - x * s];
+}
+
+/** Where the stage stands: so that the climber's feet are where the figure
+ *  on the wide mountain has its own. */
+function stageOrigin(end: boolean, trail: Trail): Vec3 {
+  const ground = trail.at(keyOf(end ? "last-belay" : "foot"));
+  const [x, y, z] = turnBy(end ? ridgeHeading(trail) : 0, standAt(end));
+  return [ground[0] - STAGE_SCALE * x, ground[1] - STAGE_SCALE * (y - CLIMBER_EYE), ground[2] - STAGE_SCALE * z];
+}
+
+/** The way through the climber's head, metres from their eye: the distance
+ *  shrinks evenly in log space down to about `soft`, then the camera glides
+ *  in. At `swap` the back of the helmet covers the frame. */
+const THROUGH = { soft: 0.11, swap: 0.25, near: 0.022 } as const;
+/** The climber, and the ground around them, come in as full drawings over
+ *  these distances, metres. */
+const CLOSE_UP = { climber: [52, 34], ground: [46, 13] } as const;
+
+/** Distance from the climber's eye, metres, at `t` of the move in. */
+export function closingIn(t: number, from: number): number {
+  const { soft } = THROUGH;
+  return (from + soft) * Math.pow(soft / (from + soft), t) - soft;
+}
 
 export function cameraPoseAt(j: Journey, trail: Trail, view: Viewport): CameraPose {
   const aspect = view.width / Math.max(1, view.height);
@@ -557,43 +613,50 @@ export function cameraPoseAt(j: Journey, trail: Trail, view: Viewport): CameraPo
     direction: direction(lerp(a.azimuth, b.azimuth, d), lerp(a.elevation, b.elevation, d)),
   };
 
-  const stage = stageOrigin(j, trail);
+  const end = j.frame === "end";
+  const stage = stageOrigin(end, trail);
   const turned = turnFor(view, j.ground);
-  const yaw = turned.yaw * j.turn + j.aside;
-  const forward: Vec3 = [-Math.sin(yaw) * Math.cos(j.pitch), Math.sin(j.pitch), -Math.cos(yaw) * Math.cos(j.pitch)];
-  const eye = j.eye.map((v, i) => stage[i] + v * STAGE_SCALE) as Vec3;
-  const reach = STAGE_SCALE * EYE_DISTANCE;
-  const near = { target: eye.map((v, i) => v + forward[i] * reach) as Vec3, distance: reach, direction: forward.map((v) => -v) as Vec3 };
+  const heading = end ? ridgeHeading(trail) : 0;
+  const yaw = turned.yaw * j.turn + j.aside + heading;
+  const backward: Vec3 = [Math.sin(yaw) * Math.cos(j.pitch), -Math.sin(j.pitch), Math.cos(yaw) * Math.cos(j.pitch)];
+  const local = turnBy(heading, j.eye);
+  const eye = local.map((v, i) => stage[i] + v * STAGE_SCALE) as Vec3;
 
+  // One continuous move, all the way through the back of the head: find the
+  // climber, come round behind them, close in. A frame full of helmet hides
+  // the change from the wide mountain to the ground in first person.
   const t = j.firstPerson;
-  // One continuous move: first find the climber, then close in. Distance
-  // shrinks evenly in log space, so it never seems to rush.
-  const target = lerp3(wide.target, near.target, smoothstep(0, 0.6, t));
-  const distance = wide.distance * Math.pow(near.distance / wide.distance, t);
-  const lift = 0.1 * Math.sin(Math.PI * t);
-  const dir = normalize3([
-    lerp(wide.direction[0], near.direction[0], t) + 1.5 * lift,
-    lerp(wide.direction[1], near.direction[1], t) + lift,
-    lerp(wide.direction[2], near.direction[2], t),
-  ]);
-  const takeOver = j.frame === "progression" ? 0 : smoothstep(TAKE_OVER[j.frame][0], TAKE_OVER[j.frame][1], distance);
+  const metres = closingIn(t, wide.distance / STAGE_SCALE);
+  const inside = metres <= THROUGH.swap;
+  const target = lerp3(wide.target, eye, smoothstep(0, 0.36, t));
+  const dir = normalize3(lerp3(wide.direction, backward, smoothstep(0, 0.48, t)));
+  const distance = metres * STAGE_SCALE;
+  const position = target.map((v, i) => v + dir[i] * distance) as Vec3;
+  const patch = end
+    ? { centre: [eye[0], eye[1] - 1.2 * STAGE_SCALE, eye[2]] as Vec3, size: Array(3).fill(STAGE_SCALE * lerp(8, 45, smoothstep(7, 0.6, metres))) as Vec3 }
+    : { centre: [eye[0], stage[1] + 2.3 * STAGE_SCALE, stage[2]] as Vec3, size: [4.6, 4.2, 6].map((v) => v * STAGE_SCALE) as Vec3 };
   return {
-    position: [target[0] + dir[0] * distance, target[1] + dir[1] * distance, target[2] + dir[2] * distance],
-    target,
-    fov: lerp(WIDE_FOV, (2 * Math.atan(lensOf(view).up)) / DEG, smoothstep(0.35, 1, t)),
-    near: clamp(distance * 0.03, 0.25, 4),
-    shift: t >= 1 ? turned.shift * j.turn : 0.86 * lensShift(view.width) * smoothstep(0.75, 0.2, t),
+    position,
+    target: position.map((v, i) => v - dir[i] * 10) as Vec3,
+    fov: lerp(WIDE_FOV, (2 * Math.atan(lensOf(view).up)) / DEG, smoothstep(0.62, 1, t)),
+    near: t >= 1 ? 0.1 : clamp(distance * 0.03, THROUGH.near * STAGE_SCALE, 4),
+    shift: t >= 1 ? turned.shift * j.turn : 0.86 * lensShift(view.width) * smoothstep(0.5, 0.06, t),
     distance,
     stage,
-    stageAlpha: takeOver,
+    wide: !inside,
+    stageAlpha: j.frame === "progression" ? 0 : inside ? 1 : smoothstep(...CLOSE_UP.ground, metres),
+    patch: inside ? null : patch,
+    // Their arms are the last to go: the reader's own hands take over.
+    climber: j.frame === "progression" || t <= 0 || t >= 1 ? 0 : smoothstep(...CLOSE_UP.climber, metres) * smoothstep(0.004, 0.06, metres),
+    climberAt: standAt(end),
+    heading,
     yaw,
   };
 }
 
-/** The figure is only on the wide mountain, and gone before it is close
- *  enough to look out of place. */
+/** The small figure on the wide mountain, until the full one takes over. */
 export function figureAlpha(pose: CameraPose): number {
-  return smoothstep(17, 30, pose.distance) * (1 - pose.stageAlpha);
+  return pose.wide ? smoothstep(1, 0.5, pose.climber) : 0;
 }
 
 /* ---------- the cards along the way ---------- */

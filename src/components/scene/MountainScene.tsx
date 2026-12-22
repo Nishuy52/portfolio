@@ -18,6 +18,7 @@ import {
   lensShift,
   progressionAt,
   stepOf,
+  turnBy,
 } from "@/lib/scene/journey";
 import { DEFAULT_LAYOUT, type RouteLayout, layoutFromBoxes, segmentAt } from "@/lib/scene/route";
 import {
@@ -34,6 +35,7 @@ import { VALLEY_SUNRISE, sunAt, wideSunrise } from "@/lib/scene/sun";
 import { trailFrom } from "@/lib/scene/trail";
 import type { JourneyLayout } from "@/lib/scene/viewMode";
 import { viewerHeight } from "@/lib/scene/scenery";
+import { ClimberCloseUp, type CloseUp } from "./ClimberCloseUp";
 import { ClimberFigure } from "./ClimberFigure";
 import { DepthBreak, FirstPersonGround, SCENERY_SCALE, groundInView } from "./FirstPersonGround";
 import { WideMountain } from "./WideMountain";
@@ -201,6 +203,7 @@ function Journey({
   const sceneryRef = useRef<Group>(null);
   const stageBreakRef = useRef<Mesh>(null);
   const groundBreakRef = useRef<Mesh>(null);
+  const closeUpRef = useRef<CloseUp>(null);
   const figureOpacity = useRef(1);
   // Mutable per-frame state, never React state.
   const state = useRef({
@@ -352,23 +355,25 @@ function Journey({
     camera.updateMatrixWorld();
     s.itemCards?.place(journey, view);
 
-    // The two drawings, and the cross-dissolve between them.
-    const { stageAlpha } = pose;
+    // The two drawings. They change over behind the helmet.
+    const { stageAlpha, wide } = pose;
     const seen = groundInView(journey);
     figureOpacity.current = figureAlpha(pose);
     const stageGroup = stageRef.current!;
     stageGroup.position.set(...pose.stage);
+    stageGroup.rotation.y = pose.heading;
     stageGroup.visible = stageAlpha > 0;
     rigRef.current!.position.set(...journey.eye);
     const scenery = sceneryRef.current!;
-    scenery.visible = stageAlpha > 0;
+    scenery.visible = !wide;
+    scenery.rotation.y = pose.heading;
     scenery.position.copy(camera.position);
     scenery.position.y -= viewerHeight(journey.eye[1] / 36) * SCENERY_SCALE;
-    const wide = stageAlpha < 1;
     wideRef.current!.visible = wide;
     stageBreakRef.current!.visible = wide && stageAlpha > 0;
-    groundBreakRef.current!.visible = stageAlpha > 0 && seen.scenery;
-    applyView(uniforms, three.gl, { wide: wide ? 1 : 0, stage: stageAlpha });
+    groundBreakRef.current!.visible = !wide && seen.scenery;
+    applyView(uniforms, three.gl, pose);
+    closeUpRef.current?.show(pose, journey.frame === "end" ? "belay" : "reach");
 
     // Light. Terrain colours follow the store's tod, with a short crossfade
     // when it crosses between the dark and light regimes.
@@ -394,7 +399,9 @@ function Journey({
       if (live) zenith = live;
       busy = true;
     }
-    applyPalette(uniforms, palette, zenith, sunAt(tod, sunriseFor(s.firstPerson, width, height), !s.firstPerson));
+    // The sun keeps its place over the stage.
+    const sun = sunAt(tod, sunriseFor(s.firstPerson, width, height), !s.firstPerson);
+    applyPalette(uniforms, palette, zenith, { ...sun, disc: turnBy(pose.heading, sun.disc), direction: turnBy(pose.heading, sun.direction) });
     // The dome travels with the camera so it never parallaxes.
     skyRef.current?.position.copy(camera.position);
 
@@ -434,6 +441,7 @@ function Journey({
             onReady={onGroundReady}
           />
         )}
+        {groundWanted && <ClimberCloseUp ref={closeUpRef} draftsman={draftsman} uniforms={uniforms} outlinePx={outlinePx} />}
         {stage}
         <group ref={rigRef} name="first-person-rig">
           {rig}

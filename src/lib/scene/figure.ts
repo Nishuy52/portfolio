@@ -6,6 +6,7 @@
  * same steps in reverse.
  */
 
+import { CLIMBER_EYE, CLIMBER_HEIGHT } from "./climberModel";
 import { lerp } from "./math";
 
 /** Coordinates are in body heights: (0, 0) between the feet, 1 = top of the
@@ -96,4 +97,44 @@ export function climbPose(phase: number): Limb[] {
     { from: [neck[0], neck[1] - 0.04], to: [lerp(neck[0], hip[0], 0.6), lerp(neck[1], hip[1], 0.62)], radius: [0.1, 0.085] },
     { from: head, to: [head[0], head[1] + 0.02], radius: [0.066, 0.068] },
   ];
+}
+
+/** Seen from behind, standing: hands on the rock, or at the anchor. The
+ *  outline of the full drawing (climberModel.ts). */
+export function standPose(belay: boolean): Limb[] {
+  const y = (metres: number) => (metres + CLIMBER_EYE) / CLIMBER_HEIGHT;
+  const x = (metres: number) => metres / CLIMBER_HEIGHT;
+  const hip = y(-0.76);
+  const arm = (side: 1 | -1): Limb[] => {
+    const shoulder: P = [x(0.2) * side, y(-0.27)];
+    const elbow: P = [x(0.32) * side, y(belay || side < 0 ? -0.5 : -0.42)];
+    const hand: P = belay ? [x(0.2) * side, y(-0.56)] : [x(0.33) * side, y(side > 0 ? -0.2 : -0.36)];
+    return [{ from: shoulder, to: elbow, radius: [0.042, 0.034] }, { from: elbow, to: hand, radius: [0.03, 0.028] }];
+  };
+  const leg = (side: 1 | -1): Limb[] => {
+    const knee: P = [x(0.112) * side, y(-1.13)];
+    const foot: P = [x(0.125) * side, 0.03];
+    return [
+      { from: [x(0.09) * side, hip], to: knee, radius: [0.052, 0.042] },
+      { from: knee, to: foot, radius: [0.04, 0.033] },
+      { from: foot, to: [foot[0], 0.022], radius: [0.03, 0.028] },
+    ];
+  };
+  return [
+    ...leg(-1),
+    ...leg(1),
+    ...arm(-1),
+    ...arm(1),
+    { from: [0, y(-0.3)], to: [0, hip], radius: [0.1, 0.1] },
+    { from: [0, y(-0.3)], to: [0, y(-0.66)], radius: [0.092, 0.085] },
+    { from: [0, y(0.02)], to: [0, y(0.04)], radius: [0.076, 0.076] },
+  ];
+}
+
+/** From one pose to another, limb by limb. */
+export function mixPose(a: readonly Limb[], b: readonly Limb[], t: number): readonly Limb[] {
+  if (t <= 0) return a;
+  if (t >= 1) return b;
+  const mix = (p: P, q: P): P => [lerp(p[0], q[0], t), lerp(p[1], q[1], t)];
+  return a.map((l, i) => ({ from: mix(l.from, b[i].from), to: mix(l.to, b[i].to), radius: mix(l.radius, b[i].radius), lamp: l.lamp && t < 0.5 }));
 }

@@ -9,7 +9,7 @@ import { type StrokeArrays, StrokeBuilder } from "./strokes";
 import { type Survey, surveyTerrain } from "./survey";
 import { WIDE_LIGHT, firstLightAt } from "./sun";
 import { type Terrain, createTerrain } from "./terrain";
-import { type Trail, type TrailTrace, traceTrail, trailFrom } from "./trail";
+import { type Trail, type TrailTrace, keyOf, traceTrail, trailFrom } from "./trail";
 
 /** A shaded surface; `cover` is snow, ice, hollow (see the wash shader). */
 export interface Surface {
@@ -38,7 +38,7 @@ export function drawMountain(terrainStep: number, detail: InkDetail): MountainDr
   const trail = trailFrom(trace);
   return {
     surface: { ...surveySurface(survey), firstLight: firstLightOn(survey, terrain) },
-    ink: drawMountainInk(survey, detail),
+    ink: drawMountainInk(survey, detail, { foot: trail.at(keyOf("foot")), belay: trail.at(keyOf("last-belay")) }),
     trail: drawTrail(trail, 0.36, 0.95),
     trailBed: drawTrail(trail, 1.15, 0.8),
     trace,

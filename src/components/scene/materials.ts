@@ -26,6 +26,7 @@ import {
   Vector4,
   type WebGLRenderer,
 } from "three";
+import type { CameraPose } from "@/lib/scene/journey";
 import type { ScenePalette } from "@/lib/scene/scenePalette";
 import type { Surface } from "@/lib/scene/mountain";
 import type { StrokeArrays } from "@/lib/scene/strokes";
@@ -69,6 +70,15 @@ export function createSceneUniforms() {
     uWide: { value: 1 },
     /** Opacity of the first-person drawing over the wide mountain. */
     uStage: { value: 0 },
+    /** Before the camera is in the climber's head only a patch of the ground
+     *  around them is drawn close-up: its centre, and radii in world units
+     *  (0 = everything is). */
+    uPatch: { value: new Vector3() },
+    uPatchSize: { value: new Vector3() },
+    /** Opacity of the climber seen from close by. */
+    uClimber: { value: 0 },
+    /** Nearer than this the climber is not drawn (the near plane). */
+    uCut: { value: 0.02 },
   } satisfies Record<string, IUniform>;
 }
 export type SceneUniforms = ReturnType<typeof createSceneUniforms>;
@@ -93,6 +103,20 @@ float vnoise(vec2 p) {
 const PRESENCE = /* glsl */ `
 #ifdef STAGE
 uniform float FADE;
+#ifdef PATCH
+uniform vec3 uPatch;
+uniform vec3 uPatchSize;
+#endif
+float fade(vec3 world) {
+#ifdef PATCH
+  if (uPatchSize.x > 0.0) {
+    vec3 q = (world - uPatch) / uPatchSize;
+    float ragged = (vnoise(world.xy * 0.9) - 0.5) * 0.16 + (vnoise(world.xy * 3.1) - 0.5) * 0.08;
+    return FADE * smoothstep(1.0, 0.6, length(q) + ragged);
+  }
+#endif
+  return FADE;
+}
 float presence(vec3 world) {
 #if HAZE_FROM > 0
   float d = length(cameraPosition - world) / float(HAZE_FROM);
@@ -159,6 +183,8 @@ uniform float uSunHeight;
 uniform float uDawn;
 uniform float uBlush;
 uniform float uLineAlpha;
+uniform vec3 uLamp;
+uniform float uCut;
 varying float vFirstLight;
 uniform float uDpr;
 varying vec3 vLocal;
@@ -187,6 +213,20 @@ void main() {
   float reached = smoothstep(-LIGHT_EDGE, LIGHT_EDGE, uSunHeight - vFirstLight + wobble * LIGHT_EDGE * 1.6);
   light *= mix(1.0, 0.25 + 0.75 * reached, uDawn);
 
+#ifdef CLIMBER
+  // vCover.x: which part (TONE in lib/scene/climberModel).
+  float part = floor(vCover.x + 0.5);
+  vec3 cloth = part < 0.5 ? mix(mix(uSnowShade, uRockShade, 0.4), mix(uSnowShade, uSnowLit, 0.6), light)
+             : part < 1.5 ? mix(mix(uIce, uRockShade, 0.45), uIce, light)
+             : part < 2.5 ? mix(uRockShade, uRockLit, light)
+             : part < 3.5 ? mix(mix(uVoid, uRockShade, 0.45), uRockShade, light)
+             : part < 4.5 ? mix(uVoid, uRockShade, 0.3 * light)
+             : mix(uLamp, uRockShade, 0.45 - 0.3 * light);
+  // Where the camera is cutting through it, the edge is inked.
+  float gone = 1.0 / gl_FragCoord.w;
+  cloth = mix(uInk, cloth, smoothstep(uCut * 1.12, uCut * 1.45, gone + wobble * uCut * 0.4));
+  gl_FragColor = vec4(cloth, FADE);
+#else
   vec3 rock = mix(uRockShade, uRockLit, light);
   vec3 snow = mix(uSnowShade, uSnowLit, light);
   snow = mix(snow, uIce, vCover.y * (0.85 - 0.6 * light) * (0.8 + wobble));
@@ -224,9 +264,10 @@ void main() {
 
   col = mix(uHorizon, col, presence(vWorld));
 #ifdef STAGE
-  gl_FragColor = vec4(col, FADE);
+  gl_FragColor = vec4(col, fade(vWorld));
 #else
   gl_FragColor = vec4(col, 1.0);
+#endif
 #endif
   #include <colorspace_fragment>
 }
@@ -265,7 +306,7 @@ ${PRESENCE}
 void main() {
   vec3 col = mix(uHorizon, uInk, presence(vWorld));
 #ifdef STAGE
-  gl_FragColor = vec4(col, FADE);
+  gl_FragColor = vec4(col, fade(vWorld));
 #else
   gl_FragColor = vec4(col, 1.0);
 #endif
@@ -314,6 +355,10 @@ void main() {
   // Thinner than a pixel: keep one pixel and fade instead.
   float widthPx = max(px * (0.4 + 0.6 * gate), 1.0);
   vAlpha = aInfo.w * gate * yields * min(1.0, px / (0.8 * uDpr));
+#ifdef CLIMBER
+  // Not the lines on the far side, once the camera is inside.
+  vAlpha *= smoothstep(-0.05, 0.12, dot(normalize(mat3(modelMatrix) * normal), toEye / dist));
+#endif
   vHalf = widthPx * 0.5;
   vAcross = aInfo.x * (vHalf + 1.0);
   clip.xy += vec2(-dir.y, dir.x) * vAcross * 2.0 / uViewport * clip.w;
@@ -340,7 +385,7 @@ void main() {
   float tooth = 0.7 + 0.5 * vnoise(gl_FragCoord.xy / (uDpr * 4.3)) * vnoise(gl_FragCoord.yx / (uDpr * 2.1) + 7.0) * 2.0;
   float a = cover * vAlpha * min(1.0, tooth) * presence(vWorld);
 #ifdef STAGE
-  a *= FADE;
+  a *= fade(vWorld);
 #endif
   if (a < 0.004) discard;
 #ifdef ERASER
@@ -418,15 +463,16 @@ void main() {
 
 /** Which drawing a material belongs to: the wide mountain (world units), or
  *  in first person the climbed wall, the glacier and ridge, or the scenery
- *  beyond (all in metres). */
-export type Subject = "wide" | "wall" | "ground" | "scenery";
+ *  beyond, or the climber seen from behind (all in metres). */
+export type Subject = "wide" | "wall" | "ground" | "scenery" | "climber";
 
 /** First-person groups are scaled: haze distances below are world units. */
 const LOOK = {
   wide: { SNOW_WOBBLE: "0.5", ICE_LIT: "0.3", TONE_EDGE: "0.07", PRESS_SCALE: "0.12", NUDGE: "0.6", MAX_PX: "3.4", LIGHT_EDGE: "0.03", GLOW_FROM: "-0.45" },
-  wall: { STAGE: "", FADE: "uStage", HAZE_FROM: "620", GRAIN: "9.0", SNOW_WOBBLE: "0.12", ICE_LIT: "0.75", TONE_EDGE: "0.025", PRESS_SCALE: "2.2", FIRST_LIGHT: "0.19 - 0.0095 * position.y", LIGHT_EDGE: "0.014", GLOW_FROM: "-0.1", NUDGE: "0.05", MAX_PX: "9.0" },
-  ground: { STAGE: "", FADE: "uStage", HAZE_FROM: "620", GRAIN: "1.6", SNOW_WOBBLE: "0.3", ICE_LIT: "0.5", TONE_EDGE: "0.05", PRESS_SCALE: "0.9", FIRST_LIGHT: "0.19 - 0.0095 * position.y", LIGHT_EDGE: "0.014", GLOW_FROM: "-0.1", NUDGE: "0.1", MAX_PX: "9.0" },
+  wall: { STAGE: "", FADE: "uStage", PATCH: "", HAZE_FROM: "350", GRAIN: "9.0", SNOW_WOBBLE: "0.12", ICE_LIT: "0.75", TONE_EDGE: "0.025", PRESS_SCALE: "2.2", FIRST_LIGHT: "0.19 - 0.0095 * position.y", LIGHT_EDGE: "0.014", GLOW_FROM: "-0.1", NUDGE: "0.05", MAX_PX: "6.5" },
+  ground: { STAGE: "", FADE: "uStage", PATCH: "", HAZE_FROM: "350", GRAIN: "1.6", SNOW_WOBBLE: "0.3", ICE_LIT: "0.5", TONE_EDGE: "0.05", PRESS_SCALE: "0.9", FIRST_LIGHT: "0.19 - 0.0095 * position.y", LIGHT_EDGE: "0.014", GLOW_FROM: "-0.1", NUDGE: "0.1", MAX_PX: "9.0" },
   scenery: { STAGE: "", FADE: "uStage", HAZE_FROM: "760", GRAIN: "0.012", SNOW_WOBBLE: "0.5", ICE_LIT: "0.3", TONE_EDGE: "0.08", PRESS_SCALE: "0.1", NUDGE: "14.0", MAX_PX: "2.6", LIGHT_EDGE: "0.02", GLOW_FROM: "-0.25" },
+  climber: { STAGE: "", FADE: "uClimber", HAZE_FROM: "0", GRAIN: "14.0", SNOW_WOBBLE: "0.0", ICE_LIT: "0.5", TONE_EDGE: "0.05", PRESS_SCALE: "4.0", FIRST_LIGHT: "0.0", LIGHT_EDGE: "0.014", GLOW_FROM: "-0.1", NUDGE: "0.012", MAX_PX: "9.0", CLIMBER: "" },
 } as const satisfies Record<Subject, Record<string, string>>;
 
 export function createWashMaterial(u: SceneUniforms, subject: Subject): ShaderMaterial {
@@ -437,7 +483,7 @@ export function createWashMaterial(u: SceneUniforms, subject: Subject): ShaderMa
     uniforms: u,
     defines: { ...LOOK[subject] },
     transparent: stage,
-    side: stage ? DoubleSide : FrontSide,
+    side: stage && subject !== "climber" ? DoubleSide : FrontSide,
   });
 }
 
@@ -529,9 +575,13 @@ export function applyPalette(u: SceneUniforms, p: ScenePalette, zenith: string, 
 
 /** Write this frame's view: drawing buffer size, and how much of each
  *  drawing shows. */
-export function applyView(u: SceneUniforms, gl: WebGLRenderer, show: { wide: number; stage: number }): void {
-  u.uWide.value = show.wide;
-  u.uStage.value = show.stage;
+export function applyView(u: SceneUniforms, gl: WebGLRenderer, pose: CameraPose): void {
+  u.uWide.value = pose.wide ? 1 : 0;
+  u.uStage.value = pose.stageAlpha;
+  u.uClimber.value = pose.climber;
+  u.uCut.value = pose.near;
+  u.uPatch.value.set(...(pose.patch?.centre ?? [0, 0, 0]));
+  u.uPatchSize.value.set(...(pose.patch?.size ?? [0, 0, 0]));
   gl.getDrawingBufferSize(u.uViewport.value);
   u.uDpr.value = gl.getPixelRatio();
 }

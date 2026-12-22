@@ -101,6 +101,8 @@ export function surveyTerrain(terrain: Terrain, step: number): Survey {
       const route = routeGround(xs[k], zs[j]);
       snow[i] -= 2.2 * route.buttress;
       snow[i] = lerp(snow[i], -0.8, smoothstep(0.2, 0.6, route.ice));
+      // Bare, too, around the foot of the climb, which is seen up close.
+      snow[i] = lerp(snow[i], -0.6, smoothstep(1.1, 0.6, Math.hypot((xs[k] - 5.5) / 18, (zs[j] - 70) / 13) + 0.45 * patch));
       ice[i] = zs[j] > -10 ? clamp01(Math.max(glacier * 0.8, route.ice)) : 0;
     }
   }

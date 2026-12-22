@@ -55,6 +55,15 @@ export const EDGES: readonly Edge[] = [
   { u: -0.34, v: 15.15, length: 0.2, depth: 0.05, slope: -0.08, use: "hold" },
   { u: 0.3, v: 15.65, length: 0.2, depth: 0.055, slope: 0.08, use: "hold" },
   { u: -0.36, v: 16.1, length: 0.18, depth: 0.05, slope: 0.1, use: "hold" },
+  // On the wall side of the frame while the view is out at a card.
+  { u: 0.62, v: 3.2, length: 0.2, depth: 0.05, slope: 0.08, use: "hold" },
+  { u: 0.42, v: 3.6, length: 0.16, depth: 0.045, slope: -0.1, use: "hold" },
+  { u: -0.62, v: 8.2, length: 0.2, depth: 0.05, slope: -0.08, use: "hold" },
+  { u: -0.44, v: 8.6, length: 0.17, depth: 0.045, slope: 0.12, use: "hold" },
+  { u: 0.64, v: 13.2, length: 0.2, depth: 0.05, slope: 0.1, use: "hold" },
+  { u: 0.62, v: 13.65, length: 0.18, depth: 0.045, slope: -0.06, use: "hold" },
+  { u: -0.66, v: 22.4, length: 0.12, depth: 0.026, slope: 0.1, use: "hook" },
+  { u: -0.68, v: 22.8, length: 0.1, depth: 0.024, slope: -0.1, use: "hook" },
   // P4: picks on small edges, between the patches of ice below.
   { u: -0.3, v: 19.35, length: 0.12, depth: 0.026, slope: 0.12, use: "hook" },
   { u: 0.3, v: 19.75, length: 0.1, depth: 0.022, slope: -0.1, use: "hook" },

@@ -83,8 +83,9 @@ export interface RidgePlan {
 export const CREST_START = 1.4;
 export const BELAY_STAND = NOTCH_AT - 1.75;
 /** The eye is this far short of what it works on, and this high over the
- *  crest: crouching. */
-const WORK = { back: 1.0, eye: 1.05 } as const;
+ *  crest, leaning out to within `side` of it: crouching, within arm's
+ *  reach. */
+const WORK = { back: 0.5, eye: 0.92, side: 0.5 } as const;
 /** Room along the ridge, in reading distances. */
 const ROOM = { first: 0.55, plain: 0.8, protect: 1.3, last: 0.8 } as const;
 
@@ -131,12 +132,15 @@ export function ridgePlan(n: number): RidgePlan {
   return made;
 }
 
-/** How the eye looks at a feature on the ridge: turn (left +) and tilt. */
-export function gazeAt(site: RidgeSite): { aside: number; pitch: number; eye: number } {
+/** How the eye looks at a feature on the ridge: turn (left +), tilt, height
+ *  over the crest and lean to the side. */
+export function gazeAt(site: RidgeSite): { aside: number; pitch: number; eye: number; lean: number } {
   const [x, y, z] = site.feature.position;
-  const dx = x - crestX(site.eyeAt);
+  const off = x - crestX(site.eyeAt);
+  const lean = Math.sign(off) * Math.max(0, Math.abs(off) - WORK.side);
+  const dx = off - lean;
   const dz = Math.max(0.35, RIDGE_START.z - site.eyeAt - z);
   const ground = getRidge().heightAt(crestX(site.eyeAt), RIDGE_START.z - site.eyeAt);
-  return { aside: -Math.atan2(dx, dz), pitch: Math.atan2(y - ground - WORK.eye, Math.hypot(dx, dz)), eye: WORK.eye };
+  return { aside: -Math.atan2(dx, dz), pitch: Math.atan2(y - ground - WORK.eye, Math.hypot(dx, dz)), eye: WORK.eye, lean };
 }
 

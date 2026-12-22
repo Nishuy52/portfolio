@@ -21,7 +21,7 @@ const n1 = makeNoise2D(SEED);
 const n2 = makeNoise2D(SEED + 1);
 
 /** Degrees either side of the way the climb faces. */
-export const LANDMARK_BEARING = 74;
+export const LANDMARK_BEARING = 84;
 
 export type LandmarkId = "aiguille" | "ice-dagger" | "serac";
 

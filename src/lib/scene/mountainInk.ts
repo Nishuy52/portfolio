@@ -6,6 +6,7 @@
  * decided in the shader. Deterministic.
  */
 
+import { addBlockInk } from "./blockInk";
 import { type Vec3, clamp01, lerp, smoothstep } from "./math";
 import { hash01 } from "./noise";
 import { type StrokeArrays, StrokeBuilder } from "./strokes";
@@ -249,11 +250,87 @@ export interface InkDetail {
   ridgeThreshold: number;
 }
 
-export function drawMountainInk(survey: Survey, detail: InkDetail): StrokeArrays {
+/** Finer pen work around a place the camera comes close to: too thin to show
+ *  from afar, it appears by itself on the way in. Shorter and denser the
+ *  nearer to the middle. */
+function addCloseDetail(b: StrokeBuilder, s: Survey, [cx, , cz]: Vec3, coarse: number): void {
+  const at = surveySampler(s);
+  for (const [radius, count, long, width] of [[34, 1500, 1.5, 0.028], [22, 2200, 0.8, 0.018], [11, 1800, 0.4, 0.011]] as const) {
+    for (let i = 0; i < count / coarse; i++) {
+      const h = (k: number) => hash01(i, k + radius, SEED + 5);
+      const [r, a] = [radius * Math.sqrt(h(1)), h(2) * Math.PI * 2];
+      const [x, z] = [cx + r * Math.cos(a), cz + r * Math.sin(a)];
+      const n = at.normal(x, z);
+      const rock = at.snow(x, z) < 0;
+      if (rock) {
+        b.add(fallLine(at, x, z, long * (0.5 + h(3)) * 0.4, 3, 0.2 + 0.3 * (h(4) - 0.5)), n, { width: width * (0.6 + 0.8 * h(5)), rank: 1.1 * h(6) - 0.3, alpha: 0.9 });
+      } else if (h(7) < 0.5) {
+        // Wind ripples: short, across the slope.
+        const l = Math.hypot(n[0], n[2]) || 1;
+        const pts = [-1, -0.5, 0, 0.5, 1].map((k): Vec3 => {
+          const [px, pz] = [x - (n[2] / l) * k * long, z + (n[0] / l) * k * long + 0.12 * long * (1 - k * k)];
+          return [px, at.height(px, pz) + LIFT, pz];
+        });
+        b.add(pts, n, { width: width * (0.5 + 0.6 * h(5)), alpha: 0.6 });
+      }
+    }
+  }
+}
+
+/** The rock around the foot of the climb, in blocks like the wall that is
+ *  drawn there up close (faceMesh.ts), so that one runs into the other. */
+function addFootBlocks(b: StrokeBuilder, s: Survey, [fx, fy]: Vec3): void {
+  const at = surveySampler(s);
+  const [WIDE, LOW, HIGH] = [19, fy - 9, fy + 21];
+  // Where the slope reaches each height, looking from the front.
+  const [nx, ny] = [77, 61];
+  const depth = new Float32Array(nx * ny);
+  for (let i = 0; i < nx; i++) {
+    const x = fx + lerp(-WIDE, WIDE, i / (nx - 1));
+    let z = 100;
+    for (let j = 0; j < ny; j++) {
+      const y = lerp(LOW, HIGH, j / (ny - 1));
+      while (z > 40 && at.height(x, z) < y) z -= 0.3;
+      depth[j * nx + i] = z;
+    }
+  }
+  const zAt = (x: number, y: number) => {
+    const [u, v] = [clamp01((x - fx + WIDE) / (2 * WIDE)) * (nx - 1), clamp01((y - LOW) / (HIGH - LOW)) * (ny - 1)];
+    const [i, j] = [Math.min(nx - 2, Math.floor(u)), Math.min(ny - 2, Math.floor(v))];
+    const d = (a: number, c: number) => depth[c * nx + a];
+    return lerp(lerp(d(i, j), d(i + 1, j), u - i), lerp(d(i, j + 1), d(i + 1, j + 1), u - i), v - j);
+  };
+  const point = (x: number, y: number): Vec3 => {
+    const z = zAt(fx + x, LOW + y);
+    return [fx + x, at.height(fx + x, z) + 0.05, z + 0.12];
+  };
+  for (const [cell, width] of [[2.1, 0.03], [0.95, 0.014]] as const) {
+    addBlockInk(b, {
+      cell,
+      tall: cell * 1.25,
+      shear: 0.12,
+      wide: WIDE - 0.5,
+      high: HIGH - LOW - 0.5,
+      width,
+      seed: SEED + Math.round(cell * 10),
+      at: point,
+      normal: (x, y) => at.normal(fx + x, zAt(fx + x, LOW + y)),
+      keep: (x, y) => at.snow(fx + x, zAt(fx + x, LOW + y)) < -0.05 && Math.abs(zAt(fx + x + 0.5, LOW + y) - zAt(fx + x - 0.5, LOW + y)) < 2.2,
+    });
+  }
+}
+
+/** `closeUps`: the foot of the climb and the last belay. */
+export function drawMountainInk(survey: Survey, detail: InkDetail, closeUps?: { foot: Vec3; belay: Vec3 }): StrokeArrays {
   const b = new StrokeBuilder();
   addHatching(b, survey, detail.hatchSpacing);
   addCrevasses(b, survey);
   addIceFace(b, survey);
   addRidges(b, survey, detail.ridgeThreshold);
+  if (closeUps) {
+    addCloseDetail(b, survey, closeUps.foot, detail.hatchSpacing / 2.4);
+    addCloseDetail(b, survey, closeUps.belay, detail.hatchSpacing / 2.4);
+    addFootBlocks(b, survey, closeUps.foot);
+  }
   return b.build();
 }
