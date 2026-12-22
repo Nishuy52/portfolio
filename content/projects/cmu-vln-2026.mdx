@@ -35,7 +35,7 @@ The design is "deterministic geometry first, bounded language reasoning":
 - **Navigation.** A frontier explorer and an A* planner on a costmap drive the robot. Avoid zones are hard costs and corridor gates are mandatory via-segments.
 - **Control.** A finite-state machine runs each question, and a watchdog makes sure every question gets a legal answer before the time limit.
 
-I architected it as an OS-independent Python core behind a thin ROS 2 adapter, so the core could be developed and tested without ROS. I used the challenge to experiment with agentic AI development: I directed LLM coding agents through planning, implementation, adversarial verification and PR review. Each defect became a GitHub issue, each fix got a separate verification pass before merge, and outputs were gated by unit tests and a ground-truth harness. About two-thirds of the way through the project (26 Jul, in a 10 Jul to 12 Aug build), full-stack live runs moved to the NUS SoC compute cluster.
+I architected it as an OS-independent Python core behind a thin ROS 2 adapter, so the core could be developed and tested without ROS. I used the challenge to experiment with agentic AI development: I directed LLM coding agents through planning, implementation, adversarial verification and PR review. Each defect became a GitHub issue, each fix got a separate verification pass before merge, and outputs were gated by unit tests and a ground-truth harness. About halfway through the build (26 Jul, in a 10 Jul to 12 Aug build), full-stack live runs moved to the NUS SoC compute cluster.
 
 ## Results
 
