@@ -6,6 +6,8 @@ import { STAGE_SCALE, cameraPoseAt, journeyAt, scheduleOf } from "./journey";
 import { LANDMARKS } from "./landmarks";
 import type { Vec3 } from "./math";
 import type { Surface } from "./mountain";
+import { DETAIL } from "./sceneMode";
+import { drawnTerrain, surveyTerrain } from "./survey";
 import { createTerrain } from "./terrain";
 import { walkPage } from "./testPage";
 import { createTrail } from "./trail";
@@ -71,7 +73,7 @@ const clearance = (p: Vec3): [number, string] =>
   }, [Infinity, ""]);
 
 beforeAll(() => {
-  const trail = createTrail(createTerrain());
+  const trail = createTrail(drawnTerrain(surveyTerrain(createTerrain(), DETAIL.full.terrainStep)));
   for (let p = s.flyIn[0]; p <= s.pullOut[1]; p += STEP) {
     const j = journeyAt(p, layout);
     const pose = cameraPoseAt(j, trail, VIEW);

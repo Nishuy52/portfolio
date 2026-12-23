@@ -13,6 +13,7 @@ import type { Surface } from "./mountain";
 import { walkPage } from "./testPage";
 import type { RouteLayout } from "./route";
 import { DETAIL, type SceneDetail } from "./sceneMode";
+import { drawnTerrain, surveyTerrain } from "./survey";
 import { createTerrain } from "./terrain";
 import { type Trail, createTrail } from "./trail";
 
@@ -76,7 +77,7 @@ function openEdges({ position, index, cover }: Surface): Uint32Array {
 
 export function createTestView(layout: RouteLayout, view: Viewport, detail: SceneDetail = DETAIL.full, rows = 220) {
   const models = new Map<string, Model>();
-  const trail: Trail = createTrail(createTerrain());
+  const trail: Trail = createTrail(drawnTerrain(surveyTerrain(createTerrain(), detail.terrainStep)));
   const build = (part: Part): Model => {
     const name = partName(part);
     const known = models.get(name);
