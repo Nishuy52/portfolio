@@ -21,6 +21,8 @@ export interface SecondView {
   progress: number;
   /** The leader's end of the rope: the hitch on the anchor. */
   ropeTo: Vec3;
+  /** What it runs by on the leader before that: hip and hand. */
+  past?: readonly Vec3[];
   opacity: number;
   /** Only the poses in which they wait (reduced motion). */
   still: boolean;
@@ -77,10 +79,10 @@ export function SecondClimber({ draftsman, uniforms, outlinePx, view, order = 17
     const away = group.current!.localToWorld(at.set(...position)).distanceTo(camera.position);
     const tall = (CLIMBER_HEIGHT * group.current!.getWorldScale(scale).y * camera.projectionMatrix.elements[5] * size.height) / (2 * away);
     live.current.uDpr.value = gl.getPixelRatio() * lerp(0.3, 1, smoothstep(15, 130, tall));
-    const key = [now.progress.toFixed(5), now.still, ...now.ropeTo.map((v) => v.toFixed(3))].join();
+    const key = [now.progress.toFixed(5), now.still, ...[...now.ropeTo, ...(now.past ?? []).flat()].map((v) => v.toFixed(3))].join();
     if (key === posed.current) return;
     posed.current = key;
-    poseSecond(drawn.rig, secondAt(now.path, now.progress, now.ropeTo, now.still), drawn.out);
+    poseSecond(drawn.rig, secondAt(now.path, now.progress, now.ropeTo, now.still, now.past), drawn.out);
     for (const [geometry, names] of [[drawn.surface, ["position", "normal"]], [drawn.ink, ["position", "aDirection", "normal"]]] as const) {
       for (const name of names) (geometry.getAttribute(name) as BufferAttribute).needsUpdate = true;
     }

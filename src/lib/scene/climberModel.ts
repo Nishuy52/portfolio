@@ -12,7 +12,6 @@ import {
   addSheet,
   band,
   finish,
-  hanging,
   hatch,
   lineOn,
   newKit,
@@ -35,8 +34,6 @@ import {
   drawJacket,
   drawLegs,
   drawTieIn,
-  gripOf,
-  hang,
   holding,
   lampOf,
   legJoints,
@@ -72,12 +69,11 @@ const STANDING: Stance["legs"] = [
   { ankle: [-0.12, -1.51, 0.07], toes: [-0.2, 0, -1], knee: [-0.2, 0, -1] },
 ];
 
-/** At the last anchor: the locker with the Munter hitch, and the two strands
- *  of it in the leader's hands. The strand to the second comes up from
- *  behind; the brake strand runs beside it, where a Munter holds best. */
-export const BELAY_HMS: Vec3 = [0.0, -0.4, -0.5];
-const LOAD_AT: Vec3 = [-0.13, -0.53, -0.4];
-const BRAKE_AT: Vec3 = [0.11, -0.63, -0.38];
+/** At the last anchor, the two strands of the hitch in the leader's hands: the
+ *  one to the second in the left, and the brake strand in the right, beside it,
+ *  where a Munter holds best; and the left hip, which the first one runs past.
+ *  From the eye. (The rope is leaderRope.ts.) */
+export const BELAY_HANDS = { hip: [-0.225, -0.8, 0.06], load: [-0.13, -0.53, -0.4], brake: [0.11, -0.63, -0.38] } as const satisfies Record<string, Vec3>;
 
 export const STANCES: Record<ClimberPose, Stance> = {
   reach: {
@@ -94,8 +90,8 @@ export const STANCES: Record<ClimberPose, Stance> = {
   },
   belay: {
     hands: [
-      holding(1, BRAKE_AT, [-0.3, 0.8, -0.4], [-0.25, -0.1, -1], [0.7, -0.6, 0.5]),
-      holding(-1, LOAD_AT, [0.5, 0.6, -0.45], [0.35, 0.1, -1], [-0.7, -0.6, 0.5]),
+      holding(1, [...BELAY_HANDS.brake], [-0.3, 0.8, -0.4], [-0.25, -0.1, -1], [0.7, -0.6, 0.5]),
+      holding(-1, [...BELAY_HANDS.load], [0.5, 0.6, -0.45], [0.35, 0.1, -1], [-0.7, -0.6, 0.5]),
     ],
     raised: [0, 0],
     legs: STANDING,
@@ -224,26 +220,6 @@ export function drawLoadedPack(kit: Kit): void {
   drawTools(kit);
 }
 
-/* ---------- the rope ---------- */
-
-/** The rope at the last belay: tied in to the anchor in front; the hitch;
- *  the strand to the second, and the brake strand down to the slack. */
-export function belayRope(): { tether: Vec3[]; load: Vec3[]; brake: Vec3[] } {
-  const ground = -CLIMBER_EYE;
-  const { hands } = STANCES.belay;
-  return {
-    tether: hanging([0, -0.7, -0.186], add(BELAY_HMS, [-0.03, 0.02, 0.0]), 0.05),
-    load: [add(BELAY_HMS, [-0.012, -0.055, 0]), gripOf(hands[1]), [-0.21, -0.68, -0.23], [-0.27, -0.86, -0.02], [-0.29, -1.2, 0.2], [-0.25, ground + 0.03, 0.6], [-0.08, ground - 0.01, 1.3], [0.2, ground - 0.12, 2.4]],
-    brake: [add(BELAY_HMS, [0.012, -0.055, 0]), gripOf(hands[0]), [0.16, -0.86, -0.36], [0.21, -1.25, -0.34], [0.26, ground + 0.03, -0.3], [0.36, ground + 0.012, -0.18], [0.44, ground + 0.012, -0.3], [0.34, ground + 0.02, -0.4], [0.25, ground + 0.025, -0.28], [0.37, ground + 0.03, -0.2]],
-  };
-}
-
-function drawBelayRope(kit: Kit): void {
-  hang(kit, add(BELAY_HMS, [0, 0.05, 0]), [0, 0, 1], "locker");
-  const { tether, load, brake } = belayRope();
-  for (const strand of [tether, load, brake]) wire(kit, strand, ROPE_RADIUS, TONE.rope, { per: 6 });
-}
-
 /* ---------- the leader ---------- */
 
 /** The leader's face and lamp. The camera goes through their head, so these
@@ -268,7 +244,6 @@ export function drawClimber(pose: ClimberPose): Drawing {
   rack(kit, -1, 0, ["nuts", "locker"]);
   drawArms(kit, hands, raised);
   drawTieIn(kit, ROPE_RADIUS);
-  if (pose === "belay") drawBelayRope(kit);
   return finish(kit);
 }
 

@@ -46,6 +46,15 @@ export function paceAt(progress: number, length: number, still = false): { steps
   return { steps: (burst + moved) * BURST, stride, slack: f < MOVING ? moved : 1 - smoothstep(MOVING, 1, f) };
 }
 
+/** Slack in the rope between them: a little, and what they have come up since
+ *  the leader last took in, metres. */
+const SLACK = { least: 0.05, most: 0.3 } as const;
+/** Rope the leader has taken in by then, metres. */
+export function takenIn(progress: number, length: number): number {
+  const { steps, stride, slack } = paceAt(progress, length);
+  return Math.max(0, steps * stride - SLACK.most * slack);
+}
+
 /* ---------- stance ---------- */
 
 /** A piece's axes and origin. */
@@ -91,7 +100,9 @@ const HIPS_UP = { ease: 0.74, least: 0.5 } as const;
 const PALM = { back: 0.085, up: 0.035 } as const;
 /** From drawTieIn, their own metres. */
 const KNOT: Vec3 = [-0.004, -0.698, -0.186];
-const ROPE_POINTS = 28;
+const ROPE_POINTS = 48;
+/** Of those, on each stretch at the leader. */
+const TIGHT = 3;
 
 const best = (spots: readonly (readonly [Vec3, number])[]): Vec3 => spots.reduce((m, p) => (p[1] > m[1] ? p : m))[0];
 
@@ -162,8 +173,9 @@ const frameOf = (at: Vec3, up: Vec3, back: Vec3): Frame => {
 const through = (f: Frame, [x, y, z]: Vec3): Vec3 => add(add(add(f.at, f.x, x), f.y, y), f.z, z);
 
 /** The body on its holds, `progress` (0..1) of the way along, tied in to a
- *  rope that ends at `ropeTo` (the hitch on the leader's anchor). */
-export function secondAt(path: ScramblePath, progress: number, ropeTo: Vec3, still = false): SecondStance {
+ *  rope that ends at `ropeTo` (the hitch on the leader's anchor). `past`:
+ *  what it runs by on the leader before it gets there. */
+export function secondAt(path: ScramblePath, progress: number, ropeTo: Vec3, still = false, past: readonly Vec3[] = []): SecondStance {
   const { steps, stride, slack } = paceAt(progress, path.length, still);
   const here = Math.floor(steps + 1e-6);
   const u = Math.max(0, steps - here);
@@ -257,7 +269,13 @@ export function secondAt(path: ScramblePath, progress: number, ropeTo: Vec3, sti
   const head: Frame = { x: looking([1, 0, 0]), y: looking([0, 1, 0]), z: looking([0, 0, 1]), at: onTrunk(trunk, NAPE) };
 
   const tieIn = onTrunk(trunk, KNOT);
-  const rope = path.rope(tieIn, ropeTo, ROPE_POINTS - 1, (0.006 + 0.01 * slack) * distance(tieIn, ropeTo));
+  const given = SLACK.least + SLACK.most * slack;
+  // Tight from where it comes to the leader.
+  const [first, ...rest] = [...past, ropeTo];
+  const rope = [
+    ...path.rope(tieIn, first, ROPE_POINTS - 1 - rest.length * TIGHT, given),
+    ...rest.flatMap((to, k) => Array.from({ length: TIGHT }, (_, i) => lerp3([first, ...rest][k], to, (i + 1) / TIGHT))),
+  ];
 
   const limb = (from: Vec3, to: Vec3, joint: Vec3, a: Vec3, b: Vec3): Frame => frameOf(from, sub(from, to), sub(lerp3(a, b, 0.5), joint));
   const frames = [
