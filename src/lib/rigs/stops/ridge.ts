@@ -1,19 +1,25 @@
 /** Along the ridge: a sling over a block, and a cam in the side of one. */
 
-import { ROPE_RADIUS } from "@/lib/gear/draw";
-import { HORN_PHASES, hornPlacement, hornRock, type HornPhase } from "@/lib/gear/horn";
-import { easeInOut, quatAxisAngle, quatMul, smoothstep, vAdd, vDot, vNorm, vScale, vSub } from "@/lib/gear/math";
+import { carabinerBar } from "@/lib/gear/carabiner";
+import { CINCH_PHASES, hornHitch, type CinchPhase } from "@/lib/gear/cinchPulley";
+import { ROPE_RADIUS, narrowRod } from "@/lib/gear/draw";
+import { hornRock } from "@/lib/gear/horn";
+import { QUAT_IDENTITY, easeInOut, quatAxisAngle, quatMul, quatRotate, smoothstep, vAdd, vDot, vNorm, vScale, vSub } from "@/lib/gear/math";
 import { WEBBING } from "@/lib/gear/sling";
-import type { Vec3 } from "@/lib/gear/types";
+import { grip } from "@/lib/gear/timeline";
+import type { Pose, Vec3 } from "@/lib/gear/types";
 import type { CrackFeature } from "@/lib/scene/face";
 import { captureBoulder, getRidge, ridgePlan } from "@/lib/scene/placements";
 import type { RidgeHornFeature } from "@/lib/scene/ridge";
 import { frameAt, type Frame, type Moment, type Stop } from "../model";
 import { along, bring, finished, hipOf, moved, phasesOf } from "./common";
 import { LAYOUT, eyeAt } from "./eyes";
+import { hookOver } from "./lastBelay";
 import { clipGate, clipLoad, clipRope, hangDraw, intoBasket, placeCam } from "./wall";
 
 const feature = (id: string) => ridgePlan(LAYOUT.leads.length).sites.find((s) => s.id === id)!.feature;
+/** The block is 1.05 m round. A 60 cm sling only just goes over it, its strands 82 degrees apart; girth-hitched, a 120 hangs close. */
+const SLING = 1.2;
 /** How far the carabiner turns from flat to the rock towards the way on. */
 const TURNED = 0.8;
 /** And how far the pull towards the climber lifts it off. */
@@ -35,42 +41,46 @@ export function slungHorn(): Stop {
   const { eye, yaw } = eyeAt(id);
   const hip = hipOf(eye, yaw);
   const side = vDot(vSub(hip, rock.pose.position), rock.turn([1, 0, 0])) >= 0 ? 1 : -1;
-  const phase = phasesOf<HornPhase | "bring" | "rope">([["bring", 1], ["raise", 2], ["drop", 2.6], ["settle", 2.4], ["tension", 1.3], ["rope", 5]]);
-  // From where they stand, a little below its top.
-  const toss = { hands: [0.12 * side, 0.12, 0.42] as Vec3 };
-  const end = hornPlacement(1, { horn }).state;
-  if (!end.fit.fits || !end.carabiner) throw new Error("No sling goes round the block");
-  const carabiner = end.carabiner;
-  // The bar it hangs by.
-  const bar: Vec3 = [carabiner.position[0], Math.min(...end.sling.map((p) => p[1])) + WEBBING.dyneema.b, carabiner.position[2]];
+  const phase = phasesOf<CinchPhase | "bring" | "fetch" | "hook" | "rope">([["bring", 1.6], ["pass", 5], ["girth", 2.6], ["cinch", 2.4], ["fetch", 1.6], ["hook", 1.6], ["rope", 6]]);
+  const hitch = hornHitch(horn, SLING);
+  if (!hitch) throw new Error("The sling does not go round the block");
+  // The bar the carabiner hangs by.
+  const { bar } = hitch(1).state;
+  const hung: Pose = { position: vSub(bar, narrowRod()), orientation: QUAT_IDENTITY };
+  const flip = side > 0 ? quatAxisAngle([0, 1, 0], Math.PI) : QUAT_IDENTITY;
   const at = (progress: number): Moment => {
     const on = phase.at(progress);
-    const s = hornPlacement(along(HORN_PHASES, on), { horn, toss });
+    const s = hitch(along(CINCH_PHASES, on));
     const turned = easeInOut(on("rope") / 0.4);
     const spin = quatAxisAngle([0, 1, 0], side * TURNED * turned);
-    // The sling twists with the carabiner over its last hand's breadth.
-    const share = (p: Vec3) => (turned > 0 ? 1 - smoothstep(0.02, 0.24, p[1] - bar[1]) : 0);
+    // The tail twists with the carabiner, all the way up to the hitch.
+    const share = (p: Vec3) => (turned > 0 ? 1 - smoothstep(0.015, 0.105, p[1] - bar[1]) : 0);
     const twist = (p: Vec3) => quatAxisAngle([0, 1, 0], side * TURNED * turned * share(p));
     const about = (p: Vec3): Vec3 => {
       const w = share(p);
       if (!w) return p;
-      const q = vAdd(bar, frameAt([0, 0, 0], twist(p)).turn(vSub(p, bar)));
+      const q = vAdd(bar, quatRotate(twist(p), vSub(p, bar)));
       return w < 1 ? solid.push(q, WEBBING.dyneema.b + 0.0012) : q;
     };
-    const pose = turned > 0 ? { position: vAdd(bar, frameAt([0, 0, 0], quatMul(spin, quatAxisAngle([1, 0, 0], -LEAN * turned))).turn(vSub(carabiner.position, bar))), orientation: quatMul(spin, quatAxisAngle([1, 0, 0], -LEAN * turned)) } : s.state.carabiner!;
+    const lean = quatMul(spin, quatAxisAngle([1, 0, 0], -LEAN * turned));
     // Its gate is on the side away from the way on.
-    const flip = side > 0 ? quatAxisAngle([0, 1, 0], Math.PI) : ([0, 0, 0, 1] as const);
-    const hung = rock.place(pose);
-    const body = flipped(hung.position, hung.orientation, flip, frameAt(hung.position, hung.orientation).point(vSub(bar, carabiner.position)));
+    const body = flipped(rock.point(vAdd(bar, quatRotate(lean, vSub(hung.position, bar)))), quatMul(rock.pose.orientation, lean), flip, rock.point(bar));
     const m: Moment = {
-      items: { biner: { pose: body.pose, params: [0, 0] } },
-      strands: { sling: { points: s.state.sling.map((p) => rock.point(about(p))), across: s.state.slingAcross.map((a, i) => rock.turn(frameAt([0, 0, 0], twist(s.state.sling[i])).turn(a))) }, rope: null },
+      items: { biner: null },
+      strands: { sling: { points: s.state.sling.map((p) => rock.point(about(p))), across: s.state.slingAcross.map((a, i) => rock.turn(quatRotate(twist(s.state.sling[i]), a))) }, rope: null },
       grips: rock.grips(s.grips),
       ropeIn: null,
       ropeOut: null,
     };
-    if (on("bring") < 1) return moved(m, bring(hip, rock.point(toss.hands), on("bring")));
-    if (on("rope") <= 0) return m;
+    if (on("bring") < 1) return moved(m, bring(hip, m.grips.left?.position ?? rock.point(bar), on("bring")));
+    if (on("fetch") <= 0) return m;
+    if (on("rope") <= 0) {
+      const { strand, gate } = hookOver("offset-d", on("hook"));
+      const off = vAdd(bring(hip, body.pose.position, on("fetch")), body.turn(vSub(carabinerBar("offset-d", "narrow").centre, strand)));
+      m.items.biner = { pose: { ...body.pose, position: vAdd(body.pose.position, off) }, params: [gate, 0] };
+      m.grips = { right: { ...grip(vAdd(body.point([-0.012, -0.02, 0]), off), rock.turn([0, 0, -1]), [0, 1, 0], "clip"), phase: "clip the sling" } };
+      return m;
+    }
     const seat = body.point(intoBasket(1, ROPE_RADIUS).strand);
     const through = vScale(body.turn([0, 0, 1]), side > 0 ? -1 : 1);
     // Up onto what it lies on; not onto the top of the block it hangs beside.
@@ -87,7 +97,7 @@ export function slungHorn(): Stop {
     m.ropeOut = ground(rope.ropeOut);
     return m;
   };
-  return finished({ id, origin: rock.point([0, -0.5, 0.2]), items: { biner: { kind: "carabiner", biner: "offset-d", gate: "straight" } }, strands: { sling: { look: "dyneema", closed: true }, rope: { look: "rope" } }, at });
+  return finished({ id, origin: rock.point([0, -0.2, 0.2]), items: { biner: { kind: "carabiner", biner: "offset-d", gate: "straight" } }, strands: { sling: { look: "dyneema", closed: true }, rope: { look: "rope" } }, at });
 }
 /** Turned half round about its own long axis, which goes through `bar`. */
 function flipped(position: Vec3, orientation: Frame["pose"]["orientation"], flip: readonly [number, number, number, number], bar: Vec3): Frame {

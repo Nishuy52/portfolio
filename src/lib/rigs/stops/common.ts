@@ -37,6 +37,15 @@ export function moved(m: Moment, off: Vec3): Moment {
 /** The way from the harness to the work: `t` 0 out of sight at the hip, 1 there. */
 export const bring = (from: Vec3, to: Vec3, t: number): Vec3 => vScale(vSub(from, to), 1 - smoothstep(0, 1, t));
 
+/** 0 to 1 the way something hanging does when the pull on it changes: a little past, and back. */
+export const settled = (t: number): number => (t <= 0 ? 0 : t >= 1 ? 1 : 1 - Math.exp(-5 * t) * Math.cos(8 * t) * (1 - t * t));
+
+/** The point `d` metres along a path, straight on past its end. */
+export function pointAlong(path: readonly Vec3[], d: number): Vec3 {
+  const s = lengths(path), i = Math.max(1, Math.min(path.length - 1, s.findIndex((l) => l >= d)));
+  return d >= s[s.length - 1] ? vLerp(path[path.length - 2], path[path.length - 1], 1 + (d - s[s.length - 1]) / (s[s.length - 1] - s[s.length - 2])) : vLerp(path[i - 1], path[i], (d - s[i - 1]) / (s[i] - s[i - 1]));
+}
+
 /** Points at even shares along a path. */
 export const resample = (path: readonly Vec3[], n: number): Vec3[] => pointsAt(path, Array.from({ length: n }, (_, i) => i / (n - 1)));
 
