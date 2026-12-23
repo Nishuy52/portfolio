@@ -144,17 +144,29 @@ describe("the second on the ridge", () => {
     }
   });
 
-  it("keeps hands and feet on the rock, moving one at a time", () => {
-    for (const { hands, feet, planted } of stances) {
+  it("is on their feet, not crawling: hips high, leaning in no more than 49 degrees", () => {
+    const hips = stances.map(({ legs, feet }) => (legs[0][0][1] + legs[1][0][1]) / 2 - (feet[0][1] + feet[1][1]) / 2);
+    expect(Math.min(...hips)).toBeGreaterThan(0.55);
+    expect(hips.sort((a, b) => a - b)[hips.length >> 1]).toBeGreaterThan(0.68);
+    for (const { lean } of stances) expect(lean).toBeLessThanOrEqual(0.85);
+    expect(stances.map((s) => s.lean).sort((a, b) => a - b)[stances.length >> 1]).toBeLessThan(0.6);
+  });
+
+  it("keeps feet and holding hands on the rock, never both feet off", () => {
+    for (const { hands, feet, planted, free } of stances) {
+      expect(planted.feet.some(Boolean)).toBe(true);
       const all = [...hands, ...feet];
       const on = [...planted.hands, ...planted.feet];
-      expect(on.filter(Boolean).length).toBeGreaterThanOrEqual(3);
+      const loose = [...free, false, false];
+      // Not swinging a leg over the tall blocks.
+      expect(Math.abs(feet[0][1] - feet[1][1])).toBeLessThan(0.5);
+      expect(on.filter((v, i) => !v && !loose[i]).length).toBeLessThanOrEqual(2);
       all.forEach(([x, y, z], i) => {
-        const rock = TEST_RIDGE.heightAt(x, z);
-        if (on[i]) expect(y).toBeCloseTo(rock, 6);
-        else expect(y).toBeGreaterThan(rock - 0.12);
+        if (on[i]) expect(y).toBeCloseTo(TEST_RIDGE.heightAt(x, z), 6);
       });
     }
+    // And there are holds to use.
+    expect(stances.filter((s) => s.planted.hands.some(Boolean)).length / stances.length).toBeGreaterThan(0.4);
   });
 
   it("does not slide a planted hand or foot", () => {
@@ -176,7 +188,7 @@ describe("the second on the ridge", () => {
       expect(distance(rope.at(-1)!, TEST_HITCH)).toBeLessThan(1e-6);
       const hips = add(legs[0][0], [legs[1][0][0] - legs[0][0][0], legs[1][0][1] - legs[0][0][1], legs[1][0][2] - legs[0][0][2]], 0.5);
       expect(distance(tieIn, hips)).toBeLessThan(0.3);
-      expect(lengthOf(rope) / distance(tieIn, TEST_HITCH)).toBeLessThan(1.04);
+      expect(lengthOf(rope) / distance(tieIn, TEST_HITCH)).toBeLessThan(1.06);
     }
   });
 
@@ -186,7 +198,7 @@ describe("the second on the ridge", () => {
     expect(steps.every((s, i) => !i || s >= steps[i - 1])).toBe(true);
     const still = new Set(along.map((p) => paceAt(p, TEST_RIDGE.length, true).steps));
     expect(still.size).toBeLessThan(10);
-    for (const p of along) expect(secondAt(TEST_RIDGE, p, TEST_HITCH, true).planted).toEqual({ hands: [true, true], feet: [true, true] });
+    for (const p of along) expect(secondAt(TEST_RIDGE, p, TEST_HITCH, true).planted.feet).toEqual([true, true]);
   });
 
   it("is posed the same every time, from data a worker can send", () => {

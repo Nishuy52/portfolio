@@ -4,9 +4,11 @@
  * Seen from outside as the camera pulls out, from behind and the side: 8 m
  * away and further.
  *
- * They scramble: hands on the crest, feet on its flanks. One hand or one foot
- * moves at a time, and each stays where it was put until it moves again. After
- * every few steps they wait for the rope to be taken in. All of it follows
+ * They scramble: on their feet, leaning in a little, stepping between the
+ * blocks and over them, a hand on whatever stands between waist and chest
+ * height and out for balance where nothing does. One hand or one foot moves
+ * at a time, and each stays where it was put until it moves again. After every
+ * few steps they wait for the rope to be taken in. All of it follows
  * from how far along the way they are, so it runs both ways with the scroll.
  *
  * The body is drawn once, in rigid pieces (`drawSecond`); `poseSecond` puts
@@ -71,6 +73,10 @@ export interface SecondStance {
   feet: readonly [Vec3, Vec3];
   /** Whether each is on the rock. */
   planted: { hands: readonly [boolean, boolean]; feet: readonly [boolean, boolean] };
+  /** Hands with nothing to hold, out for balance. */
+  free: readonly [boolean, boolean];
+  /** How far they lean forward, radians. */
+  lean: number;
   /** Hip, knee, ankle; shoulder, elbow, wrist. */
   legs: readonly (readonly [Vec3, Vec3, Vec3])[];
   arms: readonly (readonly [Vec3, Vec3, Vec3])[];
@@ -84,8 +90,14 @@ export interface SecondStance {
 const HIPS: Vec3 = [0, BODY.hip[1], BODY.hip[2]];
 const LEG = (BODY.thigh + BODY.shank) * 0.975;
 const ARM = (BODY.upperArm + BODY.forearm) * 0.98;
-/** The hands are set this far ahead of the feet. */
-const HANDS_AHEAD = 0.58;
+/** Hands go this far ahead of the feet, to rock this high above them: what
+ *  can be used standing up. */
+const HANDS_AHEAD = 0.34;
+const HOLD = { least: 0.5, good: 0.92, most: 1.3 } as const;
+/** Leaning forward, radians: at ease, and as far as they will for a hold. */
+const LEAN = { ease: 0.5, most: 0.85 } as const;
+/** Hips over the ankles, metres: at ease, and as low as they will go. */
+const HIPS_UP = { ease: 0.74, least: 0.5 } as const;
 const PALM = { back: 0.085, up: 0.035 } as const;
 /** From drawTieIn, their own metres. */
 const KNOT: Vec3 = [-0.004, -0.698, -0.186];
@@ -99,46 +111,57 @@ function spotAt(path: ScramblePath, s: number, aside: number): Vec3 {
   return [p[0], path.heightAt(p[0], p[2]), p[2]];
 }
 
-/** The n-th foothold: the flattest place near where the foot would fall. */
+/** The n-th foothold: the flattest place near where the foot would fall, not
+ *  up on a block that stands beside the way. */
 function foothold(path: ScramblePath, n: number, stride: number, side: number): Vec3 {
-  return best([0.13, 0.19, 0.25].flatMap((aside) => [-0.07, 0, 0.07].map((on) => {
+  const way = spotAt(path, n * stride, 0)[1];
+  return best([0.05, 0.12, 0.19, 0.25].flatMap((aside) => [-0.07, 0, 0.07].map((on) => {
     const p = spotAt(path, n * stride + on, aside * side);
     const rough = Math.abs(spotAt(path, n * stride + on + 0.12, aside * side)[1] - p[1]);
-    return [p, -rough - 0.5 * Math.abs(aside - 0.19) - 0.3 * Math.abs(on)] as const;
+    return [p, -rough - 2 * Math.max(0, Math.abs(p[1] - way) - 0.12) - 0.5 * Math.abs(aside - 0.19) - 0.3 * Math.abs(on)] as const;
   })));
 }
 
-/** The n-th handhold: the highest rock within easy reach. */
-function handhold(path: ScramblePath, n: number, stride: number, side: number): Vec3 {
-  return best([0.06, 0.13, 0.2, 0.27].flatMap((aside) => [-0.12, -0.04, 0.04, 0.12].map((on) => {
+/** The n-th handhold: a block within reach at a good height over the feet
+ *  either side of it in time; none if there is nothing so high. */
+function handhold(path: ScramblePath, n: number, stride: number, side: number): Vec3 | null {
+  const ground = (remembered(foothold, path, n, stride, side)![1] + remembered(foothold, path, n + 1, stride, -side)![1]) / 2;
+  const spots = [0.1, 0.18, 0.26, 0.34, 0.42].flatMap((aside) => [-0.1, 0, 0.1, 0.2].flatMap((on) => {
     const p = spotAt(path, n * stride + HANDS_AHEAD + on, aside * side);
-    return [p, p[1] - 0.8 * Math.abs(aside - 0.13) - 0.5 * Math.abs(on)] as const;
-  })));
+    const high = p[1] - ground;
+    return high < HOLD.least || high > HOLD.most ? [] : [[p, -Math.abs(high - HOLD.good) - 0.7 * Math.abs(aside - 0.26) - 0.6 * Math.abs(on)] as const];
+  }));
+  return spots.length ? best(spots) : null;
 }
 
-const holdsOf = new WeakMap<ScramblePath, Map<string, Vec3>>();
+const holdsOf = new WeakMap<ScramblePath, Map<string, Vec3 | null>>();
 /** Each hold is looked for once. */
-function remembered(find: typeof foothold, path: ScramblePath, n: number, stride: number, side: number): Vec3 {
+function remembered(find: typeof handhold, path: ScramblePath, n: number, stride: number, side: number): Vec3 | null {
   let known = holdsOf.get(path);
   if (!known) holdsOf.set(path, (known = new Map()));
   const key = `${find === foothold ? "f" : "h"}${side}:${n}`;
   let hold = known.get(key);
-  if (!hold) known.set(key, (hold = find(path, n, stride, side)));
+  if (hold === undefined) known.set(key, (hold = find(path, n, stride, side)));
   return hold;
 }
 
-/** Where a limb of this parity is: `turn` counts the moves of the pair. */
-function moving(hold: (n: number) => Vec3, turn: number, parity: number, clearOf: (p: Vec3) => number, lift: number): { at: Vec3; planted: boolean } {
+/** Where a limb of this parity is: `turn` counts the moves of the pair.
+ *  With nothing to hold it is at `loose`. */
+function moving(hold: (n: number) => Vec3 | null, turn: number, parity: number, clearOf: (p: Vec3) => number, lift: number, loose: Vec3): { at: Vec3; planted: boolean; free: boolean } {
   const i = Math.floor(turn);
   const u = turn - i;
   // Of this parity: the last one put down, and the next.
   const next = (i + 1 - parity) % 2 === 0;
-  if (!next || u === 0) return { at: hold(next ? i - 1 : i), planted: true };
+  if (!next || u === 0) {
+    const at = hold(next ? i - 1 : i);
+    return { at: at ?? loose, planted: !!at, free: !at };
+  }
   const [from, to] = [hold(i - 1), hold(i + 1)];
-  const p = lerp3(from, to, smoothstep(0, 1, u));
-  // Over whatever stands between the two.
+  if (!from && !to) return { at: loose, planted: false, free: true };
+  const p = lerp3(from ?? loose, to ?? loose, smoothstep(0, 1, u));
+  // Over whatever low stands between the two; round what is tall.
   const arc = Math.sin(Math.PI * u);
-  return { at: [p[0], Math.max(p[1], lerp(p[1], clearOf(p), Math.min(1, 3 * arc))) + lift * arc, p[2]], planted: false };
+  return { at: [p[0], Math.max(p[1], lerp(p[1], Math.min(clearOf(p), Math.max(from?.[1] ?? -Infinity, to?.[1] ?? -Infinity) + 0.05), Math.min(1, 3 * arc))) + lift * arc, p[2]], planted: false, free: false };
 }
 
 const frameOf = (at: Vec3, up: Vec3, back: Vec3): Frame => {
@@ -158,16 +181,20 @@ export function secondAt(path: ScramblePath, progress: number, ropeTo: Vec3, sti
   const handTurn = here + (u < 0.5 ? smoothstep(0, 1, u * 2) * 0.9999 : 0.9999);
   const footTurn = here + (u > 0.5 ? (u - 0.5) * 2 : 0);
   const over = (p: Vec3) => path.heightAt(p[0], p[2]);
-  const pair = (hold: typeof foothold, turn: number, shift: number, lift: number) =>
-    SIDES.map((side, i) => moving((n) => remembered(hold, path, n, stride, side), turn, (i + shift) % 2, over, lift));
-  // A hand that has just been put down waits there for the foot.
-  const settled = u >= 0.5 ? here + 1 : u === 0 ? here : handTurn;
-  const hands = pair(handhold, settled, 1, 0.09);
-  const feet = pair(foothold, footTurn, 0, 0.1);
-
   const s = steps * stride;
   const { heading, slope } = path.at(s);
   const [forward, right] = [spin([0, 0, -1], heading), spin([1, 0, 0], heading)];
+  const pair = (hold: typeof handhold, turn: number, shift: number, lift: number, loose: readonly Vec3[]) =>
+    SIDES.map((side, i) => moving((n) => remembered(hold, path, n, stride, side), turn, (i + shift) % 2, over, lift, loose[i]));
+  // A hand that has just been put down waits there for the foot.
+  const settled = u >= 0.5 ? here + 1 : u === 0 ? here : handTurn;
+  // (There is always somewhere to stand.)
+  const feet = pair(foothold, footTurn, 0, 0.09, [[0, 0, 0], [0, 0, 0]]);
+  const standing = lerp3(feet[0].at, feet[1].at, 0.5);
+  // A free hand is out to the side, rising and falling with the steps.
+  const sway = Math.sin(Math.PI * footTurn);
+  const loose = SIDES.map((side) => add(add(add(standing, right, (0.43 + 0.03 * sway * side) * side), forward, 0.4 + 0.07 * sway * side), [0, 1, 0], 0.86 + 0.05 * sway * side));
+  const hands = pair(handhold, settled, 1, 0.07, loose);
 
   /* Feet lie along the rock under them. */
   const boots = feet.map(({ at }) => {
@@ -177,12 +204,12 @@ export function secondAt(path: ScramblePath, progress: number, ropeTo: Vec3, sti
     const up = squareTo([0, 1, 0], along);
     return { along, up, ankle: add(at, up, BODY.ankle) };
   });
-  const palms = hands.map(({ at }) => add(add(at, forward, -PALM.back), [0, PALM.up + 0.02, 0]));
+  const wrists = hands.map(({ at }) => add(add(at, forward, -PALM.back), [0, PALM.up + 0.02, 0]));
 
-  /* The body: as upright as the hands allow, hips as high as the feet do. */
+  /* The body: at ease, unless a foot or a hand on a hold asks for more. */
   const middle = lerp3(boots[0].ankle, boots[1].ankle, 0.5);
   const crest = path.at(s).position;
-  const above = add(lerp3(middle, [crest[0], middle[1], crest[2]], 0.35), forward, 0.04 + 0.1 * Math.sin(slope));
+  const above = add(lerp3(middle, [crest[0], middle[1], crest[2]], 0.25), forward, 0.05 + 0.15 * Math.sin(slope));
   const trunkAt = (high: number, lean: number, on: number): Frame => {
     const base = add(above, forward, on);
     const turned = (p: Vec3) => spin(tilt(p, -lean), heading);
@@ -190,10 +217,12 @@ export function secondAt(path: ScramblePath, progress: number, ropeTo: Vec3, sti
   };
   const onTrunk = (f: Frame, p: Vec3) => through(f, sub(p, HIPS));
   const jointOf = (f: Frame, p: Vec3, side: number) => onTrunk(f, [p[0] * side, p[1], p[2]]);
-  const reachOf = (f: Frame) => Math.max(...SIDES.map((side, i) => distance(jointOf(f, BODY.shoulder, side), palms[i])));
+  // Only hands on the rock, or on their way, ask anything of the body.
+  const reachOf = (f: Frame) => Math.max(0, ...SIDES.flatMap((side, i) => (hands[i].free ? [] : [distance(jointOf(f, BODY.shoulder, side), wrists[i])])));
   const legOf = (f: Frame) => Math.max(...SIDES.map((side, i) => distance(jointOf(f, BODY.hip, side), boots[i].ankle)));
-  const [UPRIGHT, FLAT] = [0.3, 1.32];
+  /** Largest value for which `ok`, between one that is and one that may be. */
   const halve = (lo: number, hi: number, ok: (v: number) => boolean) => {
+    if (ok(hi)) return hi;
     for (let i = 0; i < 14; i++) {
       const mid = (lo + hi) / 2;
       if (ok(mid)) lo = mid;
@@ -201,15 +230,26 @@ export function secondAt(path: ScramblePath, progress: number, ropeTo: Vec3, sti
     }
     return lo;
   };
-  const holds = (h: number, on: number) => { const f = trunkAt(h, FLAT, on); return legOf(f) < LEG && reachOf(f) < ARM; };
-  // Hips go forward only as far as low or distant handholds make them; from
-  // there, as high as both feet and, bent right over, both hands reach.
-  const reachable = (on: number) => [0.2, 0.3, 0.4, 0.5, 0.6].some((h) => holds(h, on));
-  const on = reachable(0) ? 0 : -halve(-0.45, 0, (v) => reachable(-v));
-  const low = [0.6, 0.5, 0.4, 0.3, 0.2].find((h) => holds(h, on)) ?? 0.2;
-  const high = halve(low, 0.74, (h) => holds(h, on));
-  const lean = -halve(-FLAT, -UPRIGHT, (l) => reachOf(trunkAt(high, -l, on)) < ARM);
+  let gripping = true;
+  const holds = (h: number, on: number) => { const f = trunkAt(h, LEAN.most, on); return legOf(f) < LEG && (!gripping || reachOf(f) < ARM); };
+  // Hips go forward only as far as a hold makes them; from there, as high as
+  // both feet and, leaning in, both hands reach.
+  const heights = [HIPS_UP.ease, 0.69, 0.63, 0.56, HIPS_UP.least];
+  const reachable = (on: number) => heights.some((h) => holds(h, on));
+  // On a big step up a hand lets go before a foot does.
+  gripping = reachable(0) || reachable(0.3);
+  const on = reachable(0) ? 0 : -halve(-0.3, 0, (v) => reachable(-v));
+  const low = heights.find((h) => holds(h, on)) ?? HIPS_UP.least;
+  const high = halve(low, HIPS_UP.ease, (h) => holds(h, on));
+  const ease = LEAN.ease + 0.35 * Math.max(0, slope);
+  const lean = -halve(-LEAN.most, -ease, (l) => reachOf(trunkAt(high, -l, on)) < ARM);
   const trunk = trunkAt(high, lean, on);
+  // A hand goes no further than the arm.
+  const palms = wrists.map((wrist, i) => {
+    const shoulder = jointOf(trunk, BODY.shoulder, SIDES[i]);
+    const d = distance(shoulder, wrist);
+    return d < ARM * 1.01 ? wrist : lerp3(shoulder, wrist, ARM / d);
+  });
 
   const legs = SIDES.map((side, i) => {
     const hip = jointOf(trunk, BODY.hip, side);
@@ -218,11 +258,11 @@ export function secondAt(path: ScramblePath, progress: number, ropeTo: Vec3, sti
   });
   const arms = SIDES.map((side, i) => {
     const shoulder = jointOf(trunk, BODY.shoulder, side);
-    const elbow = bend(shoulder, palms[i], BODY.upperArm, BODY.forearm, add(add([0, -0.25, 0], right, 0.9 * side), forward, -0.5));
+    const elbow = bend(shoulder, palms[i], BODY.upperArm, BODY.forearm, add(add([0, -0.8, 0], right, 0.55 * side), forward, -0.6));
     return [shoulder, elbow, palms[i]] as const;
   });
   // They look where they are going: past their hands, up the ridge.
-  const look = 0.12 + 0.6 * slope - 0.25 * Math.max(0, lean - 0.6);
+  const look = -0.06 + 0.6 * slope;
   const looking = (p: Vec3) => spin(tilt(p, look), heading);
   const head: Frame = { x: looking([1, 0, 0]), y: looking([0, 1, 0]), z: looking([0, 0, 1]), at: onTrunk(trunk, NAPE) };
 
@@ -244,7 +284,9 @@ export function secondAt(path: ScramblePath, progress: number, ropeTo: Vec3, sti
   return {
     hands: [hands[0].at, hands[1].at],
     feet: [feet[0].at, feet[1].at],
-    planted: { hands: [hands[0].planted, hands[1].planted], feet: [feet[0].planted, feet[1].planted] },
+    free: [hands[0].free, hands[1].free],
+    lean,
+    planted: { hands: [hands[0].planted && palms[0] === wrists[0], hands[1].planted && palms[1] === wrists[1]], feet: [feet[0].planted, feet[1].planted] },
     legs,
     arms,
     tieIn,

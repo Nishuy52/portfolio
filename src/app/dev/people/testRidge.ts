@@ -14,12 +14,16 @@ const crestY = (s: number) => 0.16 * s + 0.12 * Math.sin(s * 1.3);
 function heightAt(x: number, z: number): number {
   const s = -z;
   const off = x - crestX(s);
-  const away = Math.max(0, Math.abs(off) - 0.1);
-  // Blocks along the top, some to hold and some to step round.
-  const k = Math.floor(s / 0.7);
-  const [inS, inX] = [s / 0.7 - k - 0.5, off - (hash01(k, 1, 7) - 0.5) * 0.4];
-  const block = (0.12 + 0.3 * hash01(k, 2, 7)) * smoothstep(0.42, 0.34, Math.abs(inS)) * smoothstep(0.24, 0.17, Math.abs(inX));
-  return crestY(s) + block - 0.7 * away - 1.6 * Math.max(0, away - 0.3);
+  const away = Math.max(0, Math.abs(off) - 0.32);
+  // Low steps to go over, and taller blocks beside the way to hold.
+  const block = (every: number, shift: number, seed: number, wide: number, at: (h: number) => number, high: (h: number) => number) => {
+    const k = Math.floor((s + shift) / every);
+    const [inS, inX] = [(s + shift) - (k + 0.5) * every, off - at(hash01(k, 1, seed))];
+    return high(hash01(k, 2, seed)) * smoothstep(every * 0.42, every * 0.36, Math.abs(inS)) * smoothstep(wide, wide * 0.75, Math.abs(inX));
+  };
+  const step = block(1.1, 0.2, 7, 0.34, (h) => (h - 0.5) * 0.2, (h) => 0.08 + 0.2 * h);
+  const tall = block(0.95, 0, 21, 0.2, (h) => (h > 0.5 ? 1 : -1) * 0.36, (h) => (h < 0.3 ? 0 : 0.55 + 0.6 * h));
+  return crestY(s) + Math.max(step, tall) - 0.8 * away - 1.4 * Math.max(0, away - 0.3);
 }
 
 export const TEST_RIDGE: ScramblePath = {
