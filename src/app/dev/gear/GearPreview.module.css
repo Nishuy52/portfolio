@@ -1,0 +1,56 @@
+.page {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: grid;
+  grid-template-columns: 17rem 1fr;
+  background: #f3ede1;
+  color: #1e2328;
+  font-family: var(--font-mono), monospace;
+  font-size: 0.75rem;
+}
+.panel {
+  overflow: auto;
+  padding: 1rem;
+  border-right: 1px solid #1e232833;
+}
+.panel h1 {
+  margin: 0 0 0.75rem;
+  font-size: 1rem;
+}
+.tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  margin-bottom: 1rem;
+}
+.tabs button,
+.play {
+  padding: 0.25rem 0.5rem;
+  border: 1px solid #1e2328;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.tabs button[aria-pressed="true"] {
+  background: #1e2328;
+  color: #f3ede1;
+}
+.field {
+  display: block;
+  margin-bottom: 0.6rem;
+}
+.field input,
+.field select {
+  width: 100%;
+  font: inherit;
+}
+.note {
+  white-space: pre-line;
+  line-height: 1.5;
+}
+.canvas {
+  position: relative;
+  min-width: 0;
+}
