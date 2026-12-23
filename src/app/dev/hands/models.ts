@@ -13,12 +13,11 @@ import {
   Matrix4,
   Mesh,
   Quaternion,
-  SphereGeometry,
   TorusGeometry,
   TubeGeometry,
   Vector3,
 } from "three";
-import { type HandMaterials, type ModelName, type Thing, TOOL_COLOURS, finishProp } from "@/lib/hands";
+import { type HandMaterials, type ModelName, type Thing, finishProp, walkingGeometry } from "@/lib/hands";
 
 const V = (x: number, y: number, z: number) => new Vector3(x, y, z);
 interface Bit {
@@ -50,7 +49,6 @@ const rod = (a: Vector3, b: Vector3, r: number, c: string, r2 = r): Bit => {
 };
 const tube = (points: Vector3[], r: number, c: string, closed = false): Bit => ({ g: new TubeGeometry(new CatmullRomCurve3(points, closed, "centripetal"), points.length * 6, r, 8, closed), c });
 const box = (w: number, h: number, d: number, p: Vector3, c: string, q?: Quaternion): Bit => ({ g: put(new BoxGeometry(w, h, d), p, q), c });
-const ball = (r: number, p: Vector3, c: string): Bit => ({ g: put(new SphereGeometry(r, 14, 10), p), c });
 
 const ALLOY = "#B8BCC1";
 const DARK = "#3A3F45";
@@ -68,8 +66,8 @@ interface Built {
 }
 
 function builder(m: HandMaterials) {
-  const part = (bits: Bit[]) => {
-    const g = merge(bits);
+  const part = (bits: Bit[]) => whole(merge(bits));
+  const whole = (g: BufferGeometry) => {
     const o = new Group();
     o.add(new Mesh(g, m.prop), new Mesh(g, m.propOutline));
     return o;
@@ -147,8 +145,8 @@ function builder(m: HandMaterials) {
       }
       return { object: part([{ g, c: "#A9A294" }]) };
     },
-    axe: () => ({ object: part([rod(V(0, -0.015, 0), V(0, -0.62, 0), 0.0115, "#7B858E", 0.0125), rod(V(0, -0.62, 0), V(0, -0.68, 0), 0.003, ALLOY, 0.009), box(0.012, 0.022, 0.2, V(0, 0, -0.06), TOOL_COLOURS.steel), box(0.05, 0.004, 0.05, V(0, 0.002, 0.07), TOOL_COLOURS.steel), box(0.02, 0.03, 0.05, V(0, -0.002, 0), TOOL_COLOURS.head)]) }),
-    pole: () => ({ object: part([rod(V(0, -0.07, 0), V(0, 0.06, 0), 0.0145, DARK, 0.0165), ball(0.0195, V(0, 0.066, 0), DARK), rod(V(0, -0.07, 0), V(0, -1, 0), 0.0085, "#D9642F"), { g: put(new CylinderGeometry(0.045, 0.045, 0.004, 18), V(0, -0.96, 0)), c: DARK }]) }),
+    axe: () => ({ object: whole(walkingGeometry("axe")) }),
+    pole: () => ({ object: whole(walkingGeometry("pole")) }),
   };
   return make;
 }

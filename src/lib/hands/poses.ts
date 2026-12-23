@@ -63,6 +63,8 @@ export const POSES = {
   rest: pose("Rest", [[14, 24, 10], [20, 28, 12], [26, 32, 14], [30, 34, 16]], [8, 22, 10, 10, 12], ["palm"]),
   reach: pose("Reach", [[2, 12, 6, 5], [6, 14, 6], [9, 16, 8, -4], [12, 18, 8, -9]], [-4, 32, 6, 6, 8], ["middlePad"], { flex: -14 }),
   slap: pose("Slap a sloper", [[10, 10, 4, 9], [12, 10, 4, 1], [12, 10, 4, -6], [12, 12, 6, -15]], [-8, 34, 6, 4, 6], ["palm", "middleMid"], { flex: -38 }),
+  // Flat on a slab or a block, the thumb out to the side.
+  press: pose("Press on a flat hand", [[2, 8, 3, 7], [3, 9, 3, 1], [4, 9, 3, -5], [5, 10, 4, -11]], [-20, 0, 0, -10, -18], ["palm", "middleMid"], { flex: -44 }),
   // Half crimp: middle joints at a right angle, last joints pressed straight
   // back, thumb locked over the index finger.
   crimp: pose("Crimp", [[30, 98, -20, 1], [32, 102, -22], [34, 100, -20, -1], [40, 96, -14, -3]], [27, 4, 12, 4, -10], ["indexPad", "middlePad", "ringPad"], { flex: -12 }),

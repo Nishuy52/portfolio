@@ -12,6 +12,7 @@ import type { Side } from "./skeleton";
 import { JOINT_LIMITS, mirrorQuaternion } from "./skeleton";
 import { type PoseInput, type PoseName, type PoseSample, getPose } from "./poses";
 import type { RigidPose } from "./tool";
+import type { CarriedThing } from "./walking";
 
 /** The attachment contract. `position` is the grip point (where the pose's
  *  contact points meet the hold or gear); `quaternion` orients the hand
@@ -31,6 +32,10 @@ export interface HandInput {
   /** The tool's pose, in the target's space, or "held" to carry it in the
    *  hand wherever the hand is. */
   tool?: RigidPose | "held" | null;
+  /** What `tool` is (default an ice tool). */
+  thing?: CarriedThing;
+  /** Where the hand is, worked out already: `target` is then not solved. */
+  placed?: HandPlacement;
 }
 
 export interface ArmSpec {

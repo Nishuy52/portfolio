@@ -9,3 +9,4 @@ export * from "./skeleton";
 export * from "./style";
 export * from "./tasks";
 export * from "./tool";
+export * from "./walking";
