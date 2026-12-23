@@ -5,7 +5,7 @@
  * `scheduleOf(layout).placements` (journey.ts); the ids are the same.
  */
 
-import { BOLT_AT, type Face, type FaceFeature } from "./face";
+import { BOLT_AT, type Face, type FaceFeature, onStage } from "./face";
 import { type Vec3, normalize3, turnBy } from "./math";
 import { BELAY_AT, CREST_Y, RIDGE_HEADING, crestRise, crestX, fromRidge, toRidge, turnFromRidge } from "./massif";
 import { ropeOverCrest } from "./tautRope";
@@ -32,23 +32,32 @@ export interface WallSite {
 /** Where the climber looks during a stop: share of the stop, tilt in radians.
  *  Down at the hands as they work, and back up. */
 export type Glance = readonly (readonly [share: number, pitch: number])[];
+/** Leaning in to the work, straight at it: how far, metres, and the shares of
+ *  the stop over which. It stays so to the end, and straightens up on the
+ *  way on. */
+export type Lean = readonly [metres: number, from: number, by: number];
 const downTo = (pitch: number): Glance => [[0, -0.06], [0.14, -0.08], [0.55, pitch], [1, pitch]];
-const GLANCES: Readonly<Record<string, Glance>> = {
-  "p1-protection": downTo(-0.6),
-  "p1-belay": [[0, 0.35], [0.4, 0.35], [0.61, -0.35], [1, -0.35]],
-  "p2-protection": downTo(-0.5),
-  "p2-belay": [[0, 0.02], [0.14, -0.02], [0.3, -0.1], [0.7, -0.15], [0.82, -0.26], [1, -0.26]],
-  "p3-protection": downTo(-0.25),
-  "p4-protection": downTo(-0.45),
-  "p4-belay": [[0, 0.1], [0.42, 0.1], [0.6, -0.27], [1, -0.28]],
-  "p5-protection": downTo(-0.4),
-  "ridge-placement-1": [[0, -0.5], [0.36, -0.5], [0.64, -0.8], [1, -0.8]],
+/** (The pieces above P1 and P5 are within half a metre as it is.) */
+const LOOKS: Readonly<Record<string, { glance?: Glance; lean?: Lean }>> = {
+  "p1-protection": { glance: downTo(-0.6), lean: [0.18, 0.1, 0.6] },
+  "p1-belay": { glance: [[0, 0.35], [0.4, 0.35], [0.61, -0.35], [1, -0.35]], lean: [0.18, 0.35, 0.68] },
+  "p2-protection": { glance: downTo(-0.5) },
+  "p2-belay": { glance: [[0, 0.02], [0.14, -0.02], [0.3, -0.1], [0.7, -0.15], [0.82, -0.26], [1, -0.26]], lean: [0.16, 0.1, 0.5] },
+  "p3-protection": { glance: downTo(-0.25), lean: [0.2, 0.1, 0.6] },
+  "simul-glacier": { lean: [0.12, 0.05, 0.5] },
+  "p4-protection": { glance: downTo(-0.45), lean: [0.12, 0.1, 0.6] },
+  "p4-belay": { glance: [[0, 0.1], [0.42, 0.1], [0.6, -0.27], [1, -0.28]], lean: [0.2, 0.35, 0.68] },
+  "p5-protection": { glance: downTo(-0.4) },
+  "simul-ridge": { lean: [0.2, 0.05, 0.5] },
+  "ridge-placement-1": { glance: [[0, -0.5], [0.36, -0.5], [0.64, -0.8], [1, -0.8]], lean: [0.2, 0.05, 0.5] },
+  "ridge-placement-2": { lean: [0.2, 0.05, 0.5] },
   // Up as the cord goes over the flake; the flake and the summit together;
-  // then the hands.
-  "last-belay": [[0, 0.48], [0.1, 0.46], [0.2, 0.052], [0.3, 0.052], [0.42, -0.65], [1, -0.65]],
+  // then in to the hands, to tie the hitch.
+  "last-belay": { glance: [[0, 0.48], [0.1, 0.46], [0.2, 0.052], [0.3, 0.052], [0.42, -0.65], [1, -0.65]], lean: [0.84, 0.3, 0.5] },
 };
 /** None: the look is straight at the feature all through. */
-export const glanceOf = (id: string): Glance | undefined => GLANCES[id];
+export const glanceOf = (id: string): Glance | undefined => LOOKS[id]?.glance;
+export const leanOf = (id: string): Lean | undefined => LOOKS[id]?.lean;
 
 export const WALL_SITES = {
   "p1-protection": { kind: "protection", suits: ["nut"], u: 0, v: 2.0, eyeV: 2.05 },
@@ -187,6 +196,21 @@ export function gazeAt(site: RidgeSite): { aside: number; pitch: number; eye: nu
 /** Height of the crest underfoot. */
 export function crestHeightAt(s: number): number {
   return CREST_Y + crestRise(s);
+}
+
+/** What the hands are at during a stop, stage metres: the way to lean in. */
+export function workAt(id: WallSiteId | RidgeSite["id"] | "last-belay", cards: number): Vec3 {
+  if (id === "last-belay") {
+    // The carabiner in the master point.
+    const [x, y, z] = getRidge().stance.masterPoint;
+    return [x, y - 0.07, z];
+  }
+  if (id in WALL_SITES) {
+    const { u, v } = WALL_SITES[id as WallSiteId];
+    return onStage([u, v, 0]);
+  }
+  const { capture, sites } = ridgePlan(cards);
+  return [capture, ...sites].find((s) => s.id === id)!.feature.position;
 }
 
 /** What the stop `id` is on: for a belay, the best few pieces. */
