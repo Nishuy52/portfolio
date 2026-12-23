@@ -104,3 +104,27 @@ export function finished(stop: Stop, reach = 0.018): Stop {
 
 /** Where the harness is when the eye is at `eye`, looking `yaw` left of -z: out of sight below. */
 export const hipOf = (eye: Vec3, yaw: number, down = 0.72, forward = 0.12): Vec3 => [eye[0] - Math.sin(yaw) * forward, eye[1] - down, eye[2] - Math.cos(yaw) * forward];
+
+/**
+ * Rope that nothing pulls straight: from `from` metres before its end it turns
+ * over as tightly as it likes to, no more, and falls away towards `to`.
+ */
+export function fallingAway(points: readonly Vec3[], from: number, to: Vec3, radius = 0.05): Vec3[] {
+  const s = lengths(points), all = s[s.length - 1], first = s.findIndex((l) => l > all - from);
+  const out = points.slice(0, first) as Vec3[];
+  let way = vNorm(vSub(points[first - 1], points[first - 2]));
+  const steps = 6;
+  for (let i = first; i < points.length; i++) {
+    let p = out[i - 1];
+    const step = (s[i] - s[i - 1]) / steps;
+    for (let k = 0; k < steps; k++) {
+      const want = vNorm(vAdd(vNorm(vSub(to, p)), [0, -0.3, 0])), axis = vCross(way, want), angle = Math.atan2(vLen(axis), vDot(way, want));
+      // Straight back over itself: out of the rock, whichever way that is.
+      const about = vLen(axis) > 1e-3 ? vNorm(axis) : ([1, 0, 0] as Vec3);
+      way = vNorm(quatRotate(quatAxisAngle(about, Math.min(angle * 0.5, step / radius)), way));
+      p = vAdd(p, vScale(way, step));
+    }
+    out.push(p);
+  }
+  return out;
+}

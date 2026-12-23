@@ -11,9 +11,11 @@ import { frameAt, type Moment, type Stop } from "../model";
 import { along, bring, finished, hipOf, moved, phasesOf } from "./common";
 import { eyeAt } from "./eyes";
 
-const { at: phases } = phasesOf<FlakePhase | "bring" | "fetch" | "hook" | "munter">([
-  ["bring", 1], ["raise", 1.6], ["drop", 2.6], ["settle", 1.3], ["tie", 3.6], ["tension", 1.2], ["fetch", 1], ["hook", 1.5], ["munter", 19.5],
+const { at: phases } = phasesOf<FlakePhase | "bring" | "look" | "fetch" | "hook" | "munter">([
+  ["bring", 1], ["raise", 1.6], ["drop", 2.6], ["settle", 1.3], ["look", 4.2], ["tie", 3.6], ["tension", 1.2], ["fetch", 1], ["hook", 1.5], ["munter", 19.5],
 ]);
+
+// The cord on, they look up at the way on past the flake before they tie it.
 
 /** Rope drawn below the hitch, metres. */
 const TAIL = 0.3;

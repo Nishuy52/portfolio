@@ -71,7 +71,8 @@ export function slungHorn(): Stop {
     if (on("rope") <= 0) return m;
     const seat = body.point(intoBasket(1, ROPE_RADIUS).strand);
     const through = vScale(body.turn([0, 0, 1]), side > 0 ? -1 : 1);
-    const ground = (p: Vec3): Vec3 => [p[0], Math.max(p[1], getRidge().topAt(p[0], p[2]) + ROPE_RADIUS + 0.002), p[2]];
+    // Up onto what it lies on; not onto the top of the block it hangs beside.
+    const ground = (p: Vec3): Vec3 => [p[0], Math.max(p[1], getRidge().heightAt(p[0], p[2]) + ROPE_RADIUS + 0.002), p[2]];
     const out = rock.turn([0, 0, 1]), right = rock.turn([side, 0, 0]);
     const from = (r: number, y: number, z: number) => ground(vAdd(seat, vAdd(vScale(right, r), vAdd([0, y, 0], vScale(out, z)))));
     // From the second it lies on the ground, round to the carabiner's far side.

@@ -3,9 +3,10 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { carabinerFramePath, carabinerPoints } from "@/lib/gear/carabiner";
 import { pathLength } from "@/lib/gear/figureEight";
-import { vAdd, vDist, vDot, vNorm, vScale, vSub } from "@/lib/gear/math";
+import { vAdd, vDist, vDot, vLerp, vNorm, vScale, vSub } from "@/lib/gear/math";
 import type { Vec3 } from "@/lib/gear/types";
 import { getFace } from "@/lib/scene/climbView";
+import { toRidge } from "@/lib/scene/massif";
 import { wallRise, wallSetback } from "@/lib/scene/face";
 import { getRidge } from "@/lib/scene/placements";
 import type { StopId } from "./contract";
@@ -24,10 +25,26 @@ function inWall([x, y, z]: Vec3, radius: number): number {
   const face = getFace(), up = y > 30 ? 30 : 0;
   return Math.max(face.heightAt(x, y - wallRise(up)), face.iceThicknessAt(x, y - wallRise(up)) > 0 ? face.heightAt(x, y - wallRise(up)) : -Infinity) - wallSetback(up) - (z - radius);
 }
-/** On the ridge: whether it is further inside than `slack` whichever way is out. */
-function inRidge([x, y, z]: Vec3, slack: number): boolean {
-  const top = (a: number) => getRidge().topAt(x + slack * Math.cos(a), z + slack * Math.sin(a));
-  return y + slack < getRidge().topAt(x, z) && [0, 1, 2, 3, 4, 5, 6, 7].every((k) => y + slack < top((k * Math.PI) / 4));
+let blocks: { y: number; ring: Vec3[] }[][] | undefined;
+/** How deep a point is in the ridge, or in anything that stands on it: a block is wider above its waist than at it. */
+export function inRidge(p: Vec3): number {
+  const ridge = getRidge(), q = toRidge([...p]);
+  blocks ??= ridge.solids.map((s) => s.levels.map((t): Vec3[] => s.ring(t)).map((ring) => ({ y: ring.reduce((sum, r) => sum + r[1], 0) / ring.length, ring })));
+  let deep = ridge.heightAt(p[0], p[2]) - p[1];
+  for (const levels of blocks) {
+    const i = levels.findIndex((l) => l.y > q[1]);
+    if (i <= 0) continue;
+    const [low, up] = [levels[i - 1], levels[i]], t = (q[1] - low.y) / (up.y - low.y);
+    const ring = low.ring.map((r, k) => vLerp(r, up.ring[k], t));
+    // Convex, and anticlockwise from above: inside every edge.
+    let within = Infinity;
+    ring.forEach((r, k) => {
+      const n = ring[(k + 1) % ring.length], dx = n[0] - r[0], dz = n[2] - r[2], l = Math.hypot(dx, dz);
+      if (l > 1e-6) within = Math.min(within, (dz * (q[0] - r[0]) - dx * (q[2] - r[2])) / l);
+    });
+    deep = Math.max(deep, within);
+  }
+  return deep;
 }
 
 /** How far a run of points stands off the straight line between its ends. */
@@ -42,13 +59,17 @@ describe.each(ids)("rig at %s", (id) => {
 
   it("goes through no rock", () => {
     const stop = stopOf(id);
-    const inside: Record<string, string> = {};
+    const inside: Record<string, string> = {}, worst: Record<string, number> = {};
     // Not while things are still coming up from the harness, out of view.
     for (const p of steps(40).filter((x) => x > 0.06)) {
       const m = stop.at(p);
       const check = (what: string, q: Vec3, radius: number) => {
-        const deep = onRidge(id) ? inRidge(q, 0.002) : inWall(q, radius) > 0.0015;
-        if (deep) inside[what] ??= `${p}: ${q.map((v) => v.toFixed(3))}, ${onRidge(id) ? "" : (inWall(q, radius) * 1000).toFixed(1)} mm`;
+        // Blocks are measured to the middle of what lies on them.
+        const deep = onRidge(id) ? inRidge(q) : inWall(q, radius);
+        if (deep > (onRidge(id) ? 0.001 : 0.0015) && !(deep <= (worst[what] ?? 0))) {
+          worst[what] = deep;
+          inside[what] = `${p}: ${q.map((v) => v.toFixed(3))}, ${(deep * 1000).toFixed(1)} mm`;
+        }
       };
       for (const [k, s] of Object.entries(m.strands)) for (const [i, q] of (s?.points ?? []).entries()) if (i % 3 === 0) check(k, q, RADIUS[stop.strands[k].look] ?? 0.001);
       for (const [k, i] of Object.entries(m.items)) {

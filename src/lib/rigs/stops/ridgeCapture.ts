@@ -6,7 +6,7 @@ import { sewnOverlap } from "@/lib/gear/sling";
 import type { Pose, Vec3 } from "@/lib/gear/types";
 import { captureBoulder } from "@/lib/scene/placements";
 import { frameAt, type ItemState, type Moment, type Stop } from "../model";
-import { along, around, bring, finished, hipOf, moved, movedGrips, phasesOf } from "./common";
+import { along, around, bring, fallingAway, finished, hipOf, moved, movedGrips, phasesOf } from "./common";
 import { eyeAt } from "./eyes";
 
 const { at: phases } = phasesOf<CinchPulleyPhase | "bring" | "fetch">([
@@ -52,7 +52,7 @@ export function ridgeCapture(): Stop {
     const off = bring(hip, body.position, on("fetch"));
     const inPulley = (q: Vec3) => rock.point(vAdd(pulley.pulley.position, quatRotate(pulley.pulley.orientation, q)));
     // Forty points before the sheave.
-    const rope = around(pulley.rope.map(inPulley), 53, SECOND, LEADER, 90).map((q) => vAdd(q, off));
+    const rope = fallingAway(around(pulley.rope.map(inPulley), 53, SECOND, LEADER, 90), LEADER - 0.08, hip).map((q) => vAdd(q, off));
     return {
       items: {
         ...m.items,
