@@ -242,26 +242,6 @@ function knot(t: number): TaskFrame {
   };
 }
 
-function pulley(t: number): TaskFrame {
-  const at = add(S, -0.01, 0.03, 0.04);
-  const open = ease(t, 0.08, 0.26) * (1 - ease(t, 0.72, 0.9));
-  const lay = ease(t, 0.34, 0.6);
-  const swing = turn(0, 0, 1, -95 * open);
-  const edge = V(0.012, -0.03, 0.013).applyQuaternion(swing).add(at);
-  const pushQ = handFacing(V(-0.6, -0.15, -0.8), V(-0.45, 0.75, -0.5));
-  const ropeAt = add(at, 0.05 * (1 - lay), -0.013 - 0.1 * (1 - lay), 0.03 * (1 - lay) + 0.004);
-  const ropeQ = across("right", 58, 40);
-  const grab = (p: Vector3) => add(p, 0.03, -0.035, 0.012);
-  const right = hand([key(0, add(at, 0.02, -0.035, 0.03), pushQ, "platePush"), key(0.08, edge, pushQ, "platePush"), key(0.24, edge, pushQ, "platePush"), key(0.34, grab(ropeAt), ropeQ, "ropeClip"), key(0.62, grab(ropeAt), ropeQ, "ropeClip"), key(0.72, edge, pushQ, "platePush"), key(1, edge, pushQ, "platePush")], t);
-  if (t > 0.08 && t < 0.24) right.target!.position.copy(edge);
-  if (t > 0.34 && t < 0.62) right.target!.position.copy(grab(ropeAt));
-  return {
-    left: hand([key(0, add(at, -0.012, -0.004, 0), across("left", 48, 46), "pulleyHold")], t),
-    right,
-    things: [model("pulley", at, plain, open), { kind: "rope", radius: 0.0044, points: hang([V(-0.09, -0.7, -0.3), add(ropeAt, -0.017, -0.05, 0), add(ropeAt, -0.012, 0, 0), add(ropeAt, 0, 0.0125, 0), add(ropeAt, 0.012, 0, 0), add(ropeAt, 0.026, -0.05, 0.006), V(0.12, -0.7, -0.26)]) }],
-  };
-}
-
 /* ---------- rope ---------- */
 
 /** Rope up from the harness for a clip: one long pull. */
@@ -333,7 +313,6 @@ export const TASKS = {
   locker: { label: "Screw a locker closed", duration: 4, sample: locker },
   thread: { label: "Thread a sling behind a block", duration: 5, sample: thread },
   knot: { label: "Dress a figure-eight", duration: 4, sample: knot },
-  pulley: { label: "Open a small pulley, lay the rope in", duration: 6, sample: pulley },
   pullUp: { label: "Pull rope up to clip", duration: 3, sample: pullUp },
   takeIn: { label: "Take in hand over hand", duration: 4, sample: takeIn },
   walk: { label: "Walk with an axe", duration: 2.4, sample: walk },

@@ -175,7 +175,7 @@ export function leaveHold(h: ToolHold, t: number): RigidPose {
 }
 
 /** Shares of a swing by which the tool is drawn back, and is in. */
-export const SWING = [0.5, 0.74] as const;
+export const SWING = [0.4, 0.72] as const;
 /** The tool points this far back over the shoulder before it, degrees. */
 const COCKED = 105;
 

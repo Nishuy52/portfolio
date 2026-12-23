@@ -267,6 +267,9 @@ function planned(stays: readonly Stay[], s: number, now: Now): Held {
 const TO_GEAR: Record<Side, readonly [number, number]> = { right: [0.09, 0.035], left: [0.15, 0.09] };
 /** The plan keeps both hands still this far either side of a stop. */
 export const STOP_REACH = 0.15;
+/** Where the hands go to from the belay while a card is read there: down
+ *  the rope, on the side away from it. */
+const DOWN_THE_ROPE = new Vector3(0.12, -0.6, 0.1);
 /** Share of the stop over which a hand goes over to gear, or comes back. */
 const HAND_OVER: Record<Side, number> = { left: 0.125, right: 0.16 };
 /** The fingers change over three times this, either side. */
@@ -385,7 +388,8 @@ function atGear(m: Moment, plan: HandsPlan, s: number, now: Now): { grip: Pick<H
   const before = p <= 0 ? ease(stop.at - s, far, near) : 1;
   const after = p >= 1 ? ease(s - stop.free, far, near) : 1;
   const [first, last] = [spans[0][0], spans[spans.length - 1][1]];
-  const [early, late] = [first < EDGE, last > 1 - EDGE];
+  // At a belay they stay on the rope until the card has been read.
+  const [early, late] = [first < EDGE, last > 1 - EDGE || stop.free > stop.at];
   const held = spans.find(([a, b]) => p >= a && p <= b);
   const next = spans.find(([a]) => a > p), done = spans.findLast(([, b]) => b < p);
   let from = p, share = 0;
@@ -401,6 +405,8 @@ function atGear(m: Moment, plan: HandsPlan, s: number, now: Now): { grip: Pick<H
   } else if (next && p > next[0] - HAND_OVER[side]) [from, share] = [next[0], ease(p, next[0] - HAND_OVER[side], next[0])];
   else if (done && p < done[1] + HAND_OVER[side]) [from, share] = [done[1], ease(p, done[1] + HAND_OVER[side], done[1])];
   const grip = gripAt(m.rig, stop.id, side, from, now);
+  // Reading a card at a belay, the hands go down the rope, out of its way.
+  if (grip && p >= 1) grip.position.add(DOWN_THE_ROPE.clone().setX(Math.sign(now.j.turn) * DOWN_THE_ROPE.x).applyQuaternion(now.body).multiplyScalar(ease(Math.abs(now.j.turn), 0.01, 0.2)));
   return grip && share > 0 ? { grip, share: share * before * after * easeInOut(m.ready?.(stop.id) ?? 1) } : null;
 }
 
