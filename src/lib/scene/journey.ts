@@ -382,7 +382,15 @@ function plan(layout: RouteLayout) {
   const belay = spot("last-belay");
   const toBelay = Math.min(slow, belay.from - s.leads[s.leads.length - 1][1]);
   const upwards = createTrack([[belay.from - toBelay, 0], [belay.from, BELAY_FLAKE.aside], [belay.to, BELAY_FLAKE.aside], [s.lookUp[1], SUMMIT_TURN]]);
-  const aside = (p: number) => swung(p) + upwards(p);
+  /** The head turned to the work at a stop on a wall; back in front as the
+   *  view turns out. */
+  const wallTurns = s.placements.flatMap(({ id, from, to }): Knot[] => {
+    const looks = glanceOf(id) ?? [];
+    if (!looks.some(([, , yaw]) => yaw)) return [];
+    return [[from, 0], ...looks.filter(([share]) => share > 0).map(([share, , yaw = 0]): Knot => [lerp(from, to, share), yaw]), [to + 0.2 * layout.screen, 0]];
+  });
+  const turnedHead = wallTurns.length ? createTrack(wallTurns) : () => 0;
+  const aside = (p: number) => swung(p) + upwards(p) + turnedHead(p);
   // The belay is on the right of the view, and the way on to the summit on
   // the left.
   const over = createTrack([[belay.from - toBelay, 0], [belay.from, 1], [belay.to, 1], [s.lookUp[1], 0]]);
@@ -519,7 +527,7 @@ export function journeyAt(progress: number, layout: RouteLayout): Journey {
     heading,
     pitch: tilt(p) + (onSnow ? steepening(-eyeZ) : 0),
     turn: facing,
-    aside: onRidge ? aside(p) : 0,
+    aside: aside(p),
     work: onRidge ? work(p) : 0,
     second: p > s.lookUp[1] ? lerp(SECOND_WAY.from, SECOND_WAY.to, smoothstep(0, 0.78, progressIn(...s.pullOut, p))) : null,
     ground,
