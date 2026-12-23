@@ -2,7 +2,8 @@
  * Palms clear of the rock. The gear says where a hand takes hold and which way
  * it comes; what the rock is like there, it does not know. Where the glove or
  * the forearm would be in it, the hand turns about what it holds until it is
- * clear: no more than it has to, and no quicker than a hand would. What is
+ * clear: no more than it has to, and no quicker than a hand would. Where no
+ * turn is enough, it comes off the rock by a little, towards the eye. What is
  * held round its length may be held from any side of it: there the hand starts
  * from going straight on from its forearm.
  */
@@ -21,6 +22,9 @@ import { getRidge } from "@/lib/scene/placements";
 import type { StopId } from "../contract";
 import type { Moment } from "../model";
 import { LAYOUT, RANGES } from "./eyes";
+
+/** The arm as the hands have it in the journey. */
+export const ARM = { ...DEFAULT_ARM, upperArm: 0.33, forearm: 0.3, pole: new Vector3(0.62, -0.5, 0.1) };
 
 const HANDS = ["left", "right"] as const;
 type Hand = (typeof HANDS)[number];
@@ -115,6 +119,8 @@ const REACH = 9;
 const NEAR: readonly Vec3[] = [0, 1, 2].flatMap((i) => [-1, 1].map((d): Vec3 => [i === 0 ? d : 0, i === 1 ? d : 0, i === 2 ? d : 0]));
 /** A glove may press on the rock by this. */
 const TOUCH = 0.008;
+/** Where it is deeper than this however it turns, it comes out: by no more than fingers are long. */
+const DEEP = 0.018, OUT = 0.035;
 /** Looks at a stop, and over how many the turn is spread. */
 const LOOKS = 180, SPREAD = 5;
 
@@ -139,10 +145,11 @@ export function palmsClear(id: StopId, at: (progress: number) => Moment): (progr
     return deep;
   };
   const { from, to } = RANGES.find((r) => r.id === id)!;
-  const cost = (g: GripPoint, lie0: Quat, side: Hand, r: Vec3, eye: Vector3, view: Quaternion): number => {
+  const cost = (g: GripPoint, lie0: Quat, side: Hand, r: Vec3, eye: Vector3, view: Quaternion, off = 0): number => {
     const t = fromGripPoint(g, { side }), hand = new Quaternion(...quatMul(turn(r), lie0));
     const inverse = view.clone().invert();
-    const p = placeHand({ position: t.position.sub(eye).applyQuaternion(inverse), quaternion: hand.premultiply(inverse), pose: t.pose }, undefined, side, DEFAULT_ARM);
+    t.position.addScaledVector(eye.clone().sub(t.position).normalize(), off);
+    const p = placeHand({ position: t.position.sub(eye).applyQuaternion(inverse), quaternion: hand.premultiply(inverse), pose: t.pose }, undefined, side, ARM);
     const wrist = p.wrist.applyQuaternion(view).add(eye), lie = p.hand.premultiply(view), fore = p.forearm.premultiply(view);
     let deep = 0;
     const q = new Vector3();
@@ -157,12 +164,16 @@ export function palmsClear(id: StopId, at: (progress: number) => Moment): (progr
     return Math.max(0, deep - TOUCH);
   };
   let turns: Record<Hand, (Vec3 | null)[]> | null = null;
+  const outs: Record<Hand, number[]> = { left: [], right: [] };
+  const lookAt = (p: number) => {
+    const j = journeyAt(from + (to - from) * p, LAYOUT);
+    const view = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), j.heading + j.aside).multiply(new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), j.pitch));
+    return { eye: new Vector3(...j.eye), view };
+  };
   const work = () => {
     const found: Record<Hand, (Vec3 | null)[]> = { left: [], right: [] };
     for (let i = 0; i <= LOOKS; i++) {
-      const p = Math.max(1e-6, i / LOOKS), { grips } = at(p), j = journeyAt(from + (to - from) * p, LAYOUT);
-      const view = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), j.heading + j.aside).multiply(new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), j.pitch));
-      const eye = new Vector3(...j.eye);
+      const p = Math.max(1e-6, i / LOOKS), { grips } = at(p), { eye, view } = lookAt(p);
       for (const side of HANDS) {
         const g = grips[side];
         if (!g) {
@@ -197,6 +208,13 @@ export function palmsClear(id: StopId, at: (progress: number) => Moment): (progr
         found[side].push(best);
       }
     }
+    const spread = (of: readonly number[]) => {
+      const most = of.map((_, i) => Math.max(...of.slice(Math.max(0, i - SPREAD), i + SPREAD + 1)));
+      return most.map((_, i) => {
+        const near = most.slice(Math.max(0, i - SPREAD), i + SPREAD + 1);
+        return near.reduce((s, v) => s + v, 0) / near.length;
+      });
+    };
     // Spread out, so that it turns in time and not all at once.
     for (const side of HANDS) {
       // Begun early and held a little longer, so that it is all there when it is needed.
@@ -221,6 +239,15 @@ export function palmsClear(id: StopId, at: (progress: number) => Moment): (progr
         }
         return [sum[0] / all, sum[1] / all, sum[2] / all];
       });
+      outs[side] = spread(found[side].map((r, i) => {
+        const p = Math.max(1e-6, i / LOOKS), g = r && at(p).grips[side];
+        // At the Munter turning is enough, and the hands stay low, out of the way of it.
+        if (!r || !g || id === "last-belay") return 0;
+        const { eye, view } = lookAt(p), lie = straight(g, side);
+        let off = 0;
+        while (off < OUT && cost(g, lie, side, r, eye, view, off) > DEEP - TOUCH) off += 0.005;
+        return off;
+      }));
     }
     return found;
   };
@@ -229,6 +256,11 @@ export function palmsClear(id: StopId, at: (progress: number) => Moment): (progr
     const [a, b] = [list[i] ?? list[i + 1], list[i + 1] ?? list[i]];
     if (!a || !b) return grip;
     const r: Vec3 = [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f];
-    return Math.hypot(...r) < 1e-4 ? grip : gripLying(grip, side, quatMul(turn(r), straight(grip, side)));
+    const turned = Math.hypot(...r) < 1e-4 ? grip : gripLying(grip, side, quatMul(turn(r), straight(grip, side)));
+    const off = outs[side][i] + (outs[side][i + 1] - outs[side][i]) * f;
+    if (off < 1e-4) return turned;
+    const { eye } = lookAt(progress);
+    const [x, y, z] = eye.sub(new Vector3(...grip.position)).normalize().multiplyScalar(off).add(new Vector3(...grip.position)).toArray();
+    return { ...turned, position: [x, y, z] };
   };
 }
