@@ -1,6 +1,6 @@
 /**
- * One striking thing per outward look (SPEC §16a): a slender aiguille with a
- * rope of climbers on it (P2, right), a hanging ice dagger under a rock roof
+ * One striking thing per outward look (SPEC §16a): a slender aiguille with two
+ * climbers on it (P2, right), a hanging ice dagger under a rock roof
  * (P4, right), and a tottering serac over the glacier far below (P5, left).
  * The other looks have the mountains and the sunrise.
  *
@@ -8,9 +8,9 @@
  * it: between the card and the edge of the wall, whatever the window.
  */
 
+import { drawAiguillePair } from "./aiguillePair";
 import { WALL_BREAK } from "./face";
-import { climbPose } from "./figure";
-import { type Vec3, clamp01, lerp, smoothstep } from "./math";
+import { type Vec3, clamp01, lerp, lerp3, normalize3, smoothstep } from "./math";
 import { fbm, hash01, makeNoise2D, ridged } from "./noise";
 import type { Drawing } from "./scenery";
 import { type MeshLists, addGrid, emptyMesh, facetNormal, toSurface } from "./solids";
@@ -102,22 +102,21 @@ function needleGirth(up: number): number {
   return 0.3 + 5.6 * (1 - up) ** 0.68 + 0.9 * smoothstep(0.9, 0.86, up) + 14 * smoothstep(0.55, 0, up) ** 2;
 }
 
+/** Slender above, with a shoulder; the plinth runs out into the valley. */
+function needleRadius(_h: number, a: number, y: number): number {
+  const body = needleGirth((y - NEEDLE.base) / (NEEDLE.top - NEEDLE.base));
+  // Flat granite faces meeting in edges, split by a few long cracks.
+  const faces = 0.8 + 0.2 * Math.abs(Math.cos(a * 2.5 + 0.8 * n1(y * 0.05, 1)));
+  const step = 0.1 * n2(Math.round(a * 3) * 3.7, Math.round(y * 0.42 + a) * 1.9);
+  return body * (faces + step + 0.1 * fbm(n1, a * 1.5, y * 0.12, 2));
+}
+const needleShift = (h: number): [number, number] => [0.9 * n1(h * 5, 7), 0.6 * n1(h * 5, 17)];
+
 function drawAiguille(detail: number): Drawing {
   const mesh = emptyMesh();
   const b = new StrokeBuilder();
-  const span = NEEDLE.top - NEEDLE.base;
-  // Slender above, with a shoulder; the plinth runs out into the valley.
-  const radius = (h: number, a: number, y: number) => {
-    const up = (y - NEEDLE.base) / span;
-    const body = needleGirth(up);
-    // Flat granite faces meeting in edges, split by a few long cracks.
-    const faces = 0.8 + 0.2 * Math.abs(Math.cos(a * 2.5 + 0.8 * n1(y * 0.05, 1)));
-    const step = 0.1 * n2(Math.round(a * 3) * 3.7, Math.round(y * 0.42 + a) * 1.9);
-    return body * (faces + step + 0.1 * fbm(n1, a * 1.5, y * 0.12, 2));
-  };
-  const shift = (h: number): [number, number] => [0.9 * n1(h * 5, 7), 0.6 * n1(h * 5, 17)];
   const snowOf = (p: Vec3, n: Vec3) => -0.75 + 1.15 * Math.max(0, n[1]) + 0.55 * fbm(n2, p[0] * 0.3, p[1] * 0.22, 2);
-  const point = column(mesh, { ...NEEDLE, from: NEEDLE.base, to: NEEDLE.top }, Math.round(150 / detail), Math.round(44 / detail), radius, shift, (p, n) => [snowOf(p, n), 0, 0]);
+  const point = column(mesh, { ...NEEDLE, from: NEEDLE.base, to: NEEDLE.top }, Math.round(150 / detail), Math.round(44 / detail), needleRadius, needleShift, (p, n) => [snowOf(p, n), 0, 0]);
   inkColumn(b, point, Math.round(1500 / detail), 0.018, 0.075, (p, n) => isRock(snowOf(p, n)));
   // Long cracks: what makes granite read as granite.
   for (let i = 0; i < 26; i++) {
@@ -130,35 +129,29 @@ function drawAiguille(detail: number): Drawing {
   return { surface: toSurface(mesh), strokes: b.build() };
 }
 
-/** Three climbers up its edge, against the sky, and the
- *  rope between them. Drawn at rest; the scene moves them a little. */
-export function drawRopeTeam(): StrokeArrays {
-  const b = new StrokeBuilder();
-  const at = (y: number): Vec3 => {
-    const up = (y - NEEDLE.base) / (NEEDLE.top - NEEDLE.base);
-    const r = needleGirth(up) * 0.98;
-    return [NEEDLE.x - 1 + 0.9 * n1(up * 5, 7), y, NEEDLE.z + 0.6 * n1(up * 5, 17) + r];
-  };
-  const team = [8.3, 12.6, 16.6].map(at);
-  team.forEach((p, i) => {
-    for (const l of climbPose(0.17 + i * 0.31)) {
-      if (l.lamp) continue;
-      const place = ([x, y]: readonly [number, number]): Vec3 => [p[0], p[1] + y * 2.3, p[2] - (x - 0.18) * 2.3];
-      const w = Math.max(0.13, 4 * Math.max(...l.radius));
-      const [from, to] = [place(l.from), place(l.to)];
-      if (Math.hypot(to[2] - from[2], to[1] - from[1]) < 0.02) to[1] += 0.03;
-      b.add([from, [p[0], (from[1] + to[1]) / 2, (from[2] + to[2]) / 2], to], [0, 0, 1], { width: [w, w, w * 0.8], alpha: 1 });
-    }
-  });
-  for (let i = 0; i < 2; i++) {
-    const [lo, hi] = [team[i], team[i + 1]];
-    const rope = Array.from({ length: 11 }, (_, k): Vec3 => {
-      const t = k / 10;
-      return [lerp(lo[0], hi[0], t), lerp(lo[1] + 1.1, hi[1] + 1, t), lerp(lo[2], hi[2], t) + 0.45 * Math.sin(Math.PI * t)];
+/** The skyline of the aiguille at height `y`, on the side `out`: the drawn
+ *  mesh's own rows and columns, so what is on it touches it. */
+export function needleEdge(y: number, out: Vec3): Vec3 {
+  const [rows, cols] = [150, 44];
+  const row = ((y - NEEDLE.base) / (NEEDLE.top - NEEDLE.base)) * rows;
+  const at = (j: number): Vec3 => {
+    const [h, high] = [j / rows, lerp(NEEDLE.base, NEEDLE.top, j / rows)];
+    const [sx, sz] = needleShift(h);
+    const ring = Array.from({ length: cols }, (_, i): Vec3 => {
+      const a = Math.PI * 2 * (1 - i / cols);
+      const r = needleRadius(h, a, high);
+      return [NEEDLE.x + sx + Math.cos(a) * r, high, NEEDLE.z + sz + Math.sin(a) * r];
     });
-    b.add(rope, [0, 0, 1], { width: rope.map(() => 0.06), alpha: 1 });
-  }
-  return b.build();
+    return ring.reduce((m, p) => (p[0] * out[0] + p[2] * out[2] > m[0] * out[0] + m[2] * out[2] ? p : m));
+  };
+  return lerp3(at(Math.floor(row)), at(Math.floor(row) + 1), row % 1);
+}
+
+/** The two climbers up its edge, against the sky (aiguillePair.ts). */
+export function drawRopeTeam(): StrokeArrays {
+  // Across the view from where P2 is climbed.
+  const out = normalize3([-NEEDLE.z, 0, NEEDLE.x]);
+  return drawAiguillePair((y) => needleEdge(y, out), out);
 }
 
 function drawDagger(detail: number): Drawing {

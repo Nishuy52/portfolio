@@ -197,16 +197,14 @@ export function FirstPersonGround({
   );
 }
 
-/** The climbers on the aiguille: they gain a little height as the reader
- *  does, and are still when the page is. */
+/** The two climbers on the aiguille: they stay at their anchor and on their
+ *  holds. */
 function RopeTeam({ material }: { material: ReturnType<typeof createStrokeMaterial> }) {
   const mesh = useRef<Mesh>(null);
   const geometry = useMemo(() => createStrokeGeometry(drawRopeTeam()), []);
   useEffect(() => () => geometry.dispose(), [geometry]);
   useFrame(() => {
-    const j = getJourney();
-    mesh.current!.visible = groundInView(j).aiguille;
-    mesh.current!.position.y = (j.eye[1] - 8.4) * 0.8;
+    mesh.current!.visible = groundInView(getJourney()).aiguille;
   });
   return <mesh ref={mesh} name="rope-team" geometry={geometry} material={material} renderOrder={ORDER.ground + 3} frustumCulled={false} />;
 }
