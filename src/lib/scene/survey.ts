@@ -51,6 +51,36 @@ function axis(step: number, denseNeg: number, densePos: number, max: number): Fl
   return Float32Array.from([...neg.map((v) => -v), 0, ...halfAxis(step, densePos, max, 1.16)]);
 }
 
+/** Whether the quad with its first corner at `i` is split from there: along
+ *  its flatter diagonal, so that crests stay sharp. */
+export function isSplitFromCorner({ height, nx }: Survey, i: number): boolean {
+  return Math.abs(height[i] - height[i + nx + 1]) < Math.abs(height[i + 1] - height[i + nx]);
+}
+
+/** The ground as it is drawn: the flat faces of the grid, which cut off what
+ *  is sharper than its spacing. What lies on the wide mountain lies on this. */
+export function drawnTerrain(s: Survey): Terrain {
+  const cell = (axis: Float32Array, v: number): [number, number] => {
+    let [lo, hi] = [0, axis.length - 1];
+    while (hi - lo > 1) {
+      const mid = (lo + hi) >> 1;
+      if (axis[mid] <= v) lo = mid;
+      else hi = mid;
+    }
+    return [lo, clamp01((v - axis[lo]) / (axis[hi] - axis[lo]))];
+  };
+  return {
+    heightAt: (x, z) => {
+      const [k, u] = cell(s.xs, x);
+      const [j, v] = cell(s.zs, z);
+      const i = j * s.nx + k;
+      const [a, b, c, d] = [s.height[i], s.height[i + 1], s.height[i + s.nx], s.height[i + s.nx + 1]];
+      if (isSplitFromCorner(s, i)) return v > u ? a + (c - a) * v + (d - c) * u : a + (b - a) * u + (d - b) * v;
+      return u + v < 1 ? a + (b - a) * u + (c - a) * v : d + (c - d) * (1 - u) + (b - d) * (1 - v);
+    },
+  };
+}
+
 export function surveyTerrain(terrain: Terrain, step: number): Survey {
   const xs = axis(step, 175, 175, TERRAIN_SIZE / 2);
   const zs = axis(step, 50, 215, TERRAIN_SIZE / 2);

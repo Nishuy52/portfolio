@@ -6,7 +6,7 @@
 import type { Vec3 } from "./math";
 import { type InkDetail, drawMountainInk } from "./mountainInk";
 import { type StrokeArrays, StrokeBuilder } from "./strokes";
-import { type Survey, surveyTerrain } from "./survey";
+import { type Survey, drawnTerrain, isSplitFromCorner, surveyTerrain } from "./survey";
 import { WIDE_LIGHT, firstLightAt } from "./sun";
 import { type Terrain, createTerrain } from "./terrain";
 import { type Trail, type TrailTrace, keyOf, traceTrail, trailFrom } from "./trail";
@@ -34,7 +34,7 @@ export interface MountainDrawing {
 export function drawMountain(terrainStep: number, detail: InkDetail): MountainDrawing {
   const terrain = createTerrain();
   const survey = surveyTerrain(terrain, terrainStep);
-  const trace = traceTrail(terrain);
+  const trace = traceTrail(drawnTerrain(survey));
   const trail = trailFrom(trace);
   return {
     surface: { ...surveySurface(survey), firstLight: firstLightOn(survey, terrain) },
@@ -59,8 +59,7 @@ function surveySurface(s: Survey): Surface {
   for (let j = 0, o = 0; j < s.nz - 1; j++) {
     for (let k = 0; k < s.nx - 1; k++, o += 6) {
       const i = j * s.nx + k;
-      // Split each quad along its flatter diagonal: crests stay sharp.
-      const flip = Math.abs(s.height[i] - s.height[i + s.nx + 1]) < Math.abs(s.height[i + 1] - s.height[i + s.nx]);
+      const flip = isSplitFromCorner(s, i);
       index.set(
         flip
           ? [i, i + s.nx, i + s.nx + 1, i, i + s.nx + 1, i + 1]
