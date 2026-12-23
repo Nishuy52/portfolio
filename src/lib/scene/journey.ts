@@ -170,7 +170,7 @@ export function scheduleOf(layout: RouteLayout): Schedule {
   const [b0, b1, t0, t1, l0, l1, l2, l3] = split(cards.p3.back, items[0][0], 0.09, 0.21, 0.23, 0.47, 0.44, 0.6, 0.67, 0.89);
   place("simul-glacier", b0, b1);
 
-  const [atScramble, midScramble, atUpperWall, q0, q1] = split(items[items.length - 1][1], cards.p4.out, 0.26, 0.42, 0.6, 0.71, 0.95);
+  const [atScramble, midScramble, atUpperWall, q0, q1] = split(items[items.length - 1][1], cards.p4.out, 0.22, 0.42, 0.63, 0.8, 0.96);
   place("p4-protection", q0, q1);
   upTo("p4-belay", cards.p4.back, "p5-protection", cards.p5.out);
 
@@ -212,7 +212,7 @@ const DEG = Math.PI / 180;
 /** Looking up the wall; out over the valley; over the glacier to the
  *  mountain; up the scramble; along the crest; at the last belay, and from
  *  there at the summit. */
-const PITCH = { wall: 5 * DEG, out: -12 * DEG, sunrise: -5 * DEG, lip: -20 * DEG, snow: 1 * DEG, scramble: 13 * DEG, foot: 12 * DEG, crest: -9 * DEG, belay: 3 * DEG, summit: 21 * DEG } as const;
+const PITCH = { wall: 5 * DEG, out: -12 * DEG, sunrise: -5 * DEG, lip: -20 * DEG, snow: 1 * DEG, scramble: 17 * DEG, foot: 19 * DEG, crest: -9 * DEG, belay: 3 * DEG, summit: 21 * DEG } as const;
 /** The summit stands clear in the middle then, over the card and left of
  *  the flake. */
 const SUMMIT_TURN = 3 * DEG - Math.atan2(SUMMIT.x, SUMMIT.s - BELAY_AT);
@@ -221,7 +221,7 @@ const RIDGE_EYE = CLIMBER_EYE;
 /** Height of the eye on the glacier and the scramble, and how much further
  *  up the climber looks as it steepens. By distance from the lip. */
 const snowEye = (d: number) => wayHeightAt(-d) + EYE_HEIGHT;
-const steepening = (d: number) => 9 * DEG * smoothstep(12, 44, d) * smoothstep(SCRAMBLE.to + 0.2, SCRAMBLE.to - 2.4, d);
+const steepening = (d: number) => 13 * DEG * smoothstep(12, 44, d) * smoothstep(SCRAMBLE.to + 0.2, SCRAMBLE.to - 2.4, d);
 
 /** The eye on the ridge, stage metres. */
 const ridgeEye = (s: number, side = 0, down = 0): Vec3 => fromRidge([crestX(s) + side, crestHeightAt(s) + RIDGE_EYE - down, -s]);

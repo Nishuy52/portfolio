@@ -355,6 +355,10 @@ void main() {
   // Thinner than a pixel: keep one pixel and fade instead.
   float widthPx = max(px * (0.4 + 0.6 * gate), 1.0);
   vAlpha = aInfo.w * gate * yields * min(1.0, px / (0.8 * uDpr));
+#ifdef FINE_FROM
+  // From across the glacier only the bold lines of the wall are drawn.
+  vAlpha *= smoothstep(FINE_FROM, FINE_FROM * 3.2, px / uDpr);
+#endif
 #ifdef MARK
   // Drawn on the map, not on the ground: gone before it is walked on.
   vAlpha *= smoothstep(18.0, 60.0, dist);
@@ -473,7 +477,7 @@ export type Subject = "wide" | "wall" | "ground" | "scenery" | "climber";
 /** First-person groups are scaled: haze distances below are world units. */
 const LOOK = {
   wide: { SNOW_WOBBLE: "0.5", ICE_LIT: "0.3", TONE_EDGE: "0.07", PRESS_SCALE: "0.12", NUDGE: "0.6", MAX_PX: "3.4", LIGHT_EDGE: "0.03", GLOW_FROM: "-0.45" },
-  wall: { STAGE: "", FADE: "uStage", PATCH: "", HAZE_FROM: "350", GRAIN: "9.0", SNOW_WOBBLE: "0.12", ICE_LIT: "0.75", TONE_EDGE: "0.025", PRESS_SCALE: "2.2", FIRST_LIGHT: "0.19 - 0.0095 * position.y", LIGHT_EDGE: "0.014", GLOW_FROM: "-0.1", NUDGE: "0.05", MAX_PX: "6.5" },
+  wall: { STAGE: "", FADE: "uStage", PATCH: "", HAZE_FROM: "350", GRAIN: "9.0", SNOW_WOBBLE: "0.12", ICE_LIT: "0.75", TONE_EDGE: "0.025", PRESS_SCALE: "2.2", FIRST_LIGHT: "0.19 - 0.0095 * position.y", LIGHT_EDGE: "0.014", GLOW_FROM: "-0.1", NUDGE: "0.05", MAX_PX: "6.5", FINE_FROM: "0.45" },
   ground: { STAGE: "", FADE: "uStage", PATCH: "", HAZE_FROM: "350", GRAIN: "1.6", SNOW_WOBBLE: "0.3", ICE_LIT: "0.5", TONE_EDGE: "0.05", PRESS_SCALE: "0.9", FIRST_LIGHT: "0.19 - 0.0095 * position.y", LIGHT_EDGE: "0.014", GLOW_FROM: "-0.1", NUDGE: "0.1", MAX_PX: "9.0" },
   scenery: { STAGE: "", FADE: "uStage", HAZE_FROM: "760", GRAIN: "0.012", SNOW_WOBBLE: "0.5", ICE_LIT: "0.3", TONE_EDGE: "0.08", PRESS_SCALE: "0.1", NUDGE: "14.0", MAX_PX: "2.6", LIGHT_EDGE: "0.02", GLOW_FROM: "-0.25" },
   climber: { STAGE: "", FADE: "uClimber", HAZE_FROM: "0", GRAIN: "14.0", SNOW_WOBBLE: "0.0", ICE_LIT: "0.5", TONE_EDGE: "0.05", PRESS_SCALE: "4.0", FIRST_LIGHT: "0.0", LIGHT_EDGE: "0.014", GLOW_FROM: "-0.1", NUDGE: "0.012", MAX_PX: "9.0", CLIMBER: "" },

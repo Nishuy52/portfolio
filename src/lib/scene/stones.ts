@@ -79,3 +79,75 @@ export function inkSolid(b: StrokeBuilder, rings: readonly Vec3[][], id: string,
     }
   }
 }
+
+/** Pen work for big flat faces seen from close by: strokes in loose bunches,
+ *  each face with a slant of its own, and a crack or two that wanders down
+ *  it. The edges are heavier than anything on the faces. */
+export function inkFacets(b: StrokeBuilder, rings: readonly Vec3[][], id: string): void {
+  const n = rings[0].length;
+  const seed = [...id].reduce((a, c) => (a * 31 + c.charCodeAt(0)) | 0, 11);
+  const mix = (p: Vec3, q: Vec3, t: number) => p.map((v, c) => lerp(v, q[c], t)) as Vec3;
+  const levels = rings.length - 1;
+  for (let k = 0; k < n; k++) {
+    const q = (k + 1) % n;
+    const side = rings.map((r) => Math.hypot(r[q][0] - r[k][0], r[q][2] - r[k][2]));
+    const size = Math.max(...side);
+    const mid = Math.floor(levels / 2);
+    const out = facetNormal(rings[mid][k], rings[mid][q], rings[mid + 1][q]);
+    const before = facetNormal(rings[mid][(k + n - 1) % n], rings[mid][k], rings[mid + 1][k]);
+    if (out[0] * before[0] + out[1] * before[1] + out[2] * before[2] < 0.985) {
+      const edge = rings.map((r) => r[k]).reverse();
+      b.add(edge, normalize3([out[0] + before[0], 0.1, out[2] + before[2]]), { width: edge.map((_, i) => 0.005 + 0.006 * hash01(seed + k, i, SEED)), alpha: 0.95 });
+    }
+    b.add([rings[levels][k], mix(rings[levels][k], rings[levels][q], 0.5), rings[levels][q]], [0, 0.8, 0.6], { width: [0.006, 0.01, 0.005], alpha: 0.95 });
+    if (size < 0.06) continue;
+    // Heights along the face, metres, to space the pen evenly.
+    const heights = rings.map((r) => (r[k][1] + r[q][1]) / 2);
+    const [low, high] = [heights[0], heights[levels]];
+    const at = (x: number, y: number): Vec3 | null => {
+      const j = Math.min(levels - 1, Math.max(0, heights.findIndex((h) => h > y) - 1));
+      const across = x / side[j];
+      if (y < low || y > high || across < 0.02 || across > 0.98) return null;
+      const t = clamp((y - heights[j]) / Math.max(1e-6, heights[j + 1] - heights[j]), 0, 1);
+      const p = mix(mix(rings[j][k], rings[j][q], across), mix(rings[j + 1][k], rings[j + 1][q], across), t);
+      return p.map((v, c) => v + out[c] * 0.004) as Vec3;
+    };
+    const draw = (pts: (Vec3 | null)[], width: number | ((i: number) => number), rank?: number) => {
+      const run = pts.filter((p): p is Vec3 => p !== null);
+      if (run.length > 1) b.add(run, out, { width: typeof width === "number" ? width : run.map((_, i) => width(i)), rank, alpha: 0.9 });
+    };
+    const slant = 1.25 + 0.7 * (hash01(seed, k + 3, SEED) - 0.5);
+    const bunches = Math.min(190, Math.round(46 * size * (high - low) + 2));
+    for (let i = 0; i < bunches; i++) {
+      const r = (m: number) => hash01(seed + 57 * k, i * 40 + m, SEED);
+      const [x0, y0] = [size * r(1), lerp(low, high, r(2))];
+      const angle = slant + 0.35 * (r(3) - 0.5);
+      const [dx, dy] = [Math.cos(angle), -Math.sin(angle)];
+      const lines = 2 + Math.floor(7 * r(4) ** 1.5);
+      const long = 0.06 + 0.32 * r(5) ** 2;
+      const gap = 0.012 + 0.02 * r(6);
+      for (let m = 0; m < lines; m++) {
+        const reach = long * (0.45 + 0.8 * r(10 + m));
+        const [x, y] = [x0 + m * gap * -dy + 0.02 * (r(20 + m) - 0.5), y0 + m * gap * dx + 0.05 * (r(30 + m) - 0.5)];
+        draw([0, 0.5, 1].map((t) => at(x + dx * reach * t, y + dy * reach * t)), 0.0026 + 0.003 * r(7), 1.1 * r(8) - 0.5);
+      }
+    }
+    // Cracks: from an edge or the top, down and across.
+    for (let c = 0; c < (size > 0.22 ? 2 : 0); c++) {
+      const r = (m: number) => hash01(seed + 91 * k + c, m + 300, SEED);
+      let [x, y] = [size * (0.2 + 0.6 * r(1)), lerp(lerp(low, high, 0.55), high, r(2))];
+      const drift = (r(3) - 0.5) * 0.9;
+      const pts: (Vec3 | null)[] = [];
+      const steps = 9 + Math.floor(8 * r(4));
+      for (let m = 0; m < steps; m++) {
+        pts.push(at(x, y));
+        // A kink sideways now and then, where it meets a joint.
+        const step = 0.05 + 0.07 * r(10 + m);
+        const turn = drift + 0.9 * (r(30 + m) - 0.5) + (r(50 + m) > 0.84 ? 1.2 * Math.sign(r(70 + m) - 0.5) : 0);
+        [x, y] = [x + Math.sin(turn) * step, y - Math.cos(turn) * step];
+        if (m === 4 && r(5) > 0.4) draw([at(x, y), at(x + 0.05, y - 0.06), at(x + 0.07, y - 0.15)], 0.003);
+      }
+      draw(pts, (i) => (0.0035 + 0.005 * r(90 + i)) * Math.min(1, (steps - i) / 4));
+    }
+  }
+}

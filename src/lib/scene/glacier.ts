@@ -205,7 +205,9 @@ export function drawGlacier(face: Face, detail: number): Drawing {
     const back = (q: number) => edge + Math.max(roundsOver(x) + 0.06 * (q + 1), ledge[q] * rockyFor(x));
     if (k < start) return back(k - over.length);
     const from = back(ledge.length - 1);
-    return lerp(from, SCRAMBLE.to + 1.6 + recede(x), ((k - start + 1) / rows) ** 1.1);
+    // As far as the faces behind, which stand further back beside the wall.
+    const behind = 0.4 * Math.max(0, Math.min(11, Math.abs(x) - 3));
+    return lerp(from, SCRAMBLE.to + 1.6 + recede(x) + behind, ((k - start + 1) / rows) ** 1.1);
   };
   const rowsOf = new Map<number, number[]>();
   const column = (i: number) => {
@@ -310,42 +312,32 @@ export function drawGlacier(face: Face, detail: number): Drawing {
     cell: 0.95, tall: 0.85, shear: 0.15, wide: 24, high: SCRAMBLE.to - SCRAMBLE.from + 6, width: 0.024, seed: SEED + 5,
     at: (x, q) => lay(x, SCRAMBLE.from - 5 + q + recede(x), 0.025),
     normal: (x, q) => slope(x, SCRAMBLE.from - 5 + q + recede(x)),
-    keep: (x, q) => Math.abs(x) > 2.4 && rockAt(x, -(SCRAMBLE.from - 5 + q + recede(x))) > 0.5,
+    keep: (x, q) => rockAt(x, -(SCRAMBLE.from - 5 + q + recede(x))) > 0.5,
   });
-  // Up the middle it is broken into steps: blocks bedded in the slope, each
-  // with a flat top to stand on and a face below it.
-  const ROWS = 9;
-  for (let j = 0; j < ROWS; j++) {
-    const count = 9;
-    for (let i = 0; i < count; i++) {
-      const id = 700 + j * count + i;
-      const r = (k: number) => hash01(id, k, SEED + 12);
-      const x = ((i + 0.5 + 0.5 * (j & 1) + 0.8 * (r(1) - 0.5)) / count - 0.55) * 6.4;
-      const d = lerp(SCRAMBLE.from + 0.3, SCRAMBLE.to + 0.1, (j + 0.8 * r(2)) / (ROWS - 1)) + recede(x);
-      if (rockAt(x, -d) < 0.45) continue;
-      const [wide, deep] = [0.48 + 0.95 * r(3) ** 1.6, 0.6 + 0.4 * r(4)];
-      const top = heightAt(x, d) + 0.03 + 0.12 * r(5) * smoothstep(0.5, 1.3, Math.abs(x));
-      const turn = 1.1 * (r(6) - 0.5);
-      const [cs, sn] = [Math.cos(turn), Math.sin(turn)];
-      const [tilt, lean] = [0.36 * (r(7) - 0.5), 0.3 * (r(8) - 0.3)];
-      const corners = FOOTPRINTS[Math.floor(FOOTPRINTS.length * r(10))].map(([p, q], k) => {
-        const jag = 0.8 + 0.4 * r(20 + k);
-        return [p * wide * jag, q * deep * jag] as const;
-      });
-      const tall = 0.95;
-      const rings = [0, 0.3, 0.6, 0.93, 1].map((t) =>
-        // Anticlockwise from above, a little narrower at the top.
-        corners.map(([p, q], k): Vec3 => {
-          const girth = 1.1 - 0.14 * t - (t === 1 ? 0.05 * r(30 + k) : 0);
-          const [a, c] = [p * girth, q * girth];
-          return [x + a * cs - c * sn, top - tall * (1 - t) + (tilt * a - lean * c) * t - 0.03 * r(40 + k) * t, -d + a * sn + c * cs];
-        }),
-      );
-      const crown = rings[4];
-      const mid = [0, 1, 2].map((c) => crown.reduce((sum, p) => sum + p[c], 0) / crown.length) as Vec3;
-      addSolid(rings, mid, mesh, r(9) > 0.86, true);
-      inkSolid(b, rings, `step-${id}`);
-    }
+  // Up the middle it is broken rock: blocks of every size bedded in the
+  // slope, tipped and split, with snow and rubble between them.
+  for (let i = 0; i < 230; i++) {
+    const r = (k: number) => hash01(i, k + 700, SEED + 12);
+    const big = i < 46 ? 1 : i < 110 ? 0.5 : 0.22;
+    const x = (r(1) - 0.5) * (6.4 + 1.6 * big);
+    const d = lerp(SCRAMBLE.from - 0.6, SCRAMBLE.to + (big === 1 ? 0 : 0.7), r(2) ** 0.85) + recede(x);
+    const w = big * (0.55 + 0.75 * r(3));
+    const size: Vec3 = [w * (0.8 + 0.7 * r(4)), w * (0.7 + 0.6 * r(5)), w * (0.8 + 0.5 * r(6))];
+    const s = boulder([0, 0, 0], size, 900 + i);
+    // Bedded: tipped with the slope or against it, a good half of it buried.
+    const [tip, roll, turn] = [0.75 * (r(7) - 0.35), 0.9 * (r(8) - 0.5), 6.28 * r(9)];
+    const [y0, up] = [heightAt(x, d), 0.1 + 0.13 * r(10)];
+    const place = (p: Vec3): Vec3 => {
+      const [ct, st] = [Math.cos(turn), Math.sin(turn)];
+      const [a, c, e] = [p[0] * ct - p[2] * st, p[1] - size[1] * 0.75, p[0] * st + p[2] * ct];
+      const [a1, c1] = [a * Math.cos(roll) - c * Math.sin(roll), a * Math.sin(roll) + c * Math.cos(roll)];
+      const [c2, e2] = [c1 * Math.cos(tip) - e * Math.sin(tip), c1 * Math.sin(tip) + e * Math.cos(tip)];
+      // Where the climber's feet go nothing stands high.
+      return [x + a1, y0 + Math.min(c2 + up * big * 1.6, 0.16 + 0.6 * smoothstep(0.5, 1.6, Math.abs(x - GLACIER_WAY.x(d)))), -d + e2];
+    };
+    const rings = s.rings.map((ring) => ring.map(place));
+    addSolid(rings, place(s.tip), mesh, r(11) > 0.8, true);
+    inkSolid(b, rings, `rock-${i}`, big === 1 ? 1.5 : 1);
   }
   // Loose blocks to either side of the way up.
   for (let i = 0; i < 40; i++) {
@@ -451,14 +443,6 @@ export function drawGlacier(face: Face, detail: number): Drawing {
   }
   return { surface: toSurface(mesh), strokes: b.build() };
 }
-
-/** Outlines of the blocks of the scramble, +y towards the climber. */
-const FOOTPRINTS: readonly (readonly (readonly [number, number])[])[] = [
-  [[0.5, 0.5], [0.46, -0.5], [-0.5, -0.5], [-0.46, 0.42]],
-  [[0.52, 0.1], [0.4, -0.5], [-0.46, -0.5], [-0.5, 0.45], [0.26, 0.56]],
-  [[0.5, 0.4], [0.42, -0.5], [-0.5, -0.4], [-0.52, 0.05], [-0.3, 0.55]],
-  [[0.5, 0.2], [0.3, -0.5], [-0.4, -0.5], [-0.54, 0.1], [-0.2, 0.5], [0.3, 0.54]],
-];
 
 /* ---------- the walk ---------- */
 

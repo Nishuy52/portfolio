@@ -5,12 +5,13 @@ import { FACE_V, WALL_BREAK, WALL_TOP } from "./face";
 import type { Journey } from "./journey";
 import type { LandmarkId } from "./landmarks";
 
-export type GroundSet = "scenery" | "glacier" | "massif" | "ridge" | LandmarkId;
+export type GroundSet = "scenery" | "foot" | "glacier" | "massif" | "ridge" | LandmarkId;
 
 /** The lip of a wall can be in view from this far below it. */
 const LIP_IN_VIEW = 3.2;
 /** And the foot of the upper one from this far above it. */
 const FOOT_IN_VIEW = 7;
+const GROUND_IN_VIEW = 7.5;
 
 export function groundInView({ ground, eye, turn }: Readonly<Journey>) {
   const onWall = ground === "lower-wall" || ground === "upper-wall";
@@ -21,6 +22,8 @@ export function groundInView({ ground, eye, turn }: Readonly<Journey>) {
   return {
     // Squarely at the wall there is nothing else in the frame.
     scenery: !onWall || turn !== 0 || lipShows,
+    // The ground at the foot, until the climber is well above it.
+    foot: ground === "lower-wall" && eye[1] < GROUND_IN_VIEW,
     // Behind the climber on the upper wall, and below the ridge.
     glacier: ground === "glacier" || (ground === "lower-wall" && lipShows) || (ground === "upper-wall" && turn !== 0) || footShows || ground === "ridge",
     massif: ground === "glacier" || lipShows || footShows || (ground === "upper-wall" && turn !== 0) || ground === "ridge",

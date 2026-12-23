@@ -17,7 +17,7 @@ import { type Vec3, clamp01, lerp, normalize3, smoothstep } from "./math";
 import { fbm, hash01, makeNoise2D, ridged } from "./noise";
 import type { Drawing } from "./scenery";
 import { addGrid, addSolid, emptyMesh, middleOf, spreadAxis, toSurface } from "./solids";
-import { type Stone, boulder, inkSolid } from "./stones";
+import { type Stone, boulder, inkFacets, inkSolid } from "./stones";
 import { addSheet, indexIn } from "./sheet";
 import { StrokeBuilder } from "./strokes";
 
@@ -328,9 +328,10 @@ function lastFlake(): Solid {
     { x: 0.02, z: -d, up: 0.92, foot: 0, in: 0 },
     { x: -w + 0.03, z: -d, up: 0.74, foot: -0.16, in: -0.2 },
     { x: -w, z: d * 0.35, up: 0.72, foot: -0.2, in: -0.21 },
-    { x: -w + 0.07, z: d, up: 0.78, foot: -0.14, in: -0.2 },
-    { x: -0.06, z: d, up: 1, foot: 0, in: 0.02 },
-    { x: w * 0.42, z: d, up: 0.86, foot: 0.08, in: 0.1 },
+    // Its front is three faces, which meet at two edges.
+    { x: -w + 0.07, z: d * 0.75, up: 0.78, foot: -0.14, in: -0.2 },
+    { x: -0.1, z: d * 1.4, up: 1, foot: -0.02, in: -0.05 },
+    { x: w * 0.5, z: d * 0.8, up: 0.84, foot: 0.12, in: 0.13 },
   ];
   // Few courses: its faces are planes, and only the edges are chipped.
   const below = [DEEP, -2.2, -1.35, -BELAY_FLAKE.root, -0.3];
@@ -755,7 +756,8 @@ export function drawRidge(ridge: Ridge, detail: number): Drawing {
 
   for (const { id, rings, tip, crisp } of stonesOf(ridge.solids)) {
     addSolid(rings, tip, mesh, id.startsWith("stone") && hash01(Math.round(tip[2] * 10), 3, SEED) > 0.5, crisp);
-    inkSolid(b, rings, id, 1 + 0.05 * Math.max(0, -tip[2]));
+    if (id.startsWith("last-belay")) inkFacets(b, rings, id);
+    else inkSolid(b, rings, id, 1 + 0.05 * Math.max(0, -tip[2]));
   }
   const surface = toSurface(mesh);
   const strokes = b.build();

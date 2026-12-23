@@ -90,7 +90,7 @@ export function FirstPersonGround({
     const made: { dispose(): void }[] = [];
     const middle = (i: number) => FACE_V.from + (i + 0.5) * CHUNK_HEIGHT;
     const chunks = Array.from({ length: CHUNK_COUNT }, (_, i) => i);
-    const others: GroundSet[] = ["scenery", ...LANDMARKS.map((l) => l.id), "glacier", "massif", "ridge"];
+    const others: GroundSet[] = ["foot", "scenery", ...LANDMARKS.map((l) => l.id), "glacier", "massif", "ridge"];
     let live = true;
     let told = false;
 

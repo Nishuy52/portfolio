@@ -6,7 +6,6 @@
  * decided in the shader. Deterministic.
  */
 
-import { addBlockInk } from "./blockInk";
 import { type Vec3, clamp01, lerp, smoothstep } from "./math";
 import { hash01 } from "./noise";
 import { type StrokeArrays, StrokeBuilder } from "./strokes";
@@ -277,49 +276,6 @@ function addCloseDetail(b: StrokeBuilder, s: Survey, [cx, , cz]: Vec3, coarse: n
   }
 }
 
-/** The rock around the foot of the climb, in blocks like the wall that is
- *  drawn there up close (faceMesh.ts), so that one runs into the other. */
-function addFootBlocks(b: StrokeBuilder, s: Survey, [fx, fy]: Vec3): void {
-  const at = surveySampler(s);
-  const [WIDE, LOW, HIGH] = [19, fy - 9, fy + 21];
-  // Where the slope reaches each height, looking from the front.
-  const [nx, ny] = [77, 61];
-  const depth = new Float32Array(nx * ny);
-  for (let i = 0; i < nx; i++) {
-    const x = fx + lerp(-WIDE, WIDE, i / (nx - 1));
-    let z = 100;
-    for (let j = 0; j < ny; j++) {
-      const y = lerp(LOW, HIGH, j / (ny - 1));
-      while (z > 40 && at.height(x, z) < y) z -= 0.3;
-      depth[j * nx + i] = z;
-    }
-  }
-  const zAt = (x: number, y: number) => {
-    const [u, v] = [clamp01((x - fx + WIDE) / (2 * WIDE)) * (nx - 1), clamp01((y - LOW) / (HIGH - LOW)) * (ny - 1)];
-    const [i, j] = [Math.min(nx - 2, Math.floor(u)), Math.min(ny - 2, Math.floor(v))];
-    const d = (a: number, c: number) => depth[c * nx + a];
-    return lerp(lerp(d(i, j), d(i + 1, j), u - i), lerp(d(i, j + 1), d(i + 1, j + 1), u - i), v - j);
-  };
-  const point = (x: number, y: number): Vec3 => {
-    const z = zAt(fx + x, LOW + y);
-    return [fx + x, at.height(fx + x, z) + 0.05, z + 0.12];
-  };
-  for (const [cell, width] of [[2.1, 0.03], [0.95, 0.014]] as const) {
-    addBlockInk(b, {
-      cell,
-      tall: cell * 1.25,
-      shear: 0.12,
-      wide: WIDE - 0.5,
-      high: HIGH - LOW - 0.5,
-      width,
-      seed: SEED + Math.round(cell * 10),
-      at: point,
-      normal: (x, y) => at.normal(fx + x, zAt(fx + x, LOW + y)),
-      keep: (x, y) => at.snow(fx + x, zAt(fx + x, LOW + y)) < -0.05 && Math.abs(zAt(fx + x + 0.5, LOW + y) - zAt(fx + x - 0.5, LOW + y)) < 2.2,
-    });
-  }
-}
-
 /** `closeUps`: the foot of the climb and the last belay. */
 export function drawMountainInk(survey: Survey, detail: InkDetail, closeUps?: { foot: Vec3; belay: Vec3 }): StrokeArrays {
   const b = new StrokeBuilder();
@@ -330,7 +286,6 @@ export function drawMountainInk(survey: Survey, detail: InkDetail, closeUps?: { 
   if (closeUps) {
     addCloseDetail(b, survey, closeUps.foot, detail.hatchSpacing / 2.4);
     addCloseDetail(b, survey, closeUps.belay, detail.hatchSpacing / 2.4);
-    addFootBlocks(b, survey, closeUps.foot);
   }
   return b.build();
 }

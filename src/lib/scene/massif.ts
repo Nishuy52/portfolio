@@ -170,7 +170,7 @@ export function rockAt(x: number, z: number): number {
   const d = -z - recede(x);
   const on = scrambleAt(x, -z);
   if (on <= 0) return 0;
-  const joined = smoothstep(SCRAMBLE.from + 1.5, SCRAMBLE.to - 1, d) * smoothstep(-0.45, 0.05, fbm(n2, x * 0.3 + 5, d * 0.24, 3));
+  const joined = smoothstep(SCRAMBLE.from + 1.5, SCRAMBLE.to - 1, d) * smoothstep(-0.12, 0.3, fbm(n2, x * 0.45 + 5, d * 0.4, 3));
   return on * Math.max(rib(x, d), joined);
 }
 
@@ -181,7 +181,7 @@ const WALL_Z = -WALL_BREAK.setback;
 const WALL_FOOT = WALL_BREAK.rise + 19.4;
 
 /** How near the climbed wall: 1 around it, 0 clear of it. */
-const nearWall = (x: number) => smoothstep(11, 3.6, Math.abs(x));
+const nearWall = (x: number) => smoothstep(14, 6, Math.abs(x));
 
 /** The faces under the skyline, `h` = 0 at the foot to 1 at the crest. */
 function faceAt(x: number, h: number): Vec3 {
@@ -195,13 +195,13 @@ function faceAt(x: number, h: number): Vec3 {
   const w = nearWall(x);
   // Beside the wall it stands as steep as the wall, just behind its edge;
   // elsewhere it leans back, in ribs and gullies.
-  const beside = WALL_Z - 0.9 + 0.55 * smoothstep(2.6, 3.5, Math.abs(x)) - 0.3 * Math.max(0, Math.abs(x) - 3.7);
+  const beside = WALL_Z - 0.9 - 0.62 * Math.max(0, Math.abs(x) - 3);
   const upright = lerp(beside, crest.z, smoothstep(WALL_TOP - 1.4, WALL_TOP + 1, y) ** 1.6);
   const leaning = lerp(-footD - 0.5, crest.z, 0.72 * h + 0.28 * h ** 3);
   const sway = 0.5 * fbm(n1, y * 0.05, x * 0.02, 2);
   const ribs = 1 - ridged(n1, x * 0.055 + sway, y * 0.008 + 3, 2);
   const flutes = 1 - ridged(n2, x * 0.17 + sway * 1.6, y * 0.02, 2);
-  const free = (1 - w) * smoothstep(0, 0.12, h) * smoothstep(1, 0.86, h);
+  const free = smoothstep(4.5, 9.5, Math.abs(x)) * smoothstep(0, 0.12, h) * smoothstep(1, 0.86, h);
   const cut = free * (9 * ribs + 2.8 * flutes) + (0.12 + 0.5 * free) * (n2(Math.round(x * 0.55 + y * 0.12) * 1.9, Math.round(y * 0.4 - x * 0.15) * 2.7) + 1);
   // Nothing beside the wall stands out in front of it, or it would hide the
   // view from there; lower down the ground may come forward.
@@ -269,7 +269,7 @@ export function drawMassif(detail: number): Drawing {
     const side = r(1) < 0.62 ? MASSIF_X.from : MASSIF_X.to;
     const x = side * r(2) ** 1.5;
     const h = 0.03 + 0.95 * r(3);
-    if (nearWall(x) > 0.98) continue;
+    if (Math.abs(x) < 4) continue;
     const n = normalAt(x, h);
     if (!bare(x, h, n)) continue;
     const tall = skylineAt(x).y - snowHeightAt(x, -SCRAMBLE.to - recede(x));
@@ -286,7 +286,7 @@ export function drawMassif(detail: number): Drawing {
   }
   // The edges of its ribs: the bold lines of the drawing.
   for (let x = MASSIF_X.from + 2; x < MASSIF_X.to - 2; x += 0.6) {
-    if (nearWall(x) > 0.2) continue;
+    if (Math.abs(x) < 5) continue;
     let run: Vec3[] = [];
     let widths: number[] = [];
     let at = x;
@@ -321,7 +321,7 @@ export function drawMassif(detail: number): Drawing {
     const pts: Vec3[] = [];
     const long = 0.05 + 0.2 * r(3);
     for (let k = 0; k <= 8; k++) if (isIce(h - (long * k) / 8)) pts.push(lift(x + 0.12 * n1(k * 0.4, i), h - (long * k) / 8));
-    if (pts.length > 3 && nearWall(x) < 0.98) b.add(pts, [0, 0, 1], { width: 0.03 + 0.05 * r(4) ** 2, alpha: 0.8 });
+    if (pts.length > 3 && Math.abs(x) > 4) b.add(pts, [0, 0, 1], { width: 0.03 + 0.05 * r(4) ** 2, alpha: 0.8 });
   }
   return { surface: toSurface(mesh), strokes: b.build() };
 }

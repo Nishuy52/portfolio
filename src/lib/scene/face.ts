@@ -18,11 +18,11 @@ import { HORNS, type HornForm, type HornShape, createHornForm } from "./horn";
 import { type Ice, createIce } from "./ice";
 import { type Vec3, clamp, clamp01, lerp, normalize3, smoothstep } from "./math";
 import { CRACK_PLACEMENTS, EDGES, ICE_PATCHES, PLACEMENT_REACH } from "./mixedLine";
-import { fbm, hash01, makeNoise2D } from "./noise";
+import { fbm, hash01, makeNoise2D, ridged } from "./noise";
 
 export const FACE_SEED = 7331;
 /** The wall spans u in [-FACE_HALF_WIDTH, FACE_HALF_WIDTH]. */
-export const FACE_HALF_WIDTH = 4.5;
+export const FACE_HALF_WIDTH = 10;
 /** v range of the generated wall; the ground at the foot is v = 0. */
 export const FACE_V = { from: -2, to: 33 } as const;
 /** The wall is climbed in two parts (SPEC §16). Below `v` it stands at
@@ -46,8 +46,8 @@ export function onStage([u, v, w]: Vec3): Vec3 {
 }
 /** Top of the upper wall, stage metres. */
 export const WALL_TOP = FACE_V.to + WALL_BREAK.rise;
-/** The wall ends at u = -ARETE_U and ARETE_U: past them the rock turns away,
- *  and beyond is sky. */
+/** The steep part of the wall ends at u = -ARETE_U and ARETE_U: past them the
+ *  rock turns away, in ribs and gullies, until it runs into the mountain. */
 export const ARETE_U = 3.3;
 
 export type FaceTerrain = "rock" | "mixed" | "ice";
@@ -238,8 +238,8 @@ const BOLT_SITES: readonly { name?: BoltFeature["name"]; u: number; v: number; c
   // and on over the lip.
   { name: "simul-glacier", ...BOLT_AT["simul-glacier"], clearance: 0.18 },
   { u: 0.48, v: 22.7, clearance: 0.15 },
-  { u: 0.34, v: 25.0, clearance: 0.22 },
-  { u: 0.72, v: 25.02, clearance: 0.22 },
+  { u: 0.34, v: 25.0, clearance: 0.12 },
+  { u: 0.72, v: 25.02, clearance: 0.12 },
   { u: -0.55, v: 10.95, clearance: 0.24 },
 ];
 
@@ -445,7 +445,10 @@ export function createFace(seed: number = FACE_SEED): Face {
     if (x < ARETE_U - 0.4) return 0;
     const side = u < 0 ? 0 : 50;
     const past = x - ARETE_U + 0.22 * nRelief(v * 0.45, 31.7 + side) + 0.09 * nRelief(v * 1.9, 5.3 + side);
-    return past > 0 ? 2.4 * past ** 1.5 : 0;
+    if (past <= 0) return 0;
+    // Nothing out there stands in the way of the view past the edge.
+    const ribs = 1 - ridged(nRelief, u * 0.36 + 0.5 * nRelief(v * 0.13, side), v * 0.045 + side, 2);
+    return 0.52 * past + 0.5 * Math.min(1, past) ** 1.5 + 0.035 * past ** 2.6 + 1.7 * ribs * smoothstep(0.2, 2.4, past);
   };
 
   /** Rock that breaks through where the ice ends, at the top of P5. */

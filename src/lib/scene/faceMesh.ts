@@ -41,6 +41,8 @@ const wave = makeNoise2D(SEED);
 /** Strokes stop this far from the centre line; beyond it is never in view
  *  close enough to need them. */
 const INK_HALF_WIDTH = 4.3;
+/** Its joints and hatching go on, thinner, as far as the wall is seen. */
+const RIBS_HALF_WIDTH = 9;
 
 /* ---------- mesh ---------- */
 
@@ -64,7 +66,7 @@ interface Column {
 function columnsAt(face: Face, v: number, step: number): Column[] {
   const near = Math.max(3, Math.round(0.14 / step));
   const between = Math.max(6, Math.round(0.66 / step));
-  const outer = Math.round(1.6 / step);
+  const outer = Math.round(2.9 / step);
   const out: Column[] = [];
   const fill = (a: number, b: number, n: number, bend = 1) => {
     for (let i = 0; i < n; i++) out.push({ u: lerp(a, b, Math.pow(i / n, bend)) });
@@ -77,7 +79,7 @@ function columnsAt(face: Face, v: number, step: number): Column[] {
     const m = h + 0.14;
     // Where the back of the crack starts: straight in, or down a flare.
     const back = Math.max(0.001, Math.min(c.flare / 2, h - 0.0005));
-    fill(prev, c.u - m, k === 0 ? outer : between, k === 0 ? 0.6 : 1);
+    fill(prev, c.u - m, k === 0 ? outer : between, k === 0 ? 0.5 : 1);
     fill(c.u - m, c.u - h - 0.001, near);
     out.push(
       { u: c.u - h - 0.001 },
@@ -90,7 +92,7 @@ function columnsAt(face: Face, v: number, step: number): Column[] {
     fill(c.u + h + 0.001, c.u + m, near);
     prev = c.u + m;
   }
-  fill(prev, FACE_HALF_WIDTH, outer, 1.7);
+  fill(prev, FACE_HALF_WIDTH, outer, 2);
   out.push({ u: FACE_HALF_WIDTH });
   return out;
 }
@@ -276,7 +278,7 @@ function wallLine(
     const off = (hash01(id, i, SEED) - 0.5) * (style.wobble ?? 0.006);
     const u = lerp(from[0], to[0], t) - dv * off;
     const v = lerp(from[1], to[1], t) + du * off;
-    const bare = Math.abs(u) < INK_HALF_WIDTH && face.snowAt(u, v) < -0.03 && face.blankAt(u, v) < 0.5 && face.iceThicknessAt(u, v) < 0.07 && !inCrack(face, u, v);
+    const bare = Math.abs(u) < RIBS_HALF_WIDTH && face.snowAt(u, v) < -0.03 && face.blankAt(u, v) < 0.5 && face.iceThicknessAt(u, v) < 0.07 && !inCrack(face, u, v);
     if (!bare) {
       flush();
       continue;
@@ -304,7 +306,8 @@ function addJoints(b: StrokeBuilder, face: Face, blocks: Block[]): void {
       const len = Math.hypot(e.b[0] - e.a[0], e.b[1] - e.a[1]);
       if (len < 0.05) continue;
       // Some tight joints are left out, so blocks read as larger masses.
-      if (step < 0.04 && hash01(id, 7, SEED) < 0.4) continue;
+      const away = smoothstep(ARETE_U, RIBS_HALF_WIDTH, Math.abs(mid[0]));
+      if ((step < 0.04 && hash01(id, 7, SEED) < 0.4) || hash01(id, 8, SEED) < 0.75 * away) continue;
       // A confident line that runs slightly past the corner.
       const over = (0.015 + 0.04 * hash01(id, 1, SEED)) / len;
       const a: [number, number] = [lerp(e.a[0], e.b[0], -over), lerp(e.a[1], e.b[1], -over)];
@@ -327,6 +330,18 @@ function addJoints(b: StrokeBuilder, face: Face, blocks: Block[]): void {
         );
       }
     }
+  }
+}
+
+/** Long strokes down the ribs to either side, as on the mountain round it. */
+function addFallLines(b: StrokeBuilder, face: Face, from: number, to: number): void {
+  for (let i = 0; i < 130 * (to - from) / 2.5; i++) {
+    const h = (k: number) => hash01(i + Math.round(from * 100) * 3, k, SEED + 77);
+    const u = (h(1) > 0.5 ? 1 : -1) * lerp(ARETE_U + 0.4, RIBS_HALF_WIDTH, h(2));
+    const v = lerp(from, to, h(3));
+    const long = 0.5 + 1.7 * h(4) ** 1.5;
+    const lean = 0.3 * (h(5) - 0.35);
+    wallLine(b, face, [u, v], [u + lean * long, v - long], [Math.sign(u) * 0.5, 0, 0.8], { width: 0.014 + 0.022 * h(6) ** 2, rank: 1.1 * h(7) - 0.25, alpha: 0.9, wobble: 0.03 }, i);
   }
 }
 
@@ -781,14 +796,16 @@ function drawInk(face: Face, from: number, to: number, detail: FaceDetail): Stro
   // The two walls are two drawings: neither runs on over the other.
   const b = new StrokeBuilder(([, v]) => (from < WALL_BREAK.v ? v <= TOP_OUT : v >= WALL_BREAK.v));
   const blocks = new Map<Block, true>();
-  for (let v = from; v < to; v += 0.2) for (let u = -INK_HALF_WIDTH - 0.3; u < INK_HALF_WIDTH + 0.3; u += 0.15) blocks.set(face.blockAt(u, v), true);
+  for (let v = from; v < to; v += 0.2) for (let u = -RIBS_HALF_WIDTH; u < RIBS_HALF_WIDTH; u += 0.15) blocks.set(face.blockAt(u, v), true);
   // A block belongs to the chunk its site is in.
   const own = [...blocks.keys()].filter((q) => q.v0 >= from && q.v0 < to);
   for (const q of own) {
-    addBlockHatching(b, face, q, detail.hatch);
-    addFractures(b, face, q);
+    const out = Math.abs(q.u0) > INK_HALF_WIDTH;
+    addBlockHatching(b, face, q, out ? detail.hatch * 1.9 : detail.hatch);
+    if (!out) addFractures(b, face, q);
   }
   addJoints(b, face, own);
+  addFallLines(b, face, from, to);
   addFeatureLines(b, face, own, from, to);
   addLedges(b, face, from, to);
   addIce(b, face, from, to);

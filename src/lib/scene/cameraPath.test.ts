@@ -102,7 +102,7 @@ beforeAll(() => {
   };
   const ask = <K extends DrawKind>(kind: K, what: DrawJobs[K]["ask"]) => draw({ id: 0, kind, ask: what } as never).answer as DrawJobs[K]["answer"];
   for (let chunk = 0; chunk < CHUNK_COUNT; chunk++) add("wall", ask("chunk", { chunk, detail: { step: 0.06, hatch: 1, grain: 0 } }).surface, onStage);
-  for (const kind of ["glacier", "massif", "ridge"] as const) add(kind, ask(kind, { coarse: 1 }).surface);
+  for (const kind of ["foot", "glacier", "massif", "ridge"] as const) add(kind, ask(kind, { coarse: 1 }).surface);
   for (const { id } of LANDMARKS) add(id, ask("landmark", { id, coarse: 1 }).surface);
 }, 120_000);
 
