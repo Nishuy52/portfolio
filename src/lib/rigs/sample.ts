@@ -9,7 +9,7 @@
  */
 
 import type { RigFrame, SampleRig, StopId } from "./contract";
-import { fromBytes, fromText, handPlayer, type Baked, type HandTrack, type StopFile } from "./pack";
+import { fromBytes, fromText, handPlayer, slideOf, type Baked, type HandTrack, type StopFile } from "./pack";
 
 type File = { HEAD: StopFile; DATA: string };
 export const BAKED: Partial<Record<StopId, () => Promise<File>>> = {
@@ -42,6 +42,7 @@ export async function loadStop(id: StopId): Promise<{ baked: Baked; hands: HandT
 }
 
 interface Loaded {
+  taken: (progress: number) => number;
   baked: Baked;
   sample: (progress: number) => RigFrame;
 }
@@ -53,7 +54,7 @@ export function loadRig(id: StopId): Promise<void> {
   let p = loading.get(id);
   if (!p) {
     p = loadStop(id).then(
-      ({ baked, hands }) => void loaded.set(id, { baked, sample: handPlayer(hands) }),
+      ({ baked, hands }) => void loaded.set(id, { baked, sample: handPlayer(hands), taken: slideOf(baked, "rope") }),
       (e) => {
         loading.delete(id);
         throw e;
@@ -63,6 +64,9 @@ export function loadRig(id: StopId): Promise<void> {
   }
   return p;
 }
+
+/** Metres of rope that have gone past its brake end so far, where the rope is taken in: what the heap grows by. 0 until it is loaded. */
+export const ropeTaken = (id: StopId, progress: number): number => loaded.get(id)?.taken(progress) ?? 0;
 
 /** A loaded stop's frames, or null. For `<StopRig>`. */
 export const loadedStop = (id: StopId): Baked | null => loaded.get(id)?.baked ?? null;

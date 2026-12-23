@@ -14,6 +14,7 @@ import {
   WIDE_FOV,
   cameraPoseAt,
   figureAlpha,
+  iconScale,
   journeyAt,
   lensShift,
   plannedOf,
@@ -24,7 +25,7 @@ import { groundInView, isCovered } from "@/lib/scene/inView";
 import { PARTS, mountainJob } from "@/lib/scene/jobs";
 import { DEFAULT_LAYOUT, segmentAt } from "@/lib/scene/route";
 import { belayHands } from "@/lib/scene/leaderRope";
-import { turnBy } from "@/lib/scene/math";
+import { type Vec3, turnBy } from "@/lib/scene/math";
 import { SECOND_PATH, SECOND_WAY, getRidge } from "@/lib/scene/placements";
 import { NO_STOPS, stopsAt } from "@/lib/scene/stops";
 import { measurePage } from "@/lib/scene/measurePage";
@@ -38,7 +39,7 @@ import { trailFrom } from "@/lib/scene/trail";
 import type { JourneyLayout } from "@/lib/scene/viewMode";
 import { viewerHeight } from "@/lib/scene/scenery";
 import { ClimberCloseUp, type CloseUp } from "./ClimberCloseUp";
-import { ClimberFigure } from "./ClimberFigure";
+import { ClimberFigure, type FigureView } from "./ClimberFigure";
 import { DepthBreak, FirstPersonGround, SCENERY_SCALE } from "./FirstPersonGround";
 import { GearPass } from "./GearPass";
 import { SecondClimber, type SecondView } from "./SecondClimber";
@@ -79,7 +80,7 @@ function sunFor(tod: number, firstPerson: boolean, width: number, height: number
 
 /** The second, while the view pulls back: on the rope that runs from the
  *  Munter at the last belay. */
-function secondNow(): SecondView | null {
+function secondNow(opacity: number): SecondView | null {
   const { journey, stops } = getScene();
   if (journey.second === null) return null;
   const { from, to } = SECOND_WAY;
@@ -89,7 +90,7 @@ function secondNow(): SecondView | null {
     progress: (journey.second - from) / (to - from),
     ropeTo: ropeIn ? [...ropeIn] : getRidge().stance.masterPoint,
     past: belayHands(journey).load,
-    opacity: 1,
+    opacity,
     still: false,
   };
 }
@@ -202,7 +203,10 @@ function Journey({
   const groundBreakRef = useRef<Mesh>(null);
   const standRef = useRef<Group>(null);
   const closeUpRef = useRef<CloseUp>(null);
-  const figureOpacity = useRef(1);
+  const figures = useRef<FigureView>({ opacity: 1, scale: 1, onStage: false, second: null });
+  /** The second is drawn and goes with the leader. */
+  const peopleAlpha = useRef(1);
+  const second = useCallback(() => secondNow(peopleAlpha.current), []);
   // Mutable per-frame state, never React state.
   const state = useRef({
     layout: DEFAULT_LAYOUT,
@@ -375,7 +379,14 @@ function Journey({
     // The two drawings. They change over behind the helmet.
     const { stageAlpha, wide } = pose;
     const seen = groundInView(journey);
-    figureOpacity.current = figureAlpha(pose);
+    const walked = journey.second === null ? null : SECOND_PATH.at(journey.second - SECOND_WAY.from).position;
+    figures.current = {
+      opacity: figureAlpha(pose),
+      scale: iconScale(pose.distance / STAGE_SCALE, journey.frame === "end"),
+      onStage: stageAlpha > 0,
+      second: walked && (walked.map((v, i) => pose.stage[i] + v * STAGE_SCALE) as Vec3),
+    };
+    peopleAlpha.current = pose.wide ? pose.climber : 1;
     const stageGroup = stageRef.current!;
     stageGroup.position.set(...pose.stage);
     stageGroup.visible = stageAlpha > 0;
@@ -414,7 +425,7 @@ function Journey({
         uniforms={uniforms}
         outlinePx={outlinePx}
       />
-      <ClimberFigure trail={trail} uniforms={uniforms} opacity={figureOpacity} />
+      <ClimberFigure trail={trail} uniforms={uniforms} view={figures} />
       <DepthBreak meshRef={stageBreakRef} order={6} />
       <group ref={sceneryRef} name="scenery" scale={SCENERY_SCALE} visible={false} />
       <DepthBreak meshRef={groundBreakRef} order={10} />
@@ -436,7 +447,7 @@ function Journey({
           {groundWanted && <ClimberCloseUp ref={closeUpRef} draftsman={draftsman} uniforms={uniforms} outlinePx={outlinePx} />}
         </group>
         {/* Seen only while the view pulls back from the last belay. */}
-        {groundWanted && <SecondClimber draftsman={draftsman} uniforms={uniforms} outlinePx={outlinePx} view={secondNow} />}
+        {groundWanted && <SecondClimber draftsman={draftsman} uniforms={uniforms} outlinePx={outlinePx} view={second} />}
       </group>
       {groundWanted && <GearPass stageRef={stageRef} quality={config.quality} hands={motion !== "cut" && motion !== "static"} />}
     </group>

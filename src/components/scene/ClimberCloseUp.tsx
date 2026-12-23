@@ -1,18 +1,18 @@
 "use client";
 
-import { type Ref, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
+import { type Ref, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import { useThree } from "@react-three/fiber";
 import type { BufferGeometry, Group, Mesh } from "three";
 import { getTimeOfDay } from "@/lib/timeOfDay";
 import { getJourney } from "@/lib/scene/climbView";
-import type { ClimberPose } from "@/lib/scene/climberModel";
+import { CLIMBER_HEIGHT, type ClimberPose } from "@/lib/scene/climberModel";
 import type { Draftsman } from "@/lib/scene/draftsman";
 import { headlampStrength } from "@/lib/scene/headlamp";
 import type { Party } from "@/lib/scene/party";
-import type { CameraPose } from "@/lib/scene/journey";
+import { type CameraPose, STAGE_SCALE } from "@/lib/scene/journey";
 import { smoothstep } from "@/lib/scene/math";
 import { HeadlampGlow } from "./HeadlampGlow";
-import { type SceneUniforms, createOutlineMaterial, createStrokeGeometry, createStrokeMaterial, createSurfaceGeometry, createWashMaterial } from "./materials";
+import { type SceneUniforms, outlineShare, createOutlineMaterial, createStrokeGeometry, createStrokeMaterial, createSurfaceGeometry, createWashMaterial } from "./materials";
 
 export interface CloseUp {
   /** Put the climber where this frame has them. */
@@ -24,10 +24,10 @@ const ORDER = 17;
 
 /** The headlamps light the rock at the foot of the wall as it is drawn, and
  *  for the reader until they have climbed out of it. */
-function lampStrength(): number {
+function lampStrength(people: number): number {
   const { frame, ground, eye, firstPerson } = getJourney();
   if (frame !== "approach" || ground !== "lower-wall" || firstPerson <= 0) return 0;
-  return headlampStrength(getTimeOfDay()) * smoothstep(3, 1.9, eye[1]);
+  return people * headlampStrength(getTimeOfDay()) * smoothstep(3, 1.9, eye[1]);
 }
 
 /**
@@ -37,11 +37,21 @@ function lampStrength(): number {
  */
 export function ClimberCloseUp({ ref, draftsman, uniforms, outlinePx }: { ref: Ref<CloseUp>; draftsman: Draftsman; uniforms: SceneUniforms; outlinePx: number }) {
   const invalidate = useThree((s) => s.invalidate);
+  const get = useThree((s) => s.get);
   const group = useRef<Group>(null);
   const [drawn, setDrawn] = useState<{ pose: ClimberPose; surface: BufferGeometry; ink: BufferGeometry; inside: Party["inside"] }[]>([]);
+  /** The light comes with the one who carries it. */
+  const people = useRef(1);
+  const lamp = useCallback(() => lampStrength(people.current), []);
+  // Their outline gets finer as they get smaller.
+  const own = useMemo(() => ({ ...uniforms, uDpr: { value: 1 } }), [uniforms]);
+  const live = useRef(own);
+  useEffect(() => {
+    live.current = own;
+  }, [own]);
   const materials = useMemo(
-    () => ({ wash: createWashMaterial(uniforms, "climber"), outline: createOutlineMaterial(uniforms, "climber", outlinePx), strokes: createStrokeMaterial(uniforms, "climber") }),
-    [uniforms, outlinePx],
+    () => ({ wash: createWashMaterial(own, "climber"), outline: createOutlineMaterial(own, "climber", outlinePx), strokes: createStrokeMaterial(own, "climber") }),
+    [own, outlinePx],
   );
   useEffect(() => () => Object.values(materials).forEach((m) => m.dispose()), [materials]);
 
@@ -68,6 +78,10 @@ export function ClimberCloseUp({ ref, draftsman, uniforms, outlinePx }: { ref: R
     show(pose, as) {
       const root = group.current!;
       // At the belay their arm would swing across the view from inside.
+      const { gl, size } = get();
+      const tall = (CLIMBER_HEIGHT * STAGE_SCALE * size.height) / (2 * pose.distance * Math.tan((pose.fov * Math.PI) / 360));
+      live.current.uDpr.value = gl.getPixelRatio() * outlineShare(tall);
+      people.current = pose.wide ? pose.climber : 1;
       root.visible = pose.climber > 0 && (as === "reach" || pose.wide);
       // At the foot they are drawn where they stand (lib/scene/party).
       if (as === "belay") root.position.set(...pose.climberAt);
@@ -84,11 +98,11 @@ export function ClimberCloseUp({ ref, draftsman, uniforms, outlinePx }: { ref: R
         }
       }
     },
-  }), [materials]);
+  }), [materials, get]);
 
   return (
     <>
-      <HeadlampGlow draftsman={draftsman} uniforms={uniforms} strength={lampStrength} />
+      <HeadlampGlow draftsman={draftsman} uniforms={uniforms} strength={lamp} />
       <group ref={group} name="climber-close-up" visible={false}>
         {drawn.map(({ pose, surface, ink, inside }) => (
           <group key={pose} name={pose} userData={inside}>

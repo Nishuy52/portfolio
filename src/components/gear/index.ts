@@ -3,6 +3,7 @@ export { Carabiner, type CarabinerProps } from "./Carabiner";
 export { Cam, type CamProps } from "./Cam";
 export { Nut, type NutProps } from "./Nut";
 export { IceScrew, type IceScrewProps } from "./IceScrew";
+export { GuidePlate } from "./GuidePlate";
 export { BoltHanger } from "./BoltHanger";
 export { AlpineDraw, SportDraw } from "./Draws";
 export { Cordelette, Sling, StitchedSling } from "./Soft";

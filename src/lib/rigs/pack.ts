@@ -285,6 +285,18 @@ export function between(times: readonly number[], progress: number): { a: number
 }
 
 /** Plays a baked stop into arrays it owns; nothing is allocated from frame to frame. */
+/** How far a strand has run along itself since it was first there, metres, by progress. */
+export function slideOf({ head, rows }: Baked, name: string): (progress: number) => number {
+  const at = head.strands.find((s) => s.name === name)?.at;
+  if (at === undefined) return () => 0;
+  const runs = head.times.map((_, i) => rows[i * head.width + at]), first = runs.find((r) => r !== HIDDEN) ?? 0;
+  const by = runs.map((r) => (r === HIDDEN ? 0 : Math.max(0, r - first) / PLACE));
+  return (progress) => {
+    const { a, b, t } = between(head.times, progress);
+    return by[a] + (by[b] - by[a]) * t;
+  };
+}
+
 export class Player {
   readonly items: { shown: boolean; position: Float32Array; turn: Float32Array; params: Float32Array; changed: boolean }[];
   readonly strands: { shown: boolean; points: Float32Array; across: Float32Array | null; slide: number; changed: boolean }[];

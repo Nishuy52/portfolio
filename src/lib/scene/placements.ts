@@ -50,7 +50,7 @@ const LOOKS: Readonly<Record<string, { glance?: Glance; lean?: Lean }>> = {
   "p4-belay": { glance: [[0, 0.1], [0.42, 0.1], [0.6, -0.27], [1, -0.28]], lean: [[-0.07, 0, 0, 0], [0.06, -0.02, 0, -0.16], [0.42, -0.02, 0, -0.16], [0.62, -0.02, -0.1, -0.18]] },
   "p5-protection": { glance: downTo(-0.4) },
   "simul-ridge": { lean: [[-0.16, 0, 0, 0], [0.12, 0.08, -0.22, -0.72], [0.36, 0.08, -0.22, -0.72], [0.47, 0.06, -0.26, -0.84], [0.7, 0.06, -0.26, -0.84], [1, 0.04, -0.08, -0.3]] },
-  "ridge-placement-1": { glance: [[0, -0.5], [0.36, -0.5], [0.64, -0.8], [1, -0.8]], lean: [[0.02, 0, 0, 0], [0.24, 0, -0.12, -0.32], [0.39, 0, -0.14, -0.32], [0.57, 0, -0.68, -0.34]] },
+  "ridge-placement-1": { glance: [[0, -0.5], [1, -0.5]], lean: [[-0.14, 0, 0, 0], [0.05, 0, -0.12, -0.33]] },
   "ridge-placement-2": { lean: [[0.02, 0, 0, 0], [0.3, 0, -0.15, -0.22], [0.56, 0, -0.17, -0.22], [0.8, 0, -0.4, -0.25]] },
   // Up as the cord goes over the flake; the flake and the summit together;
   // then in to the hands, to tie the hitch. Nearer for the throw as well.

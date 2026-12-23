@@ -20,7 +20,7 @@ export type ItemSpec =
   /** `extend` 0 tripled, 1 the full sling. */
   | { kind: "sport-draw" }
   | { kind: "alpine-draw"; extend: number }
-  | { kind: "pulley" | "hanger" }
+  | { kind: "pulley" | "hanger" | "guide-plate" }
   /** A row of stitching. */
   | { kind: "stitch"; length: number };
 

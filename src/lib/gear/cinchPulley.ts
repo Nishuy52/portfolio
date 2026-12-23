@@ -45,12 +45,14 @@ const BAR_R = narrowWrap(STRIP);
 const EYE = { past: 0.009, open: 0.0118, over: 0.0036 };
 /** How far the weight draws the hitch down below the waist. */
 const DIP = 0.012;
+/** Or, on a horn, how far under it the hitch lies, and how far off the rock. */
+const UNDER = 0.055, FLAT = 0.006;
 /** The tail from the hitch down to the locker: long enough for the gate, short enough for nothing to swing. */
 const TAIL = { least: 0.05, most: 0.7 };
 /** How far out from the hitch the sling is fed in, and how far round the rock, as a share of its depth, a hand goes with the end. */
 const FED = 0.22, SIDE = 0.1;
 /** How it hangs from there: how tightly it turns over the hand, and how far it falls before it lies on something. */
-const LOOSE = { bend: 0.03, drop: 0.3 };
+const LOOSE = { bend: 0.045, drop: 0.3 };
 /** How far short of the eye the tail's end is when it has come all the way round. */
 const SHORT = 0.022;
 
@@ -73,6 +75,8 @@ function throughEye(lie: Vec3) {
 interface Tail {
   lie: Vec3;
   width: Vec3;
+  /** Pulled down, the hitch lies on the rock this far under the sling line, its strands running down into it. Left out, it is pulled out. */
+  under?: number;
 }
 
 interface Track {
@@ -97,8 +101,8 @@ function track(rock: readonly Vec2[], open: number, tail: Tail): Track {
     return Math.acos(clamp(vDot(a, b), -1, 1));
   };
   // The strands pull evenly on the hitch at 120 degrees to one another and to the tail.
-  const z = bisect((d) => (2 * Math.PI) / 3 - opening(front + d), 0.0005, 0.3, 24);
-  const hitch: Vec3 = [0, -DIP, front + z];
+  const z = tail.under ? FLAT : bisect((d) => (2 * Math.PI) / 3 - opening(front + d), 0.0005, 0.3, 24);
+  const hitch: Vec3 = [0, -(tail.under ?? DIP), front + z];
   const { points, normals } = wrapOutline(outline, [0, hitch[2]], [0, hitch[2]], 0.004);
   const solid = (p: Vec2): Vec3 => [p[0], 0, p[1]];
   // To the right first, round the back, and in from the left.
@@ -470,7 +474,7 @@ export interface HitchState {
  * the hitch sits, round from +Z towards +X. Null if the sling is too short.
  */
 export function hornHitch(horn: Horn, sling: number, angle = 0): ((progress: number) => PlacementFrame<CinchPhase, HitchState>) | null {
-  const rock = facing(horn, angle), tail: Tail = { lie: [0, -1, 0], width: [1, 0, 0] };
+  const rock = facing(horn, angle), tail: Tail = { lie: [0, -1, 0], width: [1, 0, 0], under: UNDER };
   const tight = track(rock, 0, tail), fine = FINE(sling - tight.loop);
   if (sling - tight.loop < TAIL.least) return null;
   const { to: end } = tailEnd(rock, sling, 0, fine, tail);

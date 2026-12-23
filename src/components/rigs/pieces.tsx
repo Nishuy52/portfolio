@@ -1,6 +1,6 @@
 "use client";
 
-import { AlpineDraw, BoltHanger, Cam, Carabiner, HexHead, IceScrew, Nut, Pulley, Rod, SportDraw, TricamHead } from "@/components/gear";
+import { AlpineDraw, BoltHanger, Cam, Carabiner, GuidePlate, HexHead, IceScrew, Nut, Pulley, Rod, SportDraw, TricamHead } from "@/components/gear";
 import { GEAR_COLORS } from "@/lib/gear/style";
 import { AT_REST } from "@/lib/rigs/articulate";
 import type { ItemSpec } from "@/lib/rigs/model";
@@ -27,6 +27,8 @@ export function PieceAtRest({ spec }: { spec: ItemSpec }) {
       return <AlpineDraw extend={spec.extend} topOpen={a} bottomOpen={b} />;
     case "pulley":
       return <Pulley plate={a} sheave={b} cam={c} />;
+    case "guide-plate":
+      return <GuidePlate />;
     case "hanger":
       return <BoltHanger />;
     case "stitch":
