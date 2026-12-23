@@ -34,12 +34,12 @@ export interface Landmark {
 }
 
 /** The aiguille stands on its own out over the valley. */
-const NEEDLE = { x: 42, z: 2.4, top: 19.5, base: -75 } as const;
+const NEEDLE = { x: 42, z: 2.4, top: 22.6, base: -75 } as const;
 const back = -WALL_BREAK.setback;
 /** The upper wall stands this much higher than its v. */
 const raised = WALL_BREAK.rise;
 /** The roof juts out past the right edge of the upper wall. */
-const ROOF = { x: 3.75, y: raised + 23.72, z: back + 0.4 } as const;
+const ROOF = { x: 3.75, y: raised + 26.78, z: back + 0.4 } as const;
 const DAGGER = { x: 3.5, z: back + 0.8, length: 2.1, radius: 0.19 } as const;
 const SERAC = { x: -30, z: back - 2.4, top: raised + 34, foot: raised + 23 } as const;
 

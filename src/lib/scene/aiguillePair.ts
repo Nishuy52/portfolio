@@ -33,7 +33,7 @@ export interface AiguilleClimber {
 }
 
 /** Height of the anchor on the aiguille, and of the leader's lower foot. */
-const ANCHOR = 9.7;
+const ANCHOR = 12.8;
 const LEADER = ANCHOR + 4.35;
 
 function person(role: AiguilleClimber["role"], at: number, j: { hip: P; neck: P; head: P; tieIn: P; knees: [P, P]; feet: [P, P]; elbows: [P, P]; hands: [P, P] }): AiguilleClimber {
