@@ -38,7 +38,9 @@ export function glacierBolt(): Stop {
       ropeIn: rope[0],
       ropeOut: rope[rope.length - 1],
     };
-    const off = moved(m, bring(hip, held, on("bring")));
+    // Out round the rock between, not along it.
+    const way = on("bring");
+    const off = moved(m, vAdd(bring(hip, held, way), rock.turn([0, 0, 0.09 * Math.sin(Math.PI * smoothstep(0, 1, way))])));
     return { ...off, items: { ...off.items, hanger: { pose: rock.pose } } };
   };
   return finished({

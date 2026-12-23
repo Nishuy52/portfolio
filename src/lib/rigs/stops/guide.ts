@@ -105,7 +105,7 @@ export function guidePlate({ bar, out, room, hip, sling, pulls }: GuideSite) {
     // Off the sling to one side, and down to the tie-in beside it.
     const home = resample([last, vAdd(vAdd(sling(LAPS.from + LAPS.step * laps + 0.05), away), vScale(front, OVER)), vAdd(sling(0.97), away)], 8).slice(1);
     const back = resample([lip, hand], 5).slice(1);
-    return { points: [...home.reverse(), ...lying.reverse(), ...slack.reverse(), ...back.reverse(), ...through, ...down], brake: hand, load: vAdd(top, [0, -HOLDS, 0]) };
+    return { points: [...home.map(clear).reverse(), ...lying.reverse(), ...slack.map(clear).reverse(), ...back.map(clear).reverse(), ...through, ...down], brake: hand, load: vAdd(top, [0, -HOLDS, 0]) };
   };
 
   const into = vScale(flat, -1);

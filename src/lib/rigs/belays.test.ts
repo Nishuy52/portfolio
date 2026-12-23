@@ -7,7 +7,7 @@ import type { Piece } from "@/lib/anchors/types";
 import { quatAxisAngle, quatRotate, vDist, vLerp, vNorm, vSub } from "@/lib/gear/math";
 import type { Vec3 } from "@/lib/gear/types";
 import { bowOf, checkRigs, stopOf } from "./checks";
-import { BELAYS, belayRig, type BelayId } from "./stops/belay";
+import { BELAYS, belayRig, startOf, type BelayId } from "./stops/belay";
 
 checkRigs(Object.keys(BELAYS) as BelayId[]);
 
@@ -20,7 +20,7 @@ describe.each(Object.keys(BELAYS) as BelayId[])("arms at %s", (id) => {
         return [bowOf(p.slice(0, 20)), bowOf(p.slice(34))];
       });
     };
-    for (const p of [0.75, 0.9]) for (const bow of bows(p)) expect(bow, `at ${p}`).toBeGreaterThan(0.008);
+    for (const p of [startOf(id, "tie") + 0.01, startOf(id, "load") - 0.005]) for (const bow of bows(p)) expect(bow, `at ${p}`).toBeGreaterThan(0.008);
     // Not quite straight only where the joining knot holds its two strands apart.
     for (const bow of bows(1)) expect(bow).toBeLessThan(0.004);
   });

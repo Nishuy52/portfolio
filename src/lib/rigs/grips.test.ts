@@ -25,6 +25,7 @@ describe.each(RANGES)("hands at $id", ({ id, from, to }) => {
     await loadRig(id);
     const short: Record<string, string> = {}, inside: Record<string, string> = {};
     const worst: Record<string, number> = {};
+    const arm: Record<string, string> = {}, deepest: Record<string, number> = {};
     for (const p of steps(200)) {
       const { grips } = sampleRig(id, p), j = journeyAt(from + (to - from) * p, LAYOUT);
       const view = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), j.heading + j.aside).multiply(new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), j.pitch)).invert();
@@ -42,10 +43,21 @@ describe.each(RANGES)("hands at $id", ({ id, from, to }) => {
         // A hand that comes up from the harness passes nothing.
         const deep = inRock(id, g.position as Vec3);
         if (deep > 0.03) inside[side] ??= `${(deep * 1000).toFixed(0)} mm at ${p}`;
+        // And the whole of the forearm: from the wrist to the elbow, down the middle of it.
+        const back = view.clone().invert(), eye = new Vector3(...j.eye);
+        for (let i = 0; i <= 8; i++) {
+          const q = h.wrist.clone().lerp(h.arm.elbow, i / 8).applyQuaternion(back).add(eye);
+          const through = inRock(id, [q.x, q.y, q.z]);
+          if (through > (deepest[side] ?? 0.01)) {
+            deepest[side] = through;
+            arm[side] = `${(through * 1000).toFixed(0)} mm at ${p}, ${((i / 8) * 100).toFixed(0)}% down, ${g.phase}`;
+          }
+        }
       }
     }
     expect(short).toEqual({});
     expect(inside).toEqual({});
+    expect(arm, "forearm").toEqual({});
   });
 
   it("let go, go over and take hold: never there at once, never spun round", async () => {

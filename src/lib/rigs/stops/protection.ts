@@ -64,13 +64,13 @@ export const PIECES: Partial<Record<WallSiteId, { piece: () => Placed; draw: Dra
   },
 };
 
-const timed = (place: number) => phasesOf([["bring", 1.9], ["place", place], ["fetch", 1.8], ["hook", 2.2], ["rope", 6]]).at;
+const timed = (place: number) => phasesOf([["bring", 2.1], ["place", place], ["fetch", 2.3], ["hook", 2.2], ["rope", 6]]).at;
 
 export function protection(id: WallSiteId): Stop {
   const { piece: make, draw } = PIECES[id]!;
   const piece = make();
   // A screw takes the longest to go in.
-  const phases = timed(id === "p5-protection" ? 13 : 7);
+  const phases = timed(id === "p5-protection" ? 14 : 7);
   const { eye } = eyeAt(id);
   const upper = eye[2] < -20;
   const room = (p: Vec3) => p[2] - rockUnder(p, upper);

@@ -11,7 +11,7 @@ import { along, around, bring, fallingAway, finished, hipOf, moved, movedGrips, 
 import { eyeAt } from "./eyes";
 
 const { at: phases } = phasesOf<Exclude<CinchPulleyPhase, "open" | "rope" | "close"> | "bring" | "fetch" | "sink">([
-  ["bring", 2.3], ["pass", 4.2], ["girth", 2.6], ["cinch", 3], ["fetch", 2.6], ["clip", 4], ["lock", 1.2], ["release", 1.1], ["draw", 3.4], ["sink", 2.8], ["run", 2.4],
+  ["bring", 2.6], ["pass", 4.2], ["girth", 2.6], ["cinch", 3], ["fetch", 2.6], ["clip", 4], ["lock", 1.2], ["release", 1.1], ["draw", 3.4], ["sink", 2.8], ["run", 2.4],
 ]);
 
 /** How far the weight of the rope through it turns the rig towards the line, with nobody pulling. */
@@ -37,7 +37,7 @@ export function ridgeCapture(): Stop {
   const [a, b] = sewnOf(cinchPulleyPlacement(1, { boulder: shape, line }).state.sling).rows[0];
   const at = (progress: number): Moment => {
     const on = phases(progress);
-        // The sling lifts into line only while the second's strand is pulled tight, to see that it holds; then it sinks back.
+    // The sling lifts into line only while the second's strand is pulled tight, to see that it holds; then it sinks back.
     const pull = easeInOut(on("draw") / 0.6) * (1 - (1 - RESTING) * settled(on("sink")));
     const f = cinchPulleyPlacement(along(CINCH_PULLEY_PHASES, onTheRope(on)), { boulder: shape, line, drawn: pull });
     const { sling, pulley } = f.state;

@@ -32,19 +32,24 @@ export const BELAYS: Record<BelayId, () => readonly [Placed, Placed]> = {
   "p2-belay": () => [placeCam("a", "cam-24", 11.645, 1), placeNut("b", "nut-23", 11.49, 0.06, 0.38)],
   "p4-belay": () => {
     const right = iceNear(0.55, 26.32, 0.12)!;
-    return [placeScrew("a", iceNear(0.12, 26.36, 0.12, [right])!), placeScrew("b", right)];
+    return [placeScrew("a", iceNear(0.12, 26.36, 0.12, [right])!, true), placeScrew("b", right, true)];
   },
 };
 
 /** The anchor, and then the plate: at the first belay every move of it, at the others what differs. */
 const BUILD = [
-  ["bring", 1.5], ["placeA", 2.6], ["placeB", 3.9], ["hookA", 2.1], ["hookB", 2.2], ["cordUp", 1.1], ["cordA", 1.7], ["cordB", 1.7], ["tie", 2.6], ["locker", 1.8], ["lock", 0.5], ["load", 0.9],
+  ["bring", 1.7], ["placeA", 2.6], ["placeB", 3.9], ["hookA", 2.1], ["hookB", 2.2], ["cordUp", 1.1], ["cordA", 1.7], ["cordB", 1.7], ["tie", 2.6], ["locker", 1.8], ["lock", 0.5], ["load", 0.9],
 ] as const;
 const GUIDE = [["hang", 2], ["lockPlate", 0.8], ["feed", 2.2], ["clipRope", 2.6], ["lockRope", 0.8], ["test", 1.6], ["take", 4.4]] as const;
 /** There the plate comes on its locker ready to lock, and fewer pulls are shown. */
 const BRISK = [["hang", 1.3], ["lockPlate", 0.2], ["feed", 1.2], ["clipRope", 1.5], ["lockRope", 0.4], ["test", 0.7], ["take", 1.4]] as const;
 type Phase = (typeof BUILD)[number][0] | GuidePhase;
-const phasesAt = (id: BelayId) => phasesOf<Phase>([...BUILD, ...(id === "p1-belay" ? GUIDE : BRISK)]).at;
+/** A screw takes longer to go in than a cam. */
+const SCREWS: Partial<Record<Phase, number>> = { placeA: 4.4, placeB: 5.8 };
+const partsAt = (id: BelayId) => [...BUILD, ...(id === "p1-belay" ? GUIDE : BRISK)].map(([name, weight]): [Phase, number] => [name, (id === "p4-belay" && SCREWS[name]) || weight]);
+const phasesAt = (id: BelayId) => phasesOf<Phase>(partsAt(id)).at;
+/** When a phase begins, 0 to 1 over the stop. */
+export const startOf = (id: BelayId, name: Phase): number => phasesOf<Phase>(partsAt(id)).table.find((p) => p.name === name)!.start;
 
 /** Share of a phase that goes on bringing the thing up from the harness. */
 const FETCH = { piece: 0.2, biner: 0.42 };
