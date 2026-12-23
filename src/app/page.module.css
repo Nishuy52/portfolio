@@ -346,7 +346,6 @@
    stand in their places. */
 
 :global(html[data-journey="walk"]) .segment {
-  /* Between two cards: a belay, and the first piece of the next pitch. */
   margin-top: 190svh;
   padding-block: 0;
   scroll-margin-top: 12svh;
@@ -361,8 +360,18 @@
   margin-top: 430svh;
 }
 
+/* Between two cards: a belay built from start to end, and the first piece of
+   the next pitch (stop lengths in lib/scene/journey.ts). */
+:global(html[data-journey="walk"]) .segment:is(:global(#p2), :global(#p3), :global(#p5)) {
+  margin-top: 262svh;
+}
+
+:global(html[data-journey="walk"]) .segment:global(#p4) {
+  margin-top: 213svh;
+}
+
 :global(html[data-journey="walk"]) .segment.glacier {
-  margin-top: 250svh;
+  margin-top: 272svh;
 }
 
 /* A link to the section lands where its heading and first card are read. */

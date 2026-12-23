@@ -35,7 +35,7 @@ export type Glance = readonly (readonly [share: number, pitch: number])[];
 const downTo = (pitch: number): Glance => [[0, -0.06], [0.14, -0.08], [0.55, pitch], [1, pitch]];
 const GLANCES: Readonly<Record<string, Glance>> = {
   "p1-protection": downTo(-0.6),
-  "p1-belay": [[0, 0.35], [0.2, 0.33], [0.82, -0.35], [1, -0.35]],
+  "p1-belay": [[0, 0.35], [0.4, 0.35], [0.61, -0.35], [1, -0.35]],
   "p2-protection": downTo(-0.5),
   "p2-belay": [[0, -0.1], [0.6, -0.1], [0.9, -0.3], [1, -0.3]],
   "p3-protection": downTo(-0.25),

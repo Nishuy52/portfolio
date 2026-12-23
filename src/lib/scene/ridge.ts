@@ -13,7 +13,7 @@ import { addBlockInk } from "./blockInk";
 import { type CrackFeature, FACE_V, type Face, type HornFeature, WALL_BREAK, WALL_TOP, createFace } from "./face";
 import type { HornShape } from "./horn";
 import { BELAY_AT, CREST_Y, SCRAMBLE, SUMMIT, crestRise, crestX, fromRidge, recede, ridgeFront, skylineAt, snowHeightAt, toRidge, turnFromRidge } from "./massif";
-import { type Vec3, clamp01, lerp, normalize3, smoothstep } from "./math";
+import { type Vec3, clamp01, lerp, lerp3, normalize3, smoothstep } from "./math";
 import { fbm, hash01, makeNoise2D, ridged } from "./noise";
 import type { Drawing } from "./scenery";
 import { addGrid, addSolid, emptyMesh, facetNormal, middleOf, spreadAxis, toSurface } from "./solids";
@@ -723,6 +723,41 @@ function dressing(): Stone[] {
   return out;
 }
 
+/** The line where a stone comes out of the ground, broken here and there. */
+function inkFoot(b: StrokeBuilder, rings: readonly Vec3[][], ground: (x: number, s: number) => number, id: string): void {
+  const n = rings[0].length;
+  const seed = [...id].reduce((a, c) => (a * 31 + c.charCodeAt(0)) | 0, 17);
+  const PER = 6;
+  const over = (p: Vec3) => p[1] - ground(p[0], -p[2]);
+  /** Up the side of the stone, at `a` round it. */
+  const outOf = (a: number): Vec3 | null => {
+    const [k, t] = [Math.floor(a / PER) % n, (a % PER) / PER];
+    const up = rings.map((ring) => lerp3(ring[k], ring[(k + 1) % n], t));
+    for (let i = 1; i < up.length; i++) {
+      const [h0, h1] = [over(up[i - 1]), over(up[i])];
+      if (h0 <= 0 && h1 > 0) return lerp3(up[i - 1], up[i], h0 / (h0 - h1));
+    }
+    return null;
+  };
+  const middle = middleOf(rings[0]);
+  let run: Vec3[] = [];
+  const flush = () => {
+    if (run.length > 2) {
+      const at = run[run.length >> 1];
+      b.add(run, normalize3([at[0] - middle[0], 0.7 * Math.hypot(at[0] - middle[0], at[2] - middle[2]), at[2] - middle[2]]), { width: run.map((_, i) => 0.008 + 0.012 * hash01(seed + i, 3, SEED)), alpha: 0.95 });
+    }
+    run = [];
+  };
+  for (let a = 0; a <= n * PER; a++) {
+    const p = outOf(a);
+    if (!p || hash01(seed + (a >> 2), 4, SEED) < 0.12) flush();
+    if (!p) continue;
+    const r = Math.hypot(p[0] - middle[0], p[2] - middle[2]) || 1;
+    run.push([p[0] + (0.012 * (p[0] - middle[0])) / r, p[1] + 0.006, p[2] + (0.012 * (p[2] - middle[2])) / r]);
+  }
+  flush();
+}
+
 /** A direction on the stage, in ridge axes. */
 function turnToRidge(d: Vec3): Vec3 {
   const [o, p] = [toRidge([0, 0, 0]), toRidge(d)];
@@ -884,6 +919,7 @@ export function drawRidge(ridge: Ridge, detail: number): Drawing {
     if (id.startsWith("last-belay")) inkFacets(b, rings, id);
     else if (id.startsWith("ridge-")) inkFacets(b, rings, id, 0.45);
     else inkSolid(b, rings, id, 1 + 0.05 * Math.max(0, -tip[2]));
+    if (-tip[2] < BELAY_AT + 6) inkFoot(b, rings, (x, s) => Math.max(lift(x, s)[1], groundHeight(x, s)), id);
   }
   const surface = toSurface(mesh);
   const strokes = b.build();

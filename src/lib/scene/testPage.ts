@@ -7,7 +7,7 @@ const CARDS: Record<SegmentId, number> = {
   approach: 0, base: 915, p1: 780, p2: 648, p3: 596, glacier: 0, p4: 514, p5: 598, "on-lead": 0, "still-climbing": 0,
 };
 /** Clear way before each section, in screens. */
-const BEFORE: Partial<Record<SegmentId, number>> = { p1: 4.3, p2: 1.9, p3: 1.9, glacier: 2.5, p4: 1.9, p5: 1.9, "on-lead": 1.9, "still-climbing": 3.3 };
+const BEFORE: Partial<Record<SegmentId, number>> = { p1: 4.3, p2: 2.62, p3: 2.62, glacier: 2.72, p4: 2.13, p5: 2.62, "on-lead": 1.9, "still-climbing": 3.3 };
 
 /** From the heading "On lead" to its first card. */
 const LEAD_IN = 0.45;
