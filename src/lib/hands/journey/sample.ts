@@ -10,7 +10,7 @@
  * axes of the stage: the group the hands are drawn in is not turned.
  */
 
-import { Euler, Matrix4, Quaternion, Vector3 } from "three";
+import { Euler, Quaternion, Vector3 } from "three";
 import type { GripPoint } from "@/lib/gear";
 import type { SampleRig, StopId } from "@/lib/rigs/contract";
 import type { Journey } from "@/lib/scene/journey";
@@ -18,7 +18,7 @@ import { SWING, type ToolHold, arriveOnHold, leaveHold, mixPose, toolOnHold } fr
 import { ELBOW_AT } from "../geometry";
 import { fromGripPoint, handFacing } from "../grips";
 import { type ArmSpec, DEFAULT_ARM, type GripTarget, type HandPlacement, placeHand } from "../ik";
-import { type PoseName, type PoseSample, blendPoses, easeInOut, getPose } from "../poses";
+import { type PoseSample, blendPoses, easeInOut, getPose } from "../poses";
 import type { Side } from "../skeleton";
 import { type RigidPose, handOnTool } from "../tool";
 import type { CarriedThing } from "../walking";
@@ -270,14 +270,12 @@ export const STOP_REACH = 0.15;
 /** Where the hands go to from the belay while a card is read there: down
  *  the rope, on the side away from it. */
 const DOWN_THE_ROPE = new Vector3(0.12, -0.6, 0.1);
-/** A right hand held up to what is in front of it, as the body has it. */
-const NATURAL = handFacing(V(-0.5, -0.1, -0.85), V(-0.3, 0.7, -0.6));
 /** Share of the stop over which a hand goes over to gear, or comes back. */
-const HAND_OVER: Record<Side, number> = { left: 0.125, right: 0.16 };
+const HAND_OVER: Record<Side, number> = { left: 0.13, right: 0.16 };
 /** The fingers change over three times this, either side. */
 const FINGERS = 0.007;
-/** ... and the wrist turns over six times this. */
-const WRIST = 0.0063;
+/** ... and the wrist turns over ten times this. */
+const WRIST = 0.0025;
 /** A hand that is on the gear this near the start of the stop goes to it
  *  before; near the end, comes back after. */
 const EDGE = 0.07;
@@ -318,27 +316,8 @@ const ON_SLEEVE = handFacing(V(-0.75, 0.1, -0.65), V(-0.45, 0.85, -0.3));
 const TYING = ["clip", "reach", "loop", "turn", "clipLoop"];
 const MUNTER = [...TYING, "dress", "lock", "flip", "flipBack", "ready", "takeIn"];
 
-/** Held round its length, so it may be held from any side of it. */
-const ROUND: readonly PoseName[] = ["slingPinch", "slingTug", "ropeFist", "nutPinch"];
-/** About where the forearm comes from, right side, from the eye. */
-const ELBOW = V(0.32, -0.55, 0.35);
-
-/** Turned about the rope or sling in the fingers until the hand goes on from
- *  the forearm; the rig says only how the rope runs, and where the thumb is. */
-function onFromArm({ position, quaternion }: GripTarget, side: Side, eye: Vector3, body: Quaternion): Quaternion {
-  const x = X.clone().applyQuaternion(quaternion), given = Y.clone().applyQuaternion(quaternion);
-  const y = position.clone().sub(eye).sub(ELBOW.clone().setX(signOf(side) * ELBOW.x).applyQuaternion(body)).normalize().add(V(0, 0.5, 0));
-  y.addScaledVector(x, -y.dot(x));
-  // A rope along the arm says nothing of the way round it.
-  const clear = ease(y.length(), 0.15, 0.5);
-  y.normalize().multiplyScalar(clear).addScaledVector(given, 1 - clear);
-  y.addScaledVector(x, -y.dot(x)).normalize();
-  return new Quaternion().setFromRotationMatrix(new Matrix4().makeBasis(x, y, new Vector3().crossVectors(x, y)));
-}
-
-function heldAt(id: StopId, grip: GripPoint, side: Side, { eye, body }: Now): GripTarget {
+function heldAt(id: StopId, grip: GripPoint, side: Side, { body }: Now): GripTarget {
   const target = fromGripPoint(grip, { side });
-  if (ROUND.includes(target.pose)) target.quaternion.copy(onFromArm(target, side, eye, body));
   if (id !== "last-belay" || !MUNTER.includes(grip.phase) || (side === "right" && TYING.includes(grip.phase))) return target;
   const locks = side === "right" && grip.phase === "lock";
   return { ...target, quaternion: body.clone().multiply(mirrored(locks ? ON_SLEEVE : ON_STRAND, side)), pose: locks ? "sleeveTwist" : "slingPinch" };
@@ -364,22 +343,17 @@ function gripAt(rig: SampleRig, id: StopId, side: Side, p: number, now: Now): Pi
     if (near) around.push(heldAt(id, near, side, now).quaternion);
     else if (!k) around.push(quaternion);
   }
-  return { position: target.position.sub(now.eye), quaternion: meanTurn(around, now.body.clone().multiply(mirrored(NATURAL, side))), pose };
+  return { position: target.position.sub(now.eye), quaternion: meanTurn(around), pose };
 }
 
-/** The mean of orientations, each as a turn from how a hand is held up by
- *  itself: half a turn from one to the next then goes by way of that, and
- *  never by a wrist put on backwards. */
-function meanTurn(list: readonly Quaternion[], natural: Quaternion): Quaternion {
-  const back = natural.clone().invert(), sum = V(0, 0, 0);
-  for (const q of list) {
-    const d = back.clone().multiply(q);
-    if (d.w < 0) d.set(-d.x, -d.y, -d.z, -d.w);
-    const axis = V(d.x, d.y, d.z), sin = axis.length();
-    if (sin > 1e-6) sum.addScaledVector(axis, (2 * Math.atan2(sin, d.w)) / sin);
+/** The mean of orientations that follow one another, each step the short way round. */
+function meanTurn(list: readonly Quaternion[]): Quaternion {
+  const mean = list[0].clone(), none = new Quaternion();
+  for (let i = 1; i < list.length; i++) {
+    const step = list[i - 1].clone().invert().multiply(list[i]);
+    mean.multiply(none.clone().slerp(step, (list.length - i) / list.length));
   }
-  const angle = sum.length() / list.length;
-  return angle < 1e-6 ? natural.clone() : natural.clone().multiply(about(sum.normalize(), angle));
+  return mean;
 }
 
 /** The stop whose gear the hands may be on here. */

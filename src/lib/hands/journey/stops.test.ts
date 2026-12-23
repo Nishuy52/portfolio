@@ -123,6 +123,20 @@ describe.each(placements.map((q) => q.id))("hands at %s", (id) => {
     expect(listed(wrong)).toEqual([]);
   });
 
+  it("go round with a crank no faster than an arm can", { timeout: 60_000 }, () => {
+    const { from, to } = placements.find((q) => q.id === id)!;
+    const wrong: { p: number; side: Side; by: number; what: string }[] = [];
+    let was: Vector3 | null = null;
+    for (let px = from * walk.px; px < to * walk.px; px++) {
+      const p = (px / walk.px - from) / (to - from);
+      const cranks = sampleRig(id, p)?.grips.right?.phase === "drive";
+      const now: Vector3 | null = cranks ? walk.handsAt(px / walk.px).hands.right.placement.wrist : null;
+      if (now && was && now.distanceTo(was) > CRANKING) wrong.push({ p, side: "right", by: now.distanceTo(was), what: "m a pixel" });
+      was = now;
+    }
+    expect(listed(wrong)).toEqual([]);
+  });
+
   it("one at a time leave what they hold", () => {
     const both = looks.filter(({ hands, shown }) => SIDES.every((side) => hands[side].on === "moving" && shown[side])).map(({ p }) => ({ p, side: "left" as const, by: 1, what: "both off" }));
     expect(listed(both)).toEqual([]);

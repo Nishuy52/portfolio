@@ -1,9 +1,10 @@
 /** The hands over the whole page, in small steps, on the real rock. */
 
 import { Quaternion, Vector3 } from "three";
-import { describe, expect, it } from "vitest";
-import { type Journey, cardRightOf, itemPlacementAt, lensOf, standOf, turnFor } from "@/lib/scene/journey";
+import { beforeAll, describe, expect, it } from "vitest";
 import type { SampleRig } from "@/lib/rigs/contract";
+import { loadRig, sampleRig } from "@/lib/rigs/sample";
+import { type Journey, cardRightOf, itemPlacementAt, lensOf, standOf, turnFor } from "@/lib/scene/journey";
 import type { Side } from "../skeleton";
 import { unpackPlan } from "./plan";
 import { PLAN } from "./planData";
@@ -31,12 +32,14 @@ interface Look {
 }
 const none: SampleRig = () => ({ grips: {}, ropeOut: null, ropeIn: null });
 
+beforeAll(async () => void (await Promise.all(plan.stops.map((q) => loadRig(q.id)))));
+
 const walked = new Map<string, Look[]>();
 function looks(view: { width: number; height: number }): Look[] {
   const key = `${view.width}`;
   let list = walked.get(key);
   if (!list) {
-    const w = walkOf(view);
+    const w = walkOf(view, sampleRig);
     list = [];
     for (let px = START * w.px; px < w.px; px += STEP) {
       const { journey, stop, hands } = w.handsAt(px / w.px);
