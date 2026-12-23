@@ -239,15 +239,17 @@ export function drawGlacier(face: Face, detail: number): Drawing {
   };
   const sheet = addSheet(
     xs.length,
-    ground + rows,
+    ground + rows + 1,
     (i, j) => {
       const x = xs[i];
       if (j < CLIFF.rows) {
         const h = j / CLIFF.rows;
         return { p: cliff(x, h), cover: [-0.55 + 0.75 * n1(x * 0.3, h * 6) * h, 0, 0] };
       }
-      const d = rowAt(x, j - CLIFF.rows);
-      return { p: [x, heightAt(x, d), -d], cover: coverAt(x, d) };
+      // Behind the last row it goes down again.
+      const k = Math.min(j - CLIFF.rows, start + rows - 1);
+      const [d, over] = [rowAt(x, k), j - CLIFF.rows - k];
+      return { p: [x, heightAt(x, d) - 14 * over, -d - 3 * over], cover: coverAt(x, d) };
     },
     mesh,
   );
@@ -343,7 +345,7 @@ export function drawGlacier(face: Face, detail: number): Drawing {
     const w = 0.1 + 0.3 * r(3) ** 2;
     const d = edgeAt(x) + rockyFor(x) * (0.75 + 0.4 * r(4));
     const s = boulder([x, heightAt(x, d) - 0.45 * w, -d], [w, w * (0.7 + 0.4 * r(5)), w * (0.7 + 0.5 * r(6))], i);
-    addSolid(s.rings, s.tip, mesh, r(7) > 0.5);
+    addSolid(s.rings, s.tip, mesh, r(7) > 0.5, false, true);
     inkSolid(b, s.rings, `rubble-${i}`);
   }
 
@@ -376,7 +378,7 @@ export function drawGlacier(face: Face, detail: number): Drawing {
       return [x + a1, y0 + Math.min(c2 + up * big * 1.6, 0.1 + 0.6 * smoothstep(0.6, 1.8, Math.abs(x - GLACIER_WAY.x(d)))), -d + e2];
     };
     const rings = s.rings.map((ring) => ring.map(place));
-    addSolid(rings, place(s.tip), mesh, r(11) > 0.8, true);
+    addSolid(rings, place(s.tip), mesh, r(11) > 0.8, true, true);
     inkSolid(b, rings, `rock-${i}`, big > 0.8 ? 1.5 : 1);
   }
   // Loose blocks to either side of the way up.
@@ -387,7 +389,7 @@ export function drawGlacier(face: Face, detail: number): Drawing {
     if (rockAt(x, -d) < 0.3) continue;
     const w = 0.16 + 0.42 * r(4) ** 1.8;
     const s = boulder([x, heightAt(x, d) - 0.4 * w, -d], [w, w * (0.8 + 0.6 * r(5)), w * (0.7 + 0.5 * r(6))], 300 + i);
-    addSolid(s.rings, s.tip, mesh, r(7) > 0.62);
+    addSolid(s.rings, s.tip, mesh, r(7) > 0.62, false, true);
     inkSolid(b, s.rings, `loose-${i}`);
   }
 
@@ -399,7 +401,7 @@ export function drawGlacier(face: Face, detail: number): Drawing {
     for (const side of [-1, 1] as const) {
       addGrid(N + 1, 3, (i, j) => {
         // Beyond the tips the two sides meet.
-        const t = ts[i] * (1 + (0.9 * size * Math.abs(ts[i]) ** 8) / c.half * (j ? 1 : 0));
+        const t = ts[i] * (1 + (0.9 * size * Math.abs(ts[i]) ** 8) / c.half * (j === (side > 0 ? 0 : 2) ? 0 : 1));
         const w = openAt(c, ts[i]) + (j * size) / 2 + (j ? 0.12 : 0);
         const [x, d] = place(c, t, side * (side > 0 ? w : (openAt(c, ts[i]) + ((2 - j) * size) / 2 + (j < 2 ? 0.12 : 0))));
         return { p: lay(x, d, 0.012), cover: coverAt(x, d) };
@@ -408,7 +410,7 @@ export function drawGlacier(face: Face, detail: number): Drawing {
     // Its two walls. The far one is the one seen on the way up.
     const wall = (side: 1 | -1, t: number, deep: number): Vec3 => {
       const w = openAt(c, t);
-      const under = 0.05 * smoothstep(0, 0.1, deep) + 0.05 * n2(t * c.half * 1.3, deep * 1.7 + side);
+      const under = smoothstep(0, 0.1, deep) * (0.05 + 0.05 * n2(t * c.half * 1.3, deep * 1.7 + side));
       const [x, d] = place(c, t, side * (w * (1 - 0.72 * deep) + under * Math.min(1, w * 4)));
       const [, y] = lay(...place(c, t, side * w), 0.012);
       return [x, y - deep * DEEP * Math.min(1, 0.25 + w * 2.2), -d];

@@ -180,8 +180,19 @@ const WALL_Z = -WALL_BREAK.setback;
 /** Where the scramble runs into it. */
 const WALL_FOOT = WALL_BREAK.rise + 19.4;
 
+/** The lowest notch of the crest near here: what is under that is inside the
+ *  ridge everywhere. */
+const lowestCrest = (x: number) => Math.min(...[-1.2, -0.6, 0, 0.6, 1.2].map((o) => skylineAt(x + o * smoothstep(5, 12, Math.abs(x))).y));
+
 /** How near the climbed wall: 1 around it, 0 clear of it. */
-const nearWall = (x: number) => smoothstep(14, 6, Math.abs(x));
+const nearWall = (x: number) => smoothstep(17, 8, Math.abs(x));
+/** Beside the wall the faces stand this far forward (z). */
+const besideWall = (x: number) => WALL_Z - 0.9 - 0.62 * Math.max(0, Math.abs(x) - 3);
+/** The ridge comes down behind them there, no further forward than this;
+ *  further off its flank is the mountain itself. */
+export function ridgeFront(x: number): number {
+  return Math.max(besideWall(x) - 1.1, skylineAt(x).z + 1.2) + 60 * smoothstep(12, 24, Math.abs(x)) ** 2;
+}
 
 /** The faces under the skyline, `h` = 0 at the foot to 1 at the crest. */
 function faceAt(x: number, h: number): Vec3 {
@@ -190,23 +201,25 @@ function faceAt(x: number, h: number): Vec3 {
   const footD = SCRAMBLE.to - 2.4 + back;
   const foot = snowHeightAt(x, -footD) - 1.2;
   // The crest itself is the ridge (ridge.ts): this stays under it.
-  const top = Math.max(crest.y - 1.8, foot + 1);
+  const top = Math.max(lowestCrest(x) - 1.8, foot + 1);
   const y = lerp(foot, top, h);
   const w = nearWall(x);
   // Beside the wall it stands as steep as the wall, just behind its edge;
   // elsewhere it leans back, in ribs and gullies.
-  const beside = WALL_Z - 0.9 - 0.62 * Math.max(0, Math.abs(x) - 3);
-  const upright = lerp(beside, crest.z, smoothstep(WALL_TOP - 1.4, WALL_TOP + 1, y) ** 1.6);
+  const beside = besideWall(x);
+  const upright = lerp(beside, crest.z, smoothstep(Math.min(WALL_TOP - 1.4, top - 2.6), Math.min(WALL_TOP + 1, top), y) ** 1.6);
   const leaning = lerp(-footD - 0.5, crest.z, 0.72 * h + 0.28 * h ** 3);
   const sway = 0.5 * fbm(n1, y * 0.05, x * 0.02, 2);
   const ribs = 1 - ridged(n1, x * 0.055 + sway, y * 0.008 + 3, 2);
   const flutes = 1 - ridged(n2, x * 0.17 + sway * 1.6, y * 0.02, 2);
-  const free = smoothstep(4.5, 9.5, Math.abs(x)) * smoothstep(0, 0.12, h) * smoothstep(1, 0.86, h);
+  const free = smoothstep(4.5, 9.5, Math.abs(x)) * (1 - 0.86 * w) * smoothstep(0, 0.12, h) * smoothstep(1, 0.86, h);
   const cut = free * (9 * ribs + 2.8 * flutes) + (0.12 + 0.5 * free) * (n2(Math.round(x * 0.55 + y * 0.12) * 1.9, Math.round(y * 0.4 - x * 0.15) * 2.7) + 1);
   // Nothing beside the wall stands out in front of it, or it would hide the
   // view from there; lower down the ground may come forward.
   const limit = beside + 1.3 * Math.max(0, WALL_FOOT + 3 - y) + 40 * smoothstep(24, 60, Math.abs(x));
-  return [x, y, Math.min(lerp(leaning, upright, w) - cut, limit)];
+  // Its gullies do not cut back past where the ridge comes down (ridgeFront).
+  const inside = crest.z + Math.min(2.2, 0.3 * Math.max(0, crest.y - y));
+  return [x, y, Math.max(inside, Math.min(limit, lerp(leaning, upright, w) - cut))];
 }
 
 /** Snow and ice on them: snow lies in the gullies and on what leans back;

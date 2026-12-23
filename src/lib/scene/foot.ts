@@ -65,16 +65,18 @@ export function drawFoot(face: Face, detail: number): Drawing {
     return normalize3([footHeightAt(x - e, z) - footHeightAt(x + e, z), 2 * e, footHeightAt(x, z - e) - footHeightAt(x, z + e)]);
   };
   // Rows run away from the viewer.
-  const sheet = addSheet(nx + 1, nz + 1, (i, j) => {
-    const x = xAt(i);
-    const z = zAt(x, nz - j);
-    return { p: [x, footHeightAt(x, z), z], cover: [snowAt(x, z), 0, 0] };
+  const sheet = addSheet(nx + 3, nz + 2, (column, row) => {
+    const x = xAt(Math.min(nx, Math.max(0, column - 1)));
+    const z = zAt(x, nz - Math.max(0, row - 1));
+    // Round its edges it goes on down.
+    const under = column === 0 || column === nx + 2 || row === 0 ? 16 : 0;
+    return { p: [x, footHeightAt(x, z) - under, z], cover: [snowAt(x, z), 0, 0] };
   }, mesh);
   const lay = (x: number, z: number, up = 0.012): Vec3 => {
     const i = clamp01((x / HALF_WIDTH + 1) / 2) * nx;
     const start = from(x);
     const j = nz - nz * clamp01((z - start) / (LEDGE + REACH - start)) ** (1 / 1.7);
-    const [px, y, pz] = sheet.at(i, j);
+    const [px, y, pz] = sheet.at(i + 1, j + 1);
     return [px, y + up, pz];
   };
 
