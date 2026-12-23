@@ -26,13 +26,26 @@ export const FACE_HALF_WIDTH = 4.5;
 /** v range of the generated wall; the ground at the foot is v = 0. */
 export const FACE_V = { from: -2, to: 33 } as const;
 /** The wall is climbed in two parts (SPEC §16). Below `v` it stands at
- *  z = 0; there it tops out onto the glacier, and the upper part stands
- *  `setback` metres further on. Face coordinates (u, v, w) run on
- *  regardless: add `-wallSetback(v)` to w for the place in the scene. */
-export const WALL_BREAK = { v: 18, setback: 66 } as const;
+ *  z = 0; there it tops out onto the glacier. The upper part stands `setback`
+ *  metres further on and `rise` metres higher, at the head of the slope that
+ *  leads to it. Face coordinates (u, v, w) run on regardless; `onStage` gives
+ *  the place in the scene. */
+export const WALL_BREAK = { v: 18, setback: 66, rise: 14 } as const;
+/** The lower wall ends here; from there the ground above rounds back
+ *  (glacier.ts). */
+export const TOP_OUT = 17.5;
 export function wallSetback(v: number): number {
   return v >= WALL_BREAK.v ? WALL_BREAK.setback : 0;
 }
+export function wallRise(v: number): number {
+  return v >= WALL_BREAK.v ? WALL_BREAK.rise : 0;
+}
+/** Stage metres of a point on the wall. */
+export function onStage([u, v, w]: Vec3): Vec3 {
+  return [u, v + wallRise(v), w - wallSetback(v)];
+}
+/** Top of the upper wall, stage metres. */
+export const WALL_TOP = FACE_V.to + WALL_BREAK.rise;
 /** The wall ends at u = -ARETE_U and ARETE_U: past them the rock turns away,
  *  and beyond is sky. */
 export const ARETE_U = 3.3;
@@ -128,8 +141,8 @@ export interface LedgeFeature extends FeatureBase {
 }
 export interface BoltFeature extends FeatureBase {
   kind: "bolt";
-  /** Set for the two placements at the ends of the climbing (SPEC §16b). */
-  name?: "simul-glacier" | "simul-ridge";
+  /** Set for the progress capture where the climbing gives way to walking. */
+  name?: "simul-glacier";
   /** Radius of blank rock around the site, metres. */
   clearance: number;
 }
@@ -171,8 +184,8 @@ interface CrackTrack {
   depth: number;
 }
 
-/** The two bolts where the climbing gives way to walking. */
-export const BOLT_AT = { "simul-glacier": { u: 0.5, v: 17.25 }, "simul-ridge": { u: 0.5, v: 32.2 } } as const;
+/** The bolt where the climbing gives way to walking. */
+export const BOLT_AT = { "simul-glacier": { u: 0.5, v: 17.25 } } as const;
 
 /** Crack lines, left to right. The main one is the line of the route. */
 const TRACKS: readonly CrackTrack[] = [
@@ -180,7 +193,7 @@ const TRACKS: readonly CrackTrack[] = [
     id: "left",
     u: -1.05,
     depth: 0.14,
-    widths: [[-2, 0.02], [0.8, 0.045], [2.4, 0.012], [3.2, 0], [5.4, 0], [6.2, 0.03], [8.6, 0.06], [9.6, 0.02], [10.6, 0], [13, 0], [13.8, 0.03], [16, 0.05], [17.4, 0], [19.4, 0], [20.4, 0.035], [22.6, 0.05], [23.8, 0], [38, 0]],
+    widths: [[-2, 0.02], [0.8, 0.045], [2.4, 0.012], [3.2, 0], [5.4, 0], [6.2, 0.03], [8.6, 0.06], [9.6, 0.02], [10.6, 0], [13, 0], [13.8, 0.03], [16, 0.05], [17.3, 0], [19.4, 0], [20.4, 0.035], [22.6, 0.05], [23.8, 0], [38, 0]],
   },
   {
     id: "main",
@@ -189,7 +202,7 @@ const TRACKS: readonly CrackTrack[] = [
     widths: [
       [-2, 0.02], [0.4, 0.022], [1.6, 0.03], [2.3, 0.05], [2.75, 0.02], [3.6, 0.026], [4.4, 0.04], [5.2, 0.028],
       [6.4, 0.055], [7.6, 0.075], [8.6, 0.095], [9.6, 0.06], [10.6, 0.035], [11.4, 0.03],
-      [12.4, 0.045], [13.6, 0.025], [14.6, 0.035], [16, 0.05], [17.2, 0.03],
+      [12.4, 0.045], [13.6, 0.025], [14.6, 0.035], [16, 0.05], [16.9, 0.03], [17.35, 0], [18, 0],
       [19, 0.03], [20.6, 0.045], [21.8, 0.02], [22.6, 0], [24, 0], [24.8, 0.02], [25.6, 0.015], [26.6, 0], [38, 0],
     ],
   },
@@ -197,7 +210,7 @@ const TRACKS: readonly CrackTrack[] = [
     id: "right",
     u: 0.95,
     depth: 0.12,
-    widths: [[-2, 0], [1, 0], [1.6, 0.015], [3.4, 0.035], [4.6, 0.012], [5.2, 0], [7.4, 0], [8, 0.02], [9.8, 0.04], [11.4, 0.05], [12.4, 0.015], [13.2, 0], [15, 0], [15.6, 0.03], [17, 0.02], [18, 0], [20.6, 0], [21.2, 0.02], [22.2, 0], [38, 0]],
+    widths: [[-2, 0], [1, 0], [1.6, 0.015], [3.4, 0.035], [4.6, 0.012], [5.2, 0], [7.4, 0], [8, 0.02], [9.8, 0.04], [11.4, 0.05], [12.4, 0.015], [13.2, 0], [15, 0], [15.6, 0.03], [16.8, 0.02], [17.3, 0], [20.6, 0], [21.2, 0.02], [22.2, 0], [38, 0]],
   },
 ];
 export const CRACK_COUNT = TRACKS.length;
@@ -221,10 +234,9 @@ const LEDGES: readonly { v: number; from: number; to: number; depth: number; bel
 
 /** Blank rock good enough for a bolt, clear of cracks and joints. */
 const BOLT_SITES: readonly { name?: BoltFeature["name"]; u: number; v: number; clearance: number }[] = [
-  // Just below each top-out, right of the line: the rope runs up to the
-  // bolt and on over the lip.
+  // Just below the top-out, right of the line: the rope runs up to the bolt
+  // and on over the lip.
   { name: "simul-glacier", ...BOLT_AT["simul-glacier"], clearance: 0.18 },
-  { name: "simul-ridge", ...BOLT_AT["simul-ridge"], clearance: 0.2 },
   { u: 0.48, v: 22.7, clearance: 0.34 },
   { u: 0.34, v: 25.0, clearance: 0.22 },
   { u: 0.72, v: 25.02, clearance: 0.22 },
@@ -419,7 +431,13 @@ export function createFace(seed: number = FACE_SEED): Face {
   /** The wall's large shape: bays and noses, and a corner to the right of
    *  the route. */
   const relief = (u: number, v: number): number =>
-    0.3 * fbm(nRelief, u * 0.32, v * 0.2, 2) + 0.16 * smoothstep(1.15, 2.6, u) - 0.12 * smoothstep(-1.4, -3, u) - arete(u, v);
+    0.3 * fbm(nRelief, u * 0.32, v * 0.2, 2) + 0.16 * smoothstep(1.15, 2.6, u) - 0.12 * smoothstep(-1.4, -3, u) - arete(u, v) - brow(v);
+
+  /** Both walls ease back at the top, into broken ground. */
+  const brow = (v: number): number => {
+    const past = v < WALL_BREAK.v ? v - 17.3 : v - 32.45;
+    return past > 0 ? 1.25 * past ** 1.5 : 0;
+  };
 
   /** How far the rock has turned away past an edge. */
   const arete = (u: number, v: number): number => {

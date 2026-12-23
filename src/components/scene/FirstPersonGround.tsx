@@ -5,7 +5,7 @@ import { useFrame, useThree } from "@react-three/fiber";
 import { type BufferGeometry, Group, Mesh, MeshBasicMaterial, type Object3D, PlaneGeometry } from "three";
 import { getJourney } from "@/lib/scene/climbView";
 import type { Draftsman } from "@/lib/scene/draftsman";
-import { FACE_V, WALL_BREAK, wallSetback } from "@/lib/scene/face";
+import { FACE_V, WALL_BREAK, WALL_TOP, wallRise, wallSetback } from "@/lib/scene/face";
 import { CHUNK_COUNT, CHUNK_HEIGHT } from "@/lib/scene/faceMesh";
 import { type LandmarkId, LANDMARKS, drawRopeTeam } from "@/lib/scene/landmarks";
 import { snowHeightAt } from "@/lib/scene/glacier";
@@ -32,27 +32,28 @@ const LIP_IN_VIEW = 3.2;
  *  it can be drawn small. World units per metre. */
 export const SCENERY_SCALE = 0.15;
 
-type GroundSet = "scenery" | "glacier" | "ridge" | LandmarkId;
-/** First-person drawing order: scenery, (depth cleared), glacier and ridge,
- *  then the wall. */
+type GroundSet = "scenery" | "glacier" | "massif" | "ridge" | LandmarkId;
+/** First-person drawing order: scenery, (depth cleared), glacier, mountain
+ *  and ridge, then the wall. */
 const ORDER = { scenery: 7, ground: 11, wall: 14 } as const;
 
 /** What can be seen from where the climber is. */
 export function groundInView({ ground, eye, turn }: Readonly<Journey>) {
   const onWall = ground === "lower-wall" || ground === "upper-wall";
-  const lip = ground === "lower-wall" ? WALL_BREAK.v : FACE_V.to;
+  const lip = ground === "lower-wall" ? WALL_BREAK.v : WALL_TOP;
   const lipShows = onWall && eye[1] > lip - LIP_IN_VIEW;
   return {
     // Squarely at the wall there is nothing else in the frame.
     scenery: !onWall || turn !== 0 || lipShows,
-    // From P4 it is still close below; P5 looks down past it.
-    glacier: ground === "glacier" || (ground === "lower-wall" && lipShows) || (ground === "upper-wall" && eye[1] < 24.6),
-    // From the glacier it is the mountain behind the upper wall.
+    // Behind the climber on the upper wall, and below the ridge.
+    glacier: ground === "glacier" || (ground === "lower-wall" && lipShows) || (ground === "upper-wall" && turn !== 0) || ground === "ridge",
+    massif: ground === "glacier" || lipShows || (ground === "upper-wall" && turn !== 0) || ground === "ridge",
+    // From the glacier it is the skyline.
     ridge: ground === "ridge" || ground === "glacier" || lipShows,
     // Each landmark only while its own look can show it.
     aiguille: ground === "lower-wall" && turn < 0,
     "ice-dagger": ground === "upper-wall" && turn < 0,
-    serac: ground === "upper-wall" && turn > 0 && eye[1] > 25.5,
+    serac: ground === "upper-wall" && turn > 0 && eye[1] > 25.5 + WALL_BREAK.rise,
     /** From across the glacier all of the upper wall is in view. */
     upperWall: ground === "glacier" || (ground === "lower-wall" && lipShows),
     /** v of the wall the climber is on. */
@@ -68,7 +69,7 @@ function showGround(root: Group, sets: Partial<Record<GroundSet, Object3D>>): vo
   const seen = groundInView(j);
   for (const c of root.children) {
     const v = c.userData.v as number;
-    c.visible = (v > seen.wallFrom && v < seen.wallTo && Math.abs(v - j.eye[1]) < VIEW_RANGE) || (seen.upperWall && v > WALL_BREAK.v);
+    c.visible = (v > seen.wallFrom && v < seen.wallTo && Math.abs(v + wallRise(v) - j.eye[1]) < VIEW_RANGE) || (seen.upperWall && v > WALL_BREAK.v);
   }
   for (const [kind, set] of Object.entries(sets)) set.visible = seen[kind as GroundSet];
 }
@@ -116,7 +117,7 @@ export function FirstPersonGround({
     const made: { dispose(): void }[] = [];
     const middle = (i: number) => FACE_V.from + (i + 0.5) * CHUNK_HEIGHT;
     const chunks = Array.from({ length: CHUNK_COUNT }, (_, i) => i);
-    const others: GroundSet[] = ["scenery", ...LANDMARKS.map((l) => l.id), "glacier", "ridge"];
+    const others: GroundSet[] = ["scenery", ...LANDMARKS.map((l) => l.id), "glacier", "massif", "ridge"];
     let live = true;
     let told = false;
 
@@ -147,7 +148,7 @@ export function FirstPersonGround({
 
     const drawNext = async (): Promise<void> => {
       const { eye } = getJourney();
-      const v = eye[1];
+      const v = eye[1] > WALL_BREAK.v + WALL_BREAK.rise / 2 ? eye[1] - WALL_BREAK.rise : eye[1];
       chunks.sort((a, b) => Math.abs(middle(a) - v) - Math.abs(middle(b) - v));
       const chunkIsNear = chunks.length > 0 && Math.abs(middle(chunks[0]) - v) < VIEW_RANGE;
       if (!chunkIsNear && others.length) {
@@ -163,7 +164,7 @@ export function FirstPersonGround({
         const group = build(await draftsman.request("chunk", { chunk: i, detail: detail.face }), "wall");
         if (!(await ready(group))) return;
         group.userData.v = middle(i);
-        group.position.z = -wallSetback(middle(i));
+        group.position.set(0, wallRise(middle(i)), -wallSetback(middle(i)));
         wallRoot.add(group);
       }
       showGround(wallRoot, sets.current);
@@ -246,7 +247,7 @@ function placeWands(group: Group, geometry: BufferGeometry, material: ReturnType
   group.children.forEach((w, i) => {
     const spot = wandSpots[i];
     w.visible = !!spot && spot.z < eye[2] - 0.6;
-    if (spot) w.position.set(spot.x, snowHeightAt(spot.x, spot.z), spot.z);
+    if (spot) w.position.set(spot.x, snowHeightAt(spot.x, spot.z) - 0.05, spot.z);
     // The flag flies away from the card.
     if (spot) w.scale.x = Math.sign(spot.x) || 1;
   });

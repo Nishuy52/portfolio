@@ -47,9 +47,9 @@ function work(): ViewState {
 /* ---------- keeping the reader's place ---------- */
 
 /** The things on the page a reader can be at, in order. In the walk the
- *  "Also built" cards are fixed; their list items hold their place. */
+ *  cards along the way are fixed; their list items hold their place. */
 function places(): HTMLElement[] {
-  return [...document.querySelectorAll<HTMLElement>("[data-card], [data-also-item]")];
+  return [...document.querySelectorAll<HTMLElement>("[data-card]:not(:has([data-way-item])), [data-way-item]")];
 }
 
 /** Where the place should be after the switch: as it was, or, if it was
@@ -74,7 +74,7 @@ function keepPlace(change: () => void): void {
   change();
   if (!best) return;
   const now = best.el.getBoundingClientRect();
-  const top = best.el.hasAttribute("data-also-item") ? (vh - now.height) / 2 : restingTop(best.top, now.height, vh);
+  const top = best.el.hasAttribute("data-way-item") ? (vh - now.height) / 2 : restingTop(best.top, now.height, vh);
   scrollPageTo(window.scrollY + now.top - top);
 }
 

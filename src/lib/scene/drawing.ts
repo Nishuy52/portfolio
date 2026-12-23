@@ -7,7 +7,8 @@
 import { type ClimberPose, drawClimber } from "./climberModel";
 import { type Face, createFace } from "./face";
 import { type FaceChunk, type FaceDetail, buildFaceChunk } from "./faceMesh";
-import { type GlacierDrawing, drawGlacier } from "./glacier";
+import { drawGlacier } from "./glacier";
+import { drawMassif } from "./massif";
 import { type LandmarkId, drawLandmark } from "./landmarks";
 import { type MountainDrawing, drawMountain } from "./mountain";
 import type { InkDetail } from "./mountainInk";
@@ -19,7 +20,8 @@ export interface DrawJobs {
   chunk: { ask: { chunk: number; detail: FaceDetail }; answer: FaceChunk };
   /** First-person ground besides the wall. `coarse`: 1 = full detail. */
   scenery: { ask: { coarse: number }; answer: Drawing };
-  glacier: { ask: { coarse: number }; answer: GlacierDrawing };
+  glacier: { ask: { coarse: number }; answer: Drawing };
+  massif: { ask: { coarse: number }; answer: Drawing };
   ridge: { ask: { coarse: number }; answer: Drawing };
   climber: { ask: { pose: ClimberPose }; answer: Drawing };
   landmark: { ask: { id: LandmarkId; coarse: number }; answer: Drawing };
@@ -39,9 +41,10 @@ export function draw(request: DrawRequest): DrawReply {
   if (request.kind === "scenery") return { id, answer: drawScenery(request.ask.coarse) };
   if (request.kind === "landmark") return { id, answer: drawLandmark(request.ask.id, request.ask.coarse) };
   if (request.kind === "climber") return { id, answer: drawClimber(request.ask.pose) };
+  if (request.kind === "massif") return { id, answer: drawMassif(request.ask.coarse) };
+  if (request.kind === "ridge") return { id, answer: drawRidge(createRidge(), request.ask.coarse) };
   face ??= createFace();
   if (request.kind === "glacier") return { id, answer: drawGlacier(face, request.ask.coarse) };
-  if (request.kind === "ridge") return { id, answer: drawRidge(createRidge(), face, request.ask.coarse) };
   return { id, answer: buildFaceChunk(face, request.ask.chunk, request.ask.detail) };
 }
 

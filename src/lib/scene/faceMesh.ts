@@ -12,7 +12,7 @@ import { type MeshLists, addSolid, emptyMesh, middleOf, toSurface } from "./soli
 import { hash01, makeNoise2D } from "./noise";
 import type { HornForm } from "./horn";
 import { type IceCurtain, icicleRadius } from "./ice";
-import { type Block, ARETE_U, CRACK_COUNT, FACE_HALF_WIDTH, FACE_V, WALL_BREAK, type Face, fromLattice } from "./face";
+import { type Block, ARETE_U, CRACK_COUNT, FACE_HALF_WIDTH, FACE_V, TOP_OUT, WALL_BREAK, type Face, fromLattice } from "./face";
 import { CRACK_PLACEMENTS, ICE_PATCHES } from "./mixedLine";
 import { type StrokeArrays, StrokeBuilder } from "./strokes";
 
@@ -47,8 +47,6 @@ const INK_HALF_WIDTH = 4.3;
 /** Cracks narrower than this are only a line. */
 const MIN_OPEN = 0.004;
 
-/** Shadow at the foot of the upper wall, down in the bergschrund. */
-const inSchrund = (v: number) => (v >= WALL_BREAK.v ? smoothstep(1.75, 1, v - WALL_BREAK.v) : 0);
 /** How icy the wall looks: thin ice has an edge, thick ice is solid. */
 const iceCover = (thickness: number) => 0.55 * smoothstep(0.035, 0.06, thickness) + 0.45 * smoothstep(0.06, 0.2, thickness);
 
@@ -184,7 +182,7 @@ function buildMesh(face: Face, from: number, to: number, detail: FaceDetail) {
       const n = normalize3([ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx]);
       out.position.push(...p);
       out.normal.push(...n);
-      out.cover.push(face.snowAt(p[0], v), iceCover(face.iceThicknessAt(p[0], v)), columns[r + 1][c].inside ? 1 : inSchrund(v));
+      out.cover.push(face.snowAt(p[0], v), iceCover(face.iceThicknessAt(p[0], v)), columns[r + 1][c].inside ? 1 : 0);
       if (r < rows && c < nu - 1) {
         const i = r * nu + c;
         out.index.push(i, i + 1, i + nu, i + nu, i + 1, i + nu + 1);
@@ -778,7 +776,8 @@ function addGrain(b: StrokeBuilder, face: Face, from: number, to: number, perMet
 }
 
 function drawInk(face: Face, from: number, to: number, detail: FaceDetail): StrokeArrays {
-  const b = new StrokeBuilder();
+  // The two walls are two drawings: neither runs on over the other.
+  const b = new StrokeBuilder(([, v]) => (from < WALL_BREAK.v ? v <= TOP_OUT : v >= WALL_BREAK.v));
   const blocks = new Map<Block, true>();
   for (let v = from; v < to; v += 0.2) for (let u = -INK_HALF_WIDTH - 0.3; u < INK_HALF_WIDTH + 0.3; u += 0.15) blocks.set(face.blockAt(u, v), true);
   // A block belongs to the chunk its site is in.
@@ -803,6 +802,6 @@ function drawInk(face: Face, from: number, to: number, detail: FaceDetail): Stro
 
 export function buildFaceChunk(face: Face, chunk: number, detail: FaceDetail): FaceChunk {
   const from = FACE_V.from + chunk * CHUNK_HEIGHT;
-  const to = from + CHUNK_HEIGHT;
+  const to = from < WALL_BREAK.v ? Math.min(TOP_OUT, from + CHUNK_HEIGHT) : from + CHUNK_HEIGHT;
   return { surface: toSurface(buildMesh(face, from, to, detail)), strokes: drawInk(face, from, to, detail) };
 }

@@ -2,7 +2,7 @@
 
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
-import { type Group, MathUtils, type Mesh, type PerspectiveCamera, SphereGeometry } from "three";
+import { type Group, MathUtils, type Mesh, type PerspectiveCamera, SphereGeometry, Vector3 } from "three";
 import { getTimeOfDay, skyColorAt, subscribeTimeOfDay } from "@/lib/timeOfDay";
 import { setClimbSegment } from "@/lib/scene/climbSegment";
 import { setJourney } from "@/lib/scene/climbView";
@@ -58,6 +58,7 @@ const DAMPING = { walk: 5, steps: 2.4, wide: 2.8 } as const;
  *  bar) cut to just short of the target instead of racing up the route. */
 const CUT_SCREENS = { walk: 2.2, steps: 7, wide: Infinity } as const;
 const CUT_LEAD_SCREENS = 0.3;
+const offset = new Vector3();
 
 /** Everything the light uniforms are written from at `tod`, as a string:
  *  colours are whole sRGB values, so a scroll step that leaves them (and the
@@ -203,6 +204,7 @@ function Journey({
   const sceneryRef = useRef<Group>(null);
   const stageBreakRef = useRef<Mesh>(null);
   const groundBreakRef = useRef<Mesh>(null);
+  const standRef = useRef<Group>(null);
   const closeUpRef = useRef<CloseUp>(null);
   const figureOpacity = useRef(1);
   // Mutable per-frame state, never React state.
@@ -361,18 +363,20 @@ function Journey({
     figureOpacity.current = figureAlpha(pose);
     const stageGroup = stageRef.current!;
     stageGroup.position.set(...pose.stage);
-    stageGroup.rotation.y = pose.heading;
     stageGroup.visible = stageAlpha > 0;
     rigRef.current!.position.set(...journey.eye);
     const scenery = sceneryRef.current!;
     scenery.visible = !wide;
-    scenery.rotation.y = pose.heading;
     scenery.position.copy(camera.position);
-    scenery.position.y -= viewerHeight(journey.eye[1] / 36) * SCENERY_SCALE;
+    scenery.position.y -= viewerHeight(journey.eye[1] / 52) * SCENERY_SCALE;
     wideRef.current!.visible = wide;
     stageBreakRef.current!.visible = wide && stageAlpha > 0;
     groundBreakRef.current!.visible = !wide && seen.scenery;
     applyView(uniforms, three.gl, pose);
+    // The climber faces the way they are going.
+    const stand = standRef.current!;
+    stand.position.set(...pose.climberAt).sub(offset.set(...turnBy(pose.climberFacing, pose.climberAt)));
+    stand.rotation.y = pose.climberFacing;
     closeUpRef.current?.show(pose, journey.frame === "end" ? "belay" : "reach");
 
     // Light. Terrain colours follow the store's tod, with a short crossfade
@@ -399,9 +403,8 @@ function Journey({
       if (live) zenith = live;
       busy = true;
     }
-    // The sun keeps its place over the stage.
     const sun = sunAt(tod, sunriseFor(s.firstPerson, width, height), !s.firstPerson);
-    applyPalette(uniforms, palette, zenith, { ...sun, disc: turnBy(pose.heading, sun.disc), direction: turnBy(pose.heading, sun.direction) });
+    applyPalette(uniforms, palette, zenith, sun);
     // The dome travels with the camera so it never parallaxes.
     skyRef.current?.position.copy(camera.position);
 
@@ -427,8 +430,7 @@ function Journey({
       <group ref={sceneryRef} name="scenery" scale={SCENERY_SCALE} visible={false} />
       <DepthBreak meshRef={groundBreakRef} order={10} />
       {/* First person, in metres: x right, y up, -z into the mountain; on
-          the walls x = u and y = v (lib/scene/face), and the upper wall
-          stands at z = -wallSetback(v). `stage` is fixed to the ground;
+          the walls a point (u, v, w) is at `onStage` (lib/scene/face). `stage` is fixed to the ground;
           `rig` travels with the climber: origin at the eye, not turned. */}
       <group ref={stageRef} name="first-person-stage" scale={STAGE_SCALE} visible={false}>
         {groundWanted && (
@@ -441,7 +443,9 @@ function Journey({
             onReady={onGroundReady}
           />
         )}
-        {groundWanted && <ClimberCloseUp ref={closeUpRef} draftsman={draftsman} uniforms={uniforms} outlinePx={outlinePx} />}
+        <group ref={standRef} name="climber-stand">
+          {groundWanted && <ClimberCloseUp ref={closeUpRef} draftsman={draftsman} uniforms={uniforms} outlinePx={outlinePx} />}
+        </group>
         {stage}
         <group ref={rigRef} name="first-person-rig">
           {rig}

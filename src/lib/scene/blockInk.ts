@@ -14,7 +14,7 @@ export interface BlockInk {
   tall: number;
   /** Leans the upright joints, as a share of the height. */
   shear: number;
-  /** Covers |x| <= wide, 0 <= y <= high. */
+  /** Covers |x| <= wide, 0 <= y <= high, and nothing past that. */
   wide: number;
   high: number;
   /** Width of the joints, metres. */
@@ -44,7 +44,7 @@ export function addBlockInk(b: StrokeBuilder, o: BlockInk): void {
     for (let k = 0; k <= 6; k++) {
       const [x, y] = [lerp(from[0], to[0], k / 6), lerp(from[1], to[1], k / 6)];
       const sway = k % 6 ? wobble * (hash01(id, k, seed) - 0.5) : 0;
-      if (o.keep(x, y)) run.push(o.at(x + sway, y + sway));
+      if (Math.abs(x) <= o.wide && y >= 0 && y <= o.high && o.keep(x, y)) run.push(o.at(x + sway, y + sway));
       else lift();
     }
     lift();

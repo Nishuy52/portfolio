@@ -43,12 +43,24 @@ export class StrokeBuilder {
   private index: number[] = [];
   count = 0;
 
+  /** `within`: the pen lifts where this is false. */
+  constructor(private readonly within?: (p: Vec3) => boolean) {}
+
   /** Add a stroke through `points`; `normal` is the surface it lies on
    *  (used for its shading), one for all points or one per point. */
   add(points: readonly Vec3[], normal: Vec3 | readonly Vec3[], style: StrokeStyle): void {
     const n = points.length;
     if (n < 2) return;
     const perPoint = Array.isArray(normal[0]);
+    if (this.within && !points.every(this.within)) {
+      for (let from = 0, i = 0; i <= n; i++) {
+        if (i < n && this.within(points[i])) continue;
+        const cut = <T,>(list: readonly T[]) => list.slice(from, i);
+        this.add(cut(points), perPoint ? cut(normal as readonly Vec3[]) : normal, { ...style, width: typeof style.width === "number" ? style.width : cut(style.width) });
+        from = i + 1;
+      }
+      return;
+    }
     const base = this.position.length / 3;
     for (let i = 0; i < n; i++) {
       const p = points[i];

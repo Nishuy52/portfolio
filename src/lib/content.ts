@@ -17,6 +17,7 @@ import {
   validateContact,
   validateKnowledge,
   validateKnowledgeLinks,
+  validateDetours,
   validateLead,
   validateProject,
   validateStillClimbing,
@@ -105,6 +106,10 @@ export interface LeadEntry {
 export interface LeadFrontmatter {
   title: string;
   entries: LeadEntry[];
+}
+
+export interface DetoursFrontmatter {
+  title: string;
 }
 
 export interface StillClimbingFrontmatter {
@@ -234,6 +239,8 @@ export function getAlsoBuilt(): AlsoBuiltFrontmatter[] {
 export const getApproach = () => loadOne("approach", validateApproach);
 export const getAbout = () => loadOne("about", validateAbout);
 export const getLead = () => loadOne("lead", validateLead);
+/** Heading of the smaller projects, crossed on the glacier. */
+export const getDetours = () => loadOne("detours", validateDetours);
 export const getStillClimbing = () => loadOne("still-climbing", validateStillClimbing);
 export const getContact = () => loadOne("contact", validateContact).frontmatter;
 

@@ -11,6 +11,7 @@ import {
   getAlsoBuilt,
   getApproach,
   getContact,
+  getDetours,
   getLead,
   getStillClimbing,
 } from "@/lib/content";
@@ -107,6 +108,7 @@ export default function Home() {
   const about = getAbout();
   const projects = getAllProjects();
   const alsoBuilt = getAlsoBuilt();
+  const detours = getDetours().frontmatter;
   const lead = getLead().frontmatter;
   const ending = getStillClimbing().frontmatter;
   const contact = getContact();
@@ -178,8 +180,8 @@ export default function Home() {
             <Topo seed="glacier" />
             <div className={styles.ropeSlot} data-rope-slot="glacier-team" aria-hidden="true" />
             <div className={styles.panelBody}>
-              <div className={styles.wayHeading}>
-                <h2 id="glacier-title">Also built</h2>
+              <div className={styles.wayHeading} data-way-heading="glacier">
+                <h2 id="glacier-title">{detours.title}</h2>
               </div>
               <ul className={styles.alsoBuilt}>
                 {alsoBuilt.map((a) => (

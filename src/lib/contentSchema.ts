@@ -15,6 +15,7 @@ import type {
   KnowledgeFrontmatter,
   KnowledgeModule,
   KnowledgeSemester,
+  DetoursFrontmatter,
   LeadFrontmatter,
   ProjectFrontmatter,
   StillClimbingFrontmatter,
@@ -275,6 +276,12 @@ export function validateLead(file: string, data: Data): LeadFrontmatter {
       return entry;
     }),
   };
+}
+
+export function validateDetours(file: string, data: Data): DetoursFrontmatter {
+  const c = checker(file, data);
+  c.only(["title"]);
+  return { title: c.string("title") };
 }
 
 export function validateStillClimbing(file: string, data: Data): StillClimbingFrontmatter {

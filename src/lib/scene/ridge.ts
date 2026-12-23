@@ -1,56 +1,54 @@
 /**
- * The ridge above the ice (SPEC §16b): a broken crest scrambled in first
- * person, ending at the last belay, a chockstone wedged in a notch. Beyond
- * it the crest runs on up to the summit.
+ * The ridge above the ice (SPEC §16b, §18): a winding, broken crest scrambled
+ * in first person, past boulders that take the protection, ending at the last
+ * belay on one large flake. Its line, and the summit it leads to, are in
+ * massif.ts.
  *
- * Stage metres, like everything in first person: x right, y up, and the
- * climber moves towards -z. `s` is distance along the ridge from the top of
- * the wall. The crest is a heightfield; stones, spikes and the chockstone
- * are solids standing in it, and the cracks are the gaps between stones.
+ * Shapes are made in the ridge's own axes: x to the right of the way along
+ * it, y up, z = -s with `s` the distance along it. Everything that is
+ * exported is in stage metres.
  */
 
-import { type CrackFeature, FACE_V, type Face, type HornFeature, WALL_BREAK } from "./face";
-import type { HornShape } from "./horn";
 import { addBlockInk } from "./blockInk";
+import type { CrackFeature, HornFeature } from "./face";
+import type { HornShape } from "./horn";
+import { BELAY_AT, CREST_Y, crestRise, crestX, fromRidge, toRidge, turnFromRidge } from "./massif";
 import { type Vec3, clamp, lerp, normalize3, smoothstep } from "./math";
 import { fbm, hash01, makeNoise2D, ridged } from "./noise";
 import type { Drawing } from "./scenery";
-import { addGrid, addSolid, emptyMesh, facetNormal, middleOf, spreadAxis, toSurface } from "./solids";
+import { addGrid, addSolid, emptyMesh, middleOf, spreadAxis, toSurface } from "./solids";
+import { type Stone, boulder, inkSolid } from "./stones";
+import { addSheet, indexIn } from "./sheet";
 import { StrokeBuilder } from "./strokes";
 
 const SEED = 9393;
 const n1 = makeNoise2D(SEED);
 const n2 = makeNoise2D(SEED + 1);
 
-/** Where the ridge starts: the top of the upper wall. */
-export const RIDGE_START = { y: FACE_V.to, z: -WALL_BREAK.setback } as const;
-/** Distance along the ridge to the front of the notch. */
-export const NOTCH_AT = 19;
-const LENGTH = 96;
+/** The part of the ridge that is drawn, along it. */
+const ALONG = { from: -46, to: 104 } as const;
 
-/** Line of the crest: it wanders, and is straight at both ends. */
-export function crestX(s: number): number {
-  return 0.55 * n1(s * 0.11, 0.5) * smoothstep(1, 5, s) * smoothstep(NOTCH_AT - 1, NOTCH_AT - 6, s) + (s > NOTCH_AT + 4 ? 2.2 * n1(s * 0.05, 8.5) * smoothstep(NOTCH_AT + 4, NOTCH_AT + 14, s) : 0);
+/** Half the width of the crest: broader where a boulder stands on it. */
+function ledgeAt(s: number, side: 1 | -1, flat: number): number {
+  let out = flat;
+  for (const { x, s: at, half } of LEDGES) {
+    if (x * side > 0) out = Math.max(out, lerp(flat, Math.abs(x) + half, smoothstep(2.1, 0.9, Math.abs(s - at))));
+  }
+  return out;
 }
-/** Height of the crest over its start: short steps, then up to the summit. */
-export function crestRise(s: number): number {
-  const steps = 0.24 * smoothstep(3.6, 4, s) + 0.3 * smoothstep(8, 8.4, s) + 0.26 * smoothstep(12.6, 13, s);
-  return 0.05 * s + steps + 34 * smoothstep(NOTCH_AT + 6, LENGTH - 8, s) + (s > NOTCH_AT + 3 ? 1.6 * (ridged(n1, s * 0.13, 2.5, 2) - 0.4) * smoothstep(NOTCH_AT + 3, NOTCH_AT + 10, s) : 0);
-}
-/** Beside the pillar of the upper wall the mountain runs back: how far
- *  behind the wall its front is, `d` metres from the middle. */
-export function flankAt(d: number): number {
-  return 3.3 * clamp(d - 3.1, 0, 1.4) + 1.7 * clamp(d - 4.5, 0, 7);
-}
-/** Ground height at (x, s). */
+
+/** Ground height at (x, s), ridge axes. */
 export function ridgeHeight(x: number, s: number): number {
-  const d = Math.abs(x - crestX(s));
-  // A shoulder as broad as the wall below it, narrowing to the crest.
-  const flat = 0.75 + 0.2 * n2(s * 0.5, x > 0 ? 1 : 5) + (2.2 + 0.5 * n1(x > 0 ? 3 : 7, 0.5)) * smoothstep(5.5, 0.4, s);
-  const drop = Math.max(0, d - flat);
+  const off = x - crestX(s);
+  const d = Math.abs(off);
+  // Where it is gained, a shoulder leans down to the top of the wall.
+  const shoulder = off < 0 ? 2.7 * smoothstep(6.5, 3, Math.abs(s)) : 0;
+  const flat = ledgeAt(s, off > 0 ? 1 : -1, 0.85 + 0.22 * n2(s * 0.5, x > 0 ? 1 : 5));
+  const away = Math.max(0, d - flat);
+  const drop = Math.max(0, away - shoulder);
   const ribs = (ridged(n2, s * 0.21, d * 0.05, 3) - 0.5) * Math.min(5, drop * 0.7) + (ridged(n1, s * 0.05 + (x > 0 ? 4 : 0), d * 0.018, 2) - 0.45) * Math.min(11, drop * 0.75) * smoothstep(8, 22, s);
-  const blocks = 0.1 * n2(Math.round(x * 2.2 + s * 0.6) * 1.7, Math.round(s * 1.7 - x) * 2.3) * smoothstep(0.35, 0.8, d);
-  return RIDGE_START.y + crestRise(s) - 1.75 * drop + 0.55 * drop * smoothstep(6, 40, drop) + ribs + blocks + 0.03 * fbm(n1, x * 2, s * 2, 2);
+  const blocks = 0.12 * n2(Math.round(x * 1.9 + s * 0.6) * 1.7, Math.round(s * 1.5 - x) * 2.3) * smoothstep(0.4, 0.9, d);
+  return CREST_Y + crestRise(s) - 0.28 * Math.min(away, shoulder) - 1.75 * drop + 0.55 * drop * smoothstep(6, 40, drop) + ribs + blocks + 0.04 * fbm(n1, x * 2, s * 2, 2);
 }
 
 /* ---------- stones ---------- */
@@ -104,7 +102,7 @@ function box(b: BoxSpec): Solid {
       return -fall * smoothstep(0.55, 1, t) * (away + 0.3 * h(2) * (1 - (s - f) / (k - f)));
     };
     // Anticlockwise from above: along the back towards -x, then the front.
-    return ([[r, k + c], [r - c, k], [l + c, k], [l, k + c], [l, f + fl + 0.004], [l + c * 0.3 + fl * 0.6, f + fl * 0.3], [r - c * 0.3 - fr * 0.6, f + fr * 0.3], [r, f + fr + 0.004]] as const).map(([x, s]) => [x, y + slope(x, s), RIDGE_START.z - s] as Vec3);
+    return ([[r, k + c], [r - c, k], [l + c, k], [l, k + c], [l, f + fl + 0.004], [l + c * 0.3 + fl * 0.6, f + fl * 0.3], [r - c * 0.3 - fr * 0.6, f + fr * 0.3], [r, f + fr + 0.004]] as const).map(([x, s]) => [x, y + slope(x, s), -s] as Vec3);
   };
   const m = middleOf(ring(1));
   return { id: b.id, ring: (t) => orient(ring(t)), tip: [m[0], m[1] + 0.05, m[2]], levels: [0, 0.2, 0.42, 0.62, 0.8, 0.93, 1] };
@@ -154,63 +152,74 @@ function spike(h: SpikeSpec, i: number): Solid & { clearance: number } {
     corners.map(([cx, cz]) => [
       h.x + h.lean * total * (t - WAIST) + ((cx - mid(0)) / size(0)) * h.width * girth(t),
       base + total * t,
-      RIDGE_START.z - h.s + ((cz - mid(1)) / size(1)) * h.depth * girth(t),
+      -h.s + ((cz - mid(1)) / size(1)) * h.depth * girth(t),
     ]);
   const top = middleOf(ring(1));
   const waist = ring(WAIST);
-  const clearance = Math.min(...waist.map((p) => p[1] - ridgeHeight(p[0], RIDGE_START.z - p[2])));
+  const clearance = Math.min(...waist.map((p) => p[1] - ridgeHeight(p[0], -p[2])));
   return { id: `ridge-horn-${i}`, ring, tip: [top[0], top[1] + 0.02, top[2]], levels: [0, 0.12, 0.24, WAIST, 0.46, 0.6, 0.76, 0.9, 1], clearance };
 }
 
+/** The boulders the way winds round, and lesser horns. x is from the crest.
+ *  The first carries the progress capture where the ridge is gained. */
 const SPIKES: readonly SpikeSpec[] = [
-  { shape: "spike", x: 0.78, s: 1.9, width: 0.13, depth: 0.12, height: 0.34, lean: 0.12 },
-  { shape: "flake", x: -0.82, s: 3.1, width: 0.34, depth: 0.12, height: 0.5, lean: -0.1 },
-  { shape: "block", x: 0.95, s: 5.9, width: 0.52, depth: 0.4, height: 0.62, lean: 0.03 },
-  { shape: "spike", x: 0.62, s: 4.6, width: 0.09, depth: 0.09, height: 0.26, lean: 0.2 },
-  { shape: "flake", x: 0.86, s: 8.7, width: 0.42, depth: 0.16, height: 0.66, lean: 0.12 },
-  { shape: "spike", x: -0.66, s: 9.6, width: 0.17, depth: 0.15, height: 0.42, lean: -0.15 },
-  { shape: "block", x: -1.05, s: 11.8, width: 0.86, depth: 0.55, height: 0.8, lean: -0.02 },
-  { shape: "spike", x: 0.7, s: 12.2, width: 0.12, depth: 0.1, height: 0.3, lean: 0.1 },
-  { shape: "flake", x: 0.88, s: 14.6, width: 0.28, depth: 0.1, height: 0.48, lean: 0.14 },
-  { shape: "spike", x: -0.7, s: 15.7, width: 0.2, depth: 0.17, height: 0.46, lean: -0.1 },
+  { shape: "block", x: 1.3, s: 2.75, width: 0.78, depth: 0.62, height: 1.0, lean: 0.03 },
+  { shape: "block", x: -1.72, s: 6.1, width: 1.25, depth: 0.95, height: 1.5, lean: -0.05 },
+  { shape: "spike", x: 1.0, s: 7.5, width: 0.2, depth: 0.17, height: 0.5, lean: 0.12 },
+  { shape: "flake", x: -1.05, s: 10.6, width: 0.6, depth: 0.22, height: 0.95, lean: -0.08 },
+  { shape: "block", x: -1.78, s: 12.9, width: 1.35, depth: 1.05, height: 1.7, lean: 0.04 },
+  { shape: "spike", x: 1.05, s: 14.4, width: 0.24, depth: 0.2, height: 0.6, lean: 0.1 },
+  { shape: "block", x: -1.6, s: 19.9, width: 1.1, depth: 0.9, height: 1.4, lean: -0.04 },
+  { shape: "flake", x: 1.15, s: 20.8, width: 0.55, depth: 0.2, height: 0.85, lean: 0.12 },
 ];
 
-/** Pairs of blocks with a crack between: [middle x, s, crack width at the
- *  top, narrowing per metre down, block widths, height]. */
+/** Boulders split by a crack: [middle x, s, crack width at the top,
+ *  narrowing per metre down, block widths, height]. */
 const CRACKED: readonly { x: number; s: number; width: number; taper: number; left: number; right: number; height: number }[] = [
-  { x: 1.15, s: 3.2, width: 0.024, taper: 0.012, left: 0.42, right: 0.6, height: 0.7 },
-  { x: -1.1, s: 5.9, width: 0.055, taper: 0.004, left: 0.7, right: 0.38, height: 0.85 },
-  { x: 1.2, s: 10.4, width: 0.038, taper: 0.014, left: 0.5, right: 0.7, height: 0.9 },
-  { x: -1.12, s: 13.7, width: 0.075, taper: 0.006, left: 0.75, right: 0.42, height: 0.8 },
+  { x: 1.75, s: 9.1, width: 0.05, taper: 0.008, left: 0.85, right: 1.2, height: 1.65 },
+  { x: -1.55, s: 15.6, width: 0.034, taper: 0.01, left: 0.95, right: 0.62, height: 1.35 },
+  { x: 1.8, s: 16.4, width: 0.045, taper: 0.006, left: 0.9, right: 1.25, height: 1.75 },
 ];
+
+/** Where the crest has to be broad enough for them, `half` past their
+ *  middle. */
+const LEDGES = [...SPIKES.map((b) => ({ x: b.x, s: b.s, half: b.width / 2 + 0.3 })), ...CRACKED.map((b) => ({ x: b.x, s: b.s, half: Math.max(b.left, b.right) + 0.3 }))];
 
 /* ---------- features ---------- */
 
-export interface ChockstoneFeature {
-  kind: "chockstone";
-  id: "last-belay-chockstone";
-  /** Front of the stone, where the sling lies towards the climber. */
+/** The last belay: one large flake standing clear of everything, with a
+ *  sling dropped over it. */
+export interface FlakeFeature {
+  kind: "flake";
+  id: "last-belay-flake";
+  /** Front of the flake at the sling, towards the climber. */
   position: Vec3;
   normal: Vec3;
-  /** Across the notch, along the ridge, and up, metres. */
+  /** At the sling: across, and through it; and its height over the ground,
+   *  metres. */
   width: number;
   depth: number;
   height: number;
+  tip: Vec3;
   sling: {
-    /** The sling goes round the middle: over the top, down behind, and back
-     *  under. Closed convex loop in the plane x = centre[0]. */
-    outline: readonly Vec3[];
+    /** Stage height of the sling: the flake is wider just above. */
+    v: number;
     centre: Vec3;
-    /** Least open space between that loop and any other rock, metres. */
+    /** Height over the ground, all round. */
     gap: number;
+    /** The flake's section there: the path of the sling. Closed, convex,
+     *  level, anticlockwise from above. */
+    outline: readonly Vec3[];
+    /** Length once round it, metres. */
+    length: number;
   };
-  /** Unit direction it can hold: down and back towards the climber. */
+  /** Unit direction it holds: down and back towards the climber. */
   load: Vec3;
 }
 export interface RidgeHornFeature extends HornFeature {
   id: `ridge-horn-${number}`;
 }
-export type RidgeFeature = CrackFeature | RidgeHornFeature | ChockstoneFeature;
+export type RidgeFeature = CrackFeature | RidgeHornFeature | FlakeFeature;
 
 export interface BelayStance {
   id: "last-belay";
@@ -228,21 +237,50 @@ export interface Ridge {
   heightAt(x: number, z: number): number;
   readonly horns: readonly RidgeHornFeature[];
   readonly cracks: readonly CrackFeature[];
-  readonly chockstone: ChockstoneFeature;
+  readonly flake: FlakeFeature;
   readonly stance: BelayStance;
   /** Everything within `radius` metres of a point, nearest first. */
   featuresNear(p: Vec3, radius: number, kinds?: readonly RidgeFeature["kind"][]): RidgeFeature[];
+  /** The rock itself, in ridge axes. */
   readonly solids: readonly Solid[];
 }
 
-/** The two walls of the notch lean apart: the stone cannot drop through. */
-const NOTCH = { bottom: 0.44, top: 0.86, wall: 0.5, height: 1.75, depth: 1.15 } as const;
-const STONE = { height: 0.62, depth: 0.66 } as const;
+/** The last flake, metres: at the sling, and in all. `sling` is how far up it
+ *  the sling sits. */
+const FLAKE = { at: BELAY_AT + 1.55, width: 1.2, depth: 0.36, height: 1.95, sink: 0.25, sling: 0.56 } as const;
+
+function lastFlake(): Solid {
+  const base = ridgeHeight(0, FLAKE.at) - FLAKE.sink;
+  const total = FLAKE.height + FLAKE.sink;
+  const N = 11;
+  const corners = Array.from({ length: N }, (_, k) => {
+    const a = ((k + 0.5 + 0.6 * (hash01(k, 91, SEED) - 0.5)) / N) * Math.PI * 2;
+    const round = (v: number, p: number) => Math.sign(v) * Math.abs(v) ** p;
+    return [round(Math.cos(a), 0.85), -round(Math.sin(a), 0.7)] as const;
+  });
+  const size = (k: 0 | 1) => Math.max(...corners.map((c) => c[k])) - Math.min(...corners.map((c) => c[k]));
+  const { sling } = FLAKE;
+  const girth = (t: number) => 1 + 0.34 * Math.max(0, 1 - t / sling) ** 1.3 + 0.075 * Math.sin(Math.PI * smoothstep(sling, 0.78, t)) - 0.6 * Math.max(0, (t - 0.68) / 0.32) ** 1.5;
+  const thick = (t: number) => 1 + 0.5 * Math.max(0, 1 - t / sling) ** 1.4 + 0.12 * Math.sin(Math.PI * smoothstep(sling, 0.8, t)) - 0.55 * Math.max(0, (t - 0.68) / 0.32) ** 1.3;
+  return {
+    id: "last-belay-flake",
+    levels: [0, 0.14, 0.28, 0.42, sling, 0.64, 0.73, 0.82, 0.91, 1],
+    ring: (t) =>
+      corners.map(([cx, cz], k) => {
+        const chip = t > sling + 0.05 ? 0.9 + 0.14 * hash01(k, 92 + Math.round(t * 11), SEED) : 1;
+        const across = (cx / size(0)) * FLAKE.width * girth(t) * chip;
+        // Level at the sling; above it the top slants up to one side.
+        const slant = 0.34 * smoothstep(0.68, 1, t) * across;
+        return [across + 0.16 * Math.max(0, t - sling), base + total * t + slant, -FLAKE.at + (cz / size(1)) * FLAKE.depth * thick(t) - 0.1 * Math.max(0, t - 0.3)];
+      }),
+    tip: [0.12, base + total + 0.07, -FLAKE.at - 0.07],
+  };
+}
 
 export function createRidge(): Ridge {
   const solids: Solid[] = [];
   const cracks: CrackFeature[] = [];
-  const zOf = (s: number) => RIDGE_START.z - s;
+  const zOf = (s: number) => -s;
 
   /** Two blocks either side of a crack. Listed every 0.2 m up it. */
   const crackPair = (id: string, x: number, s: number, bottom: number, height: number, width: number, taper: number, depth: number, l: number, r: number, seed: number) => {
@@ -261,7 +299,7 @@ export function createRidge(): Ridge {
       cracks.push({ kind: "crack", id: `${id}@${y.toFixed(1)}`, position: [x, bottom + y, front], normal: [0, 0, 1], width: w, depth: depth * 0.8, orientation: [0, 1], taper: -(2 * half(1) - 2 * below) / (height + sink), flare: 0 });
     }
   };
-  CRACKED.forEach((c, i) => crackPair(`ridge-crack-${i}`, c.x + crestX(c.s), c.s, Math.min(ridgeHeight(c.x, c.s), ridgeHeight(crestX(c.s), c.s)) - 0.05, c.height, c.width, c.taper, 0.6, c.left, c.right, 40 + i * 2));
+  CRACKED.forEach((c, i) => crackPair(`ridge-crack-${i}`, c.x + crestX(c.s), c.s, Math.min(...[-0.4, 0, 0.4].map((o) => ridgeHeight(crestX(c.s) + c.x + o, c.s)), ridgeHeight(crestX(c.s), c.s)) - 0.05, c.height, c.width, c.taper, 1.1, c.left, c.right, 40 + i * 2));
 
   const spikes = SPIKES.map((h, i) => ({ ...spike({ ...h, x: h.x + crestX(h.s) }, i), spec: h }));
   solids.push(...spikes);
@@ -285,88 +323,47 @@ export function createRidge(): Ridge {
   });
 
   /* The last belay. */
-  const floor = ridgeHeight(0, NOTCH_AT) - 0.02;
-  const wallAt = (side: 1 | -1, y: number) => side * lerp(NOTCH.bottom, NOTCH.top, clamp(y / NOTCH.height, 0, 1)) * 0.5;
-  for (const side of [-1, 1] as const) {
-    const inner: [number, number] = [wallAt(side, 0), wallAt(side, NOTCH.height)];
-    const outer = side * (NOTCH.top / 2 + NOTCH.wall);
-    // A crack splits each wall from the block outside it.
-    const width = side < 0 ? 0.03 : 0.045;
-    const spec = { front: NOTCH_AT, back: NOTCH_AT + NOTCH.depth, bottom: floor, top: floor + NOTCH.height };
-    const crackEdge: [number, number] = [outer + side * width * 0.7, outer + side * width];
-    const far: [number, number] = [outer + side * 0.85, outer + side * 0.75];
-    const pairs = side < 0 ? [{ left: [outer, outer] as [number, number], right: inner }, { left: far, right: crackEdge }] : [{ left: inner, right: [outer, outer] as [number, number] }, { left: crackEdge, right: far }];
-    pairs.forEach((p, k) => solids.push(box({ id: `notch-${side < 0 ? "left" : "right"}-${k}`, ...p, ...spec, top: spec.top - k * 0.35, front: spec.front + k * 0.02, seed: 60 + k + (side + 1) * 2, broken: side < 0 ? "left" : "right" })));
-    for (let y = 0.4; y < NOTCH.height - 0.5; y += 0.2) {
-      const w = lerp(width * 0.7, width, y / (NOTCH.height - 0.35));
-      cracks.push({ kind: "crack", id: `last-belay-crack-${side < 0 ? "left" : "right"}@${y.toFixed(1)}`, position: [outer + (side * w) / 2, floor + y, zOf(NOTCH_AT + 0.02)], normal: [0, 0, 1], width: w, depth: 0.9, orientation: [0, 1], taper: -(width * 0.3) / (NOTCH.height - 0.35), flare: 0 });
-    }
-  }
-
-  // The stone touches both walls at its widest, a little above its middle.
-  const chockY = floor + 0.98;
-  const chockS = NOTCH_AT + 0.46;
-  const half = wallAt(1, 0.98 + 0.05);
-  const profile = (t: number) => Math.max(0.05, 1 - Math.abs((t - 0.54) / 0.56) ** 2.6);
-  const facets = 9;
-  const chock: Solid = {
-    id: "last-belay-chockstone",
-    levels: [0, 0.08, 0.2, 0.38, 0.54, 0.7, 0.86, 0.95, 1],
-    ring: (t) =>
-      Array.from({ length: facets }, (_, k) => {
-        const a = ((k + 0.5 + 0.75 * (hash01(k, 77, SEED) - 0.5)) / facets) * Math.PI * 2;
-        const [c, s] = [Math.cos(a), Math.sin(a)];
-        const y = chockY + (t - 0.5) * STONE.height;
-        // Never into the walls: they are its limit at every height.
-        const reach = Math.min(half * (0.55 + 0.45 * profile(t)) * 1.02, wallAt(1, y - floor) - 0.001);
-        const round = (v: number) => Math.sign(v) * Math.abs(v) ** 0.72;
-        return [round(c) * reach, y, zOf(chockS) - round(s) * (STONE.depth / 2) * profile(t) ** 0.6 * (0.8 + 0.22 * hash01(k, 78, SEED))];
-      }),
-    tip: [0.02, chockY + STONE.height / 2 + 0.015, zOf(chockS)],
-  };
-  solids.push(chock);
-  // Its section in the plane x = 0: front edge up, back edge down.
-  const slice = (t: number): [Vec3, Vec3] => {
-    const ring = chock.ring(t);
-    const hits = ring.flatMap((p, i) => {
-      const q = ring[(i + 1) % ring.length];
-      if (p[0] < 0 === q[0] < 0) return [];
-      return [lerp(p[2], q[2], p[0] / (p[0] - q[0]))];
-    });
-    return [[0, ring[0][1], Math.max(...hits)], [0, ring[0][1], Math.min(...hits)]];
-  };
-  const levels = chock.levels.map(slice);
-  const outline = convex([...levels.map((l) => l[0]), ...levels.map((l) => l[1]).reverse()]);
-  const behind = Math.min(...outline.map((p) => p[1] - ridgeHeight(0, RIDGE_START.z - p[2])));
-  const front = levels[4][0];
-  const chockstone: ChockstoneFeature = {
-    kind: "chockstone",
-    id: "last-belay-chockstone",
-    position: front,
+  const flat = lastFlake();
+  solids.push(flat);
+  const outline = flat.ring(FLAKE.sling);
+  const range = (k: 0 | 2) => [Math.min(...outline.map((p) => p[k])), Math.max(...outline.map((p) => p[k]))];
+  const [[x0, x1], [z0, z1]] = [range(0), range(2)];
+  const v = outline[0][1];
+  const flake: FlakeFeature = {
+    kind: "flake",
+    id: "last-belay-flake",
+    position: [(x0 + x1) / 2, v, z1],
     normal: [0, 0, 1],
-    width: 2 * Math.max(...chock.ring(0.54).map((p) => p[0])),
-    depth: levels[4][0][2] - levels[4][1][2],
-    height: STONE.height,
-    sling: { outline, centre: [0, chockY, zOf(chockS)], gap: behind },
+    width: x1 - x0,
+    depth: z1 - z0,
+    height: flat.tip[1] - ridgeHeight(0, FLAKE.at),
+    tip: flat.tip,
+    sling: {
+      v,
+      centre: [(x0 + x1) / 2, v, (z0 + z1) / 2],
+      gap: Math.min(...outline.map((p) => p[1] - ridgeHeight(p[0], -p[2]))),
+      outline,
+      length: outline.reduce((sum, p, i) => sum + Math.hypot(p[0] - outline[(i + 1) % outline.length][0], p[2] - outline[(i + 1) % outline.length][2]), 0),
+    },
     load: normalize3([0, -1, 0.45]),
   };
-
-  const standAt = NOTCH_AT - 1.75;
-  const feet: Vec3 = [0, ridgeHeight(0, standAt), zOf(standAt)];
+  const feet: Vec3 = [0, ridgeHeight(0, BELAY_AT), -BELAY_AT];
   const stance: BelayStance = {
     id: "last-belay",
-    feet,
-    eye: [0, feet[1] + 1.5, feet[2]],
-    facing: normalize3([0, -0.25, -1]),
-    masterPoint: [0, chockY - 0.45, front[2] + 0.35],
+    feet: fromRidge(feet),
+    eye: fromRidge([0, feet[1] + 1.5, feet[2]]),
+    facing: turnFromRidge(normalize3([0, -0.25, -1])),
+    masterPoint: fromRidge([0, v - 0.34, z1 + 0.3]),
   };
 
-  const all: RidgeFeature[] = [...horns, ...cracks, chockstone];
+  const placed = { horns: horns.map(ontoStage), cracks: cracks.map(ontoStage), flake: ontoStage(flake) };
+  const all: RidgeFeature[] = [...placed.horns, ...placed.cracks, placed.flake];
   return {
-    heightAt: (x, z) => ridgeHeight(x, RIDGE_START.z - z),
-    horns,
-    cracks,
-    chockstone,
+    heightAt: (x, z) => {
+      const [rx, , rz] = toRidge([x, 0, z]);
+      return ridgeHeight(rx, -rz);
+    },
+    ...placed,
     stance,
     featuresNear: (p, radius, kinds) =>
       all
@@ -379,53 +376,66 @@ export function createRidge(): Ridge {
   };
 }
 
-/** Convex hull of points that share x, in the (z, y) plane. */
-function convex(points: Vec3[]): Vec3[] {
-  const p = points.slice().sort((a, b) => a[2] - b[2] || a[1] - b[1]);
-  const turn = (o: Vec3, a: Vec3, b: Vec3) => (a[2] - o[2]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[2] - o[2]);
-  const chain = (list: Vec3[]) => {
-    const out: Vec3[] = [];
-    for (const q of list) {
-      while (out.length > 1 && turn(out[out.length - 2], out[out.length - 1], q) <= 1e-9) out.pop();
-      out.push(q);
-    }
-    return out.slice(0, -1);
-  };
-  return [...chain(p), ...chain(p.reverse())];
+/** A feature made in ridge axes, in stage metres. */
+function ontoStage<F extends RidgeFeature>(f: F): F {
+  const out = { ...f, position: fromRidge(f.position), normal: turnFromRidge(f.normal) } as F;
+  if ("tip" in out) out.tip = fromRidge(out.tip);
+  if ("load" in out) out.load = turnFromRidge(out.load);
+  if ("sling" in out) out.sling = { ...out.sling, centre: fromRidge(out.sling.centre), outline: out.sling.outline.map(fromRidge) };
+  return out;
 }
 
 /* ---------- drawing ---------- */
 
 /** Loose stones that only dress the crest. */
-function dressing(): Solid[] {
-  const out: Solid[] = [];
-  const add = (x: number, s: number, w: number, h: number, i: number) =>
-    out.push(spike({ shape: i % 3 ? "block" : "flake", x, s, width: w, depth: w * (0.6 + 0.4 * hash01(i, 5, SEED)), height: h, lean: 0.2 * (hash01(i, 6, SEED) - 0.5) }, 100 + i));
-  // Broken blocks along the top edge of the wall, with a gap for the way up.
-  [-4.1, -3.3, -2.5, -1.75, -1.1, 1.75, 2.5, 3.4, 4.2].forEach((x, i) => add(x, 0.15 + 0.25 * hash01(i, 1, SEED), 0.55 + 0.5 * hash01(i, 2, SEED), Math.max(0.3, RIDGE_START.y - ridgeHeight(x, 0.3)) + 0.3 * hash01(i, 3, SEED), i));
-  for (let i = 0; i < 90; i++) {
-    const s = 1.2 + 44 * hash01(i, 11, SEED) ** 1.3;
+function dressing(): Stone[] {
+  const out: Stone[] = [];
+  const add = (x: number, s: number, w: number, h: number, i: number) => {
+    // Bedded in: its foot is below the ground all round.
+    const low = Math.min(...[-0.4, 0, 0.4].flatMap((a) => [-0.4, 0, 0.4].map((c) => ridgeHeight(x + a * w, s + c * w))));
+    out.push(boulder([x, low - 0.1, -s], [w, h + 0.1, w * (0.6 + 0.4 * hash01(i, 5, SEED))], 100 + i));
+  };
+  // Broken blocks where the shoulder meets the top of the wall, with a gap
+  // for the way up.
+  for (let i = 0; i < 22; i++) {
+    const [x, , z] = toRidge([-5.2 + 0.5 * i + 0.3 * hash01(i, 1, SEED), 0, -66.75 - 0.5 * hash01(i, 4, SEED)]);
+    const w = 0.4 + 0.65 * hash01(i, 2, SEED);
+    const wide = fromRidge([x, 0, z])[0];
+    if (wide + w / 2 > -0.45 && wide - w / 2 < 0.95) continue;
+    add(x, -z, w, 0.25 + 0.5 * hash01(i, 3, SEED), i);
+  }
+  for (let i = 0; i < 120; i++) {
+    const s = -14 + 66 * hash01(i, 11, SEED) ** 1.1;
     const side = hash01(i, 12, SEED) > 0.5 ? 1 : -1;
-    const off = 1.25 + 2.6 * hash01(i, 13, SEED);
-    if (s > NOTCH_AT - 1 && s < NOTCH_AT + 2.2) continue;
-    // Clear of the numbered stones.
-    if (off < 2 && [...SPIKES, ...CRACKED].some((q) => Math.abs(q.s - s) < 1.1 && q.x * side > 0)) continue;
-    add(crestX(s) + side * off, s, 0.3 + 0.8 * hash01(i, 14, SEED) ** 2, 0.25 + 0.6 * hash01(i, 15, SEED), 20 + i);
+    const off = 1.35 + 2.6 * hash01(i, 13, SEED);
+    const w = 0.35 + 1.5 * hash01(i, 14, SEED) ** 2;
+    // Clear of the last belay, of the way onto the ridge, and of the
+    // numbered boulders.
+    if (s > BELAY_AT - 1 && s < BELAY_AT + 3.4 && off < 2.2) continue;
+    if (Math.abs(s) < 2.4 && side < 0) continue;
+    if ([...SPIKES, ...CRACKED].some((q) => Math.abs(q.s - s) < 1.4 && q.x * side > 0 && off < Math.abs(q.x) + 1.4)) continue;
+    add(crestX(s) + side * (off + w / 2), s, w, w * (0.6 + 0.7 * hash01(i, 15, SEED)), 30 + i);
   }
   return out;
+}
+
+/** The ground beside the ridge stops behind the climbed wall. */
+function leftLimit(s: number): number {
+  return -(2.45 + 0.4226 * s) / 0.9063;
 }
 
 /** Half the width of the broken rock along the top. */
 const CREST = 1.7;
 
-export function drawRidge(ridge: Ridge, face: Face, detail: number): Drawing {
+export function drawRidge(ridge: Ridge, detail: number): Drawing {
   const mesh = emptyMesh();
   const b = new StrokeBuilder();
   const xs = spreadAxis(0.16 * detail, 3.2, 90, 1.13);
-  const ss: number[] = [0];
-  while (ss[ss.length - 1] < LENGTH + 30) {
+  const ss: number[] = [ALONG.from];
+  while (ss[ss.length - 1] < ALONG.to) {
     const s = ss[ss.length - 1];
-    ss.push(s + (s < 24 ? 0.18 : 0.18 + (s - 24) * 0.03) * detail);
+    const off = Math.max(0, -3 - s, s - BELAY_AT - 5);
+    ss.push(s + (0.18 + off * 0.03) * detail);
   }
   const normalAt = (x: number, s: number): Vec3 => {
     const e = 0.12 + 0.01 * Math.max(0, s - 20);
@@ -433,31 +443,34 @@ export function drawRidge(ridge: Ridge, face: Face, detail: number): Drawing {
   };
   const snowAt = (x: number, s: number, n: Vec3) =>
     -0.52 + 0.75 * smoothstep(0.55, 0.95, n[1]) * (0.5 + 0.5 * n1(x * 0.7, s * 0.45)) + 0.75 * fbm(n2, x * 0.35, s * 0.3, 3) + 0.3 * smoothstep(3, 12, Math.abs(x)) * n1(x * 0.1, s * 0.12);
-  addGrid(
+  const sheet = addSheet(
     xs.length,
     ss.length,
     (i, j) => {
-      const s = ss[j] + flankAt(Math.abs(xs[i]));
-      const x = crestX(s) + xs[i];
-      const lip = j === 0 && Math.abs(x) < 4.4 ? face.hullHeightAt(x, FACE_V.to) : 0;
-      return { p: [x, ridgeHeight(x, s), RIDGE_START.z - s + lip], cover: [snowAt(x, s, normalAt(x, s)), 0, 0] };
+      const s = ss[j];
+      const x = Math.max(crestX(s) + xs[i], leftLimit(s));
+      return { p: [x, ridgeHeight(x, s), -s], cover: [snowAt(x, s, normalAt(x, s)), 0, 0] };
     },
     mesh,
   );
 
-  const lift = (x: number, s: number): Vec3 => [x, ridgeHeight(x, s) + 0.012 + 0.0015 * s, RIDGE_START.z - s];
-  for (let i = 0; i < 6500 / detail; i++) {
-    const s = 0.3 + (LENGTH - 8) * hash01(i, 21, SEED) ** 1.9;
+  const lift = (x: number, s: number): Vec3 => {
+    const [px, y, z] = sheet.at(indexIn(xs, x - crestX(s)), indexIn(ss, s));
+    return [px, y + 0.012 + 0.0015 * Math.max(0, s), z];
+  };
+  for (let i = 0; i < 7500 / detail; i++) {
+    const far = hash01(i, 21, SEED) ** 1.9;
+    const s = hash01(i, 27, SEED) < 0.14 ? -2 - 40 * far : 0.3 + (ALONG.to - 14) * far;
     const side = hash01(i, 22, SEED) > 0.5 ? 1 : -1;
     const off = (0.3 + (6 + 0.5 * s) * hash01(i, 23, SEED) ** 1.4) * side;
     const x = crestX(s) + off;
     const n = normalAt(x, s);
-    if (s < flankAt(Math.abs(off)) || snowAt(x, s, n) > -0.04 || (Math.abs(off) < CREST && s < 24)) continue;
-    const size = 0.09 + 0.028 * (s + Math.abs(off));
+    if (x < leftLimit(s) || snowAt(x, s, n) > -0.04 || (Math.abs(off) < CREST && s > -3 && s < BELAY_AT + 5)) continue;
+    const size = 0.09 + 0.028 * (Math.abs(s) + Math.abs(off));
     const len = size * (0.8 + 1.8 * hash01(i, 24, SEED));
     const l = Math.hypot(n[0], n[2]) || 1;
     const pts = [0, 1, 2, 3].map((k) => lift(x + (n[0] / l) * len * n[1] * (k / 3), s - (n[2] / l) * len * n[1] * (k / 3)));
-    b.add(pts, n, { width: 0.0035 + 0.0013 * (s + Math.abs(off)) * (0.6 + 0.8 * hash01(i, 25, SEED)), rank: 1.1 * hash01(i, 26, SEED) - 0.22, alpha: 0.9 });
+    b.add(pts, n, { width: 0.0035 + 0.0013 * (Math.abs(s) + Math.abs(off)) * (0.6 + 0.8 * hash01(i, 25, SEED)), rank: 1.1 * hash01(i, 26, SEED) - 0.22, alpha: 0.9 });
   }
 
   // It is dark inside the cracks.
@@ -468,55 +481,12 @@ export function drawRidge(ridge: Ridge, face: Face, detail: number): Drawing {
   }
   for (const line of lines.values()) {
     addGrid(2, line.length, (i, j) => {
-      const { position: p, width, taper } = line[j];
+      const { position, width, taper } = line[j];
+      const p = toRidge(position);
       // The first strip reaches down to the ground.
       const down = j === 0 ? 0.5 : 0;
       return { p: [p[0] + (i - 0.5) * (width + taper * down), p[1] - down, p[2] - 0.05], cover: [-1, 0, 1] };
     }, mesh);
-  }
-
-  // The flanks: from the front edge of the ridge down past the glacier.
-  for (const side of [-1, 1]) {
-    const COLUMNS = Math.round(26 / detail);
-    const LEVELS = Math.round(20 / detail);
-    const edge = (a: number): Vec3 => {
-      const d = 3.1 + 8.6 * a;
-      return [side * d, ridgeHeight(side * d, flankAt(d)), RIDGE_START.z - flankAt(d)];
-    };
-    const at = (a: number, h: number): Vec3 => {
-      const [x, top, z] = edge(clamp(a, 0, 1));
-      const y = lerp(WALL_BREAK.v - 1.5, Math.max(top, WALL_BREAK.v - 1), h);
-      const rough = smoothstep(0, 0.25, a) * smoothstep(1, 0.85, h);
-      const out = rough * (2.6 * fbm(n1, a * 4 + side * 9, y * 0.13, 3) + 0.35 * n2(Math.round(a * 11 + y * 0.2) * 1.7, Math.round(y * 0.6 + side) * 2.3)) + 0.12 * (top - y) * rough;
-      return [x + side * out * 0.75, y, z + out * 0.65];
-    };
-    const normal = (a: number, h: number): Vec3 => {
-      const [p, q, r] = [at(a, h), at(a + 0.02, h), at(a, h + 0.02)];
-      return side > 0 ? facetNormal(p, q, r) : facetNormal(p, r, q);
-    };
-    const snow = (a: number, h: number) => -0.6 + 1.2 * Math.max(0, normal(a, h)[1]) + 0.6 * fbm(n2, a * 6 + side * 3, h * 5, 2);
-    addGrid(COLUMNS + 1, LEVELS + 1, (i, j) => {
-      const [a, h] = [(side > 0 ? i : COLUMNS - i) / COLUMNS, j / LEVELS];
-      return { p: at(a, h), cover: [snow(a, h), 0, 0] };
-    }, mesh);
-    for (const [cell, width] of [[2.4, 0.05], [0.9, 0.016]]) {
-      addBlockInk(b, {
-        cell,
-        tall: cell * 1.3,
-        shear: 0.2 * side,
-        wide: 16,
-        high: 16,
-        width,
-        seed: SEED + 11 + side + Math.round(cell * 10),
-        at: (q, y) => at(q / 16, y / Math.max(1, edge(clamp(q / 16, 0, 1))[1] - WALL_BREAK.v + 1.5)).map((v, k) => v + (k === 2 ? 0.05 : k === 0 ? side * 0.03 : 0)) as Vec3,
-        normal: (q, y) => normal(q / 16, y / 16),
-        keep: (q, y) => {
-          const a = q / 16;
-          const h = y / Math.max(1, edge(clamp(a, 0, 1))[1] - WALL_BREAK.v + 1.5);
-          return a > 0.01 && a < 1 && h > 0 && h < 0.98 && snow(a, h) < -0.04;
-        },
-      });
-    }
   }
 
   // The crest itself, underfoot: cracked blocks.
@@ -525,57 +495,23 @@ export function drawRidge(ridge: Ridge, face: Face, detail: number): Drawing {
     tall: 0.8,
     shear: 0.15,
     wide: CREST,
-    high: 24,
+    high: BELAY_AT + 7,
     width: 0.012,
     seed: SEED + 5,
-    at: (off, s) => lift(crestX(s) + off, s),
-    normal: (off, s) => normalAt(crestX(s) + off, s),
-    keep: (off, s) => s > 0.1 && snowAt(crestX(s) + off, s, normalAt(crestX(s) + off, s)) < -0.04,
+    at: (off, q) => lift(crestX(q - 2) + off, q - 2),
+    normal: (off, q) => normalAt(crestX(q - 2) + off, q - 2),
+    keep: (off, q) => crestX(q - 2) + off > leftLimit(q - 2) && snowAt(crestX(q - 2) + off, q - 2, normalAt(crestX(q - 2) + off, q - 2)) < -0.04,
   });
 
-  for (const solid of [...ridge.solids, ...dressing()]) {
-    const rings = solid.levels.map((t) => solid.ring(t));
-    addSolid(rings, solid.tip, mesh, !solid.id.startsWith("ridge-horn") && hash01(Math.round(solid.tip[2] * 10), 3, SEED) > 0.72);
-    inkSolid(b, rings, solid.id);
+  const stones = [...ridge.solids.map((s) => ({ id: s.id, rings: s.levels.map((t) => s.ring(t)), tip: s.tip })), ...dressing().map((s, i) => ({ id: `stone-${i}`, ...s }))];
+  for (const { id, rings, tip } of stones) {
+    addSolid(rings, tip, mesh, id.startsWith("stone") && hash01(Math.round(tip[2] * 10), 3, SEED) > 0.5);
+    inkSolid(b, rings, id, 1 + 0.05 * Math.max(0, -tip[2]));
   }
-  return { surface: toSurface(mesh), strokes: b.build() };
-}
-
-/** Corners, rim and shading strokes on a stone, on the sides that can be
- *  seen on the way up the ridge. */
-function inkSolid(b: StrokeBuilder, rings: Vec3[][], id: string): void {
-  const n = rings[0].length;
-  const seed = [...id].reduce((a, c) => (a * 31 + c.charCodeAt(0)) | 0, 7);
-  const top = rings[rings.length - 1];
-  const dist = 1 + 0.05 * (RIDGE_START.z - top[0][2]);
-  const w = (v: number) => v * Math.min(4, dist);
-  for (let k = 0; k < n; k++) {
-    const [p, q] = [rings[1][k], rings[1][(k + 1) % n]];
-    const r = rings[1][(k + n - 1) % n];
-    const outward = facetNormal(p, q, rings[2][(k + 1) % n]);
-    const before = facetNormal(r, p, rings[2][k]);
-    const seam = !id.includes("chockstone") || hash01(k, 79, SEED) > 0.45;
-    if (seam && outward[2] + before[2] > 0.1 || (seam && Math.abs(outward[0] - before[0]) > 1)) {
-      b.add(rings.slice(1).map((ring) => ring[k]).reverse(), normalize3([outward[0] + before[0], 0.1, outward[2] + before[2]]), { width: w(0.0065), alpha: 0.9 });
-    }
-    b.add([top[k], [lerp(top[k][0], top[(k + 1) % n][0], 0.5), top[k][1], lerp(top[k][2], top[(k + 1) % n][2], 0.5)], top[(k + 1) % n]], [0, 0.8, 0.6], { width: w(0.0068), alpha: 0.95 });
-    if (outward[2] < 0.05 && Math.abs(outward[0]) < 0.5) continue;
-    const size = Math.hypot(q[0] - p[0], q[2] - p[2]);
-    const tall = top[k][1] - rings[0][k][1];
-    const lines = Math.min(46, Math.round(tall / (0.03 * dist)));
-    for (let i = 0; i < lines; i++) {
-      const h = hash01(seed + k, i, SEED);
-      const at = (t: number, across: number): Vec3 => {
-        const f = clamp(t, 0, 1) * (rings.length - 1);
-        const j = Math.min(rings.length - 2, Math.floor(f));
-        const edge = (ring: Vec3[]) => [0, 1, 2].map((c) => lerp(ring[k][c], ring[(k + 1) % n][c], across)) as Vec3;
-        const [e0, e1] = [edge(rings[j]), edge(rings[j + 1])];
-        return [0, 1, 2].map((c) => lerp(e0[c], e1[c], f - j)) as Vec3;
-      };
-      const t = 0.12 + (0.85 * (i + h)) / lines;
-      const reach = 0.35 + 0.6 * hash01(seed + k, i + 60, SEED);
-      const fall = Math.min(0.3, (size / tall) * 0.7);
-      b.add([at(t, 0.04), at(t - fall * reach * 0.5, 0.04 + reach * 0.45), at(t - fall * reach, 0.04 + reach * 0.9)], outward, { width: w(0.004), rank: 1.05 * h - 0.12, alpha: 0.9 });
-    }
+  const surface = toSurface(mesh);
+  const strokes = b.build();
+  for (const [list, move] of [[surface.position, fromRidge], [surface.normal, turnFromRidge], [strokes.position, fromRidge], [strokes.direction, turnFromRidge], [strokes.normal, turnFromRidge]] as const) {
+    for (let i = 0; i < list.length; i += 3) list.set(move([list[i], list[i + 1], list[i + 2]]), i);
   }
+  return { surface, strokes };
 }

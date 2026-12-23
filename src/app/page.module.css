@@ -353,6 +353,11 @@
   margin-top: 215svh;
 }
 
+/* A link to the section lands where its heading and first card are read. */
+:global(html[data-journey="walk"]) .segment.glacier {
+  scroll-margin-top: 7svh;
+}
+
 /* The cards stand to the left and right in turn, on the side the view
    looks to (CARD_SIDE in lib/scene/journey.ts). */
 :global(html[data-journey="walk"]) .segment[data-side] .panel {
@@ -388,6 +393,17 @@
 :global(html[data-journey="walk"]) .wayHeading {
   width: fit-content;
   padding: var(--space-3) var(--space-6);
+}
+
+/* This one stands over the first card and comes with it. */
+:global(html[data-journey="walk"]) .glacier .wayHeading {
+  position: absolute;
+}
+
+:global(html[data-journey="walk"]) .wayHeading[data-placed] {
+  position: fixed;
+  top: 50%;
+  left: 50%;
 }
 
 :global(html[data-journey="walk"]) .wayHeading h2 {
