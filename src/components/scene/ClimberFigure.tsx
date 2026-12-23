@@ -6,17 +6,14 @@ import { BufferAttribute, BufferGeometry, type Camera, type Group, type ShaderMa
 import { getJourney } from "@/lib/scene/climbView";
 import { CLIMBER_HEIGHT } from "@/lib/scene/climberModel";
 import { STAGE_SCALE } from "@/lib/scene/journey";
-import { type Vec3, smoothstep } from "@/lib/scene/math";
-import { FIGURE_LIMBS, type Limb, climbPose, mixPose, standPose, walkPose } from "@/lib/scene/figure";
+import { iconAt } from "@/lib/scene/icon";
+import type { Vec3 } from "@/lib/scene/math";
+import { FIGURE_LIMBS, type Limb, walkPose } from "@/lib/scene/figure";
 import { type Trail, keyOf } from "@/lib/scene/trail";
 import { type SceneUniforms, createFigureMaterial } from "./materials";
 
 /** Height in world units: that of the climber seen from close by. */
 const REAL_SIZE = CLIMBER_HEIGHT * STAGE_SCALE;
-/** World units per walking / climbing cycle: slower than life, so the steps
- *  read while scrolling. */
-const STRIDE = 5.5;
-const REACH = 3.4;
 
 /** Written by the scene each frame, before the figures are posed. */
 export interface FigureView {
@@ -61,21 +58,13 @@ function poseFigure(material: ShaderMaterial, camera: Camera, trail: Trail, { op
     return;
   }
 
-  here.set(...trail.at(j.trail));
-  ahead.set(...trail.at(j.trail + 0.02)).sub(here);
-  right.setFromMatrixColumn(camera.matrixWorld, 0);
+  right.setFromMatrixColumn(camera.matrixWorld, 0).setY(0).normalize();
+  const icon = iconAt(j, trail, [right.x, right.y, right.z]);
   u.uSize.value = REAL_SIZE * scale;
-  u.uOrigin.value.copy(here);
+  u.uOrigin.value.set(...icon.feet);
   u.uUp.value.set(0, 1, 0);
-  // The figure faces the way it is going.
-  u.uRight.value.copy(right).setY(0).normalize();
-  if (j.gait === "walk" && ahead.dot(right) < 0) u.uRight.value.negate();
-
-  const covered = trail.distanceAt(j.trail);
-  const moving = j.gait === "walk" ? walkPose(covered / STRIDE, j.trail < keyOf("ridge")) : climbPose(covered / REACH);
-  // Standing still with their back to the camera while it comes.
-  const pose = mixPose(moving, standPose(j.frame === "end"), j.frame === "end" ? 1 : smoothstep(0, 0.12, j.firstPerson));
-  setLimbs(u, pose);
+  u.uRight.value.set(...icon.right);
+  setLimbs(u, icon.limbs);
   u.uLampOn.value = u.uNegative.value;
 }
 
@@ -108,7 +97,6 @@ function limbGeometry(): BufferGeometry {
 
 const right = new Vector3();
 const here = new Vector3();
-const ahead = new Vector3();
 
 export function ClimberFigure({
   trail,

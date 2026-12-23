@@ -24,6 +24,7 @@ import {
 import { groundInView, isCovered } from "@/lib/scene/inView";
 import { PARTS, mountainJob } from "@/lib/scene/jobs";
 import { DEFAULT_LAYOUT, segmentAt } from "@/lib/scene/route";
+import { type LeaderLight, leaderLightAt } from "@/lib/scene/leaderLight";
 import { belayHands } from "@/lib/scene/leaderRope";
 import { type Vec3, turnBy } from "@/lib/scene/math";
 import { SECOND_PATH, SECOND_WAY, getRidge } from "@/lib/scene/placements";
@@ -42,6 +43,7 @@ import { ClimberCloseUp, type CloseUp } from "./ClimberCloseUp";
 import { ClimberFigure, type FigureView } from "./ClimberFigure";
 import { DepthBreak, FirstPersonGround, SCENERY_SCALE } from "./FirstPersonGround";
 import { GearPass } from "./GearPass";
+import { HeadlampGlow } from "./HeadlampGlow";
 import { SecondClimber, type SecondView } from "./SecondClimber";
 import { sampleRig } from "./mounts";
 import { WideMountain } from "./WideMountain";
@@ -204,6 +206,8 @@ function Journey({
   const standRef = useRef<Group>(null);
   const closeUpRef = useRef<CloseUp>(null);
   const figures = useRef<FigureView>({ opacity: 1, scale: 1, onStage: false, second: null });
+  /** The leader's lamp on the way in, and on the rock at the foot. */
+  const light = useRef<LeaderLight | null>(null);
   /** The second is drawn and goes with the leader. */
   const peopleAlpha = useRef(1);
   const second = useCallback(() => secondNow(peopleAlpha.current), []);
@@ -404,6 +408,7 @@ function Journey({
     stand.rotation.y = pose.climberFacing;
     closeUpRef.current?.show(pose, journey.frame === "end" ? "belay" : "reach");
     const tod = getTimeOfDay();
+    light.current = leaderLightAt(journey, pose, trail, height, tod);
     applyPalette(uniforms, scenePaletteAt(tod), skyColorAt(tod), sunFor(tod, s.firstPerson, width, height));
     // The dome travels with the camera so it never parallaxes.
     skyRef.current?.position.copy(camera.position);
@@ -427,6 +432,7 @@ function Journey({
       />
       <ClimberFigure trail={trail} uniforms={uniforms} view={figures} />
       <DepthBreak meshRef={stageBreakRef} order={6} />
+      {groundWanted && <HeadlampGlow draftsman={draftsman} uniforms={uniforms} light={light} />}
       <group ref={sceneryRef} name="scenery" scale={SCENERY_SCALE} visible={false} />
       <DepthBreak meshRef={groundBreakRef} order={10} />
       {/* First person, in metres: x right, y up, -z into the mountain; on
@@ -473,7 +479,12 @@ export default function MountainScene({
       flat
       gl={{ antialias: true, alpha: false, powerPreference: "default" }}
       camera={{ fov: WIDE_FOV, near: 1, far: 4000 }}
-      onCreated={({ gl }) => gl.setTransparentSort(nearestFirst)}
+      onCreated={({ gl }) => {
+        gl.setTransparentSort(nearestFirst);
+        // Reading the log of each shader back holds up the frame it is first
+        // used in.
+        gl.debug.checkShaderErrors = process.env.NODE_ENV !== "production";
+      }}
       aria-hidden="true"
     >
       <ClimbScene

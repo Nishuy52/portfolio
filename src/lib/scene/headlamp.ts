@@ -42,9 +42,13 @@ export function litBy({ at, direction, power }: Lamp & { power: number }, p: Vec
   return clamp01((power * beam * (0.25 + 0.75 * facing) * NEAR ** 1.3) / Math.max(NEAR, d) ** 1.3);
 }
 
+/** Where the leader's light is brightest on the wall, stage metres. */
+export const LEADER_POOL: Vec3 = [0.25, 1.7, -0.03];
+
 const REACH = { u: [-2.3, 2.5], v: [-0.1, 4.6], step: 0.075 } as const;
 
-/** The lit rock: `cover.x` is the brightness. */
+/** The lit rock: `cover.x` is the brightness, `cover.y` that of the leader's
+ *  light alone. */
 export function drawHeadlamp(face: Face): Surface {
   const mesh: MeshLists = emptyMesh();
   const [nu, nv] = [REACH.u, REACH.v].map(([a, b]) => Math.round((b - a) / REACH.step));
@@ -53,8 +57,8 @@ export function drawHeadlamp(face: Face): Surface {
     const p: Vec3 = [u, v, face.hullHeightAt(u, v)];
     const n = face.normalAt(u, v);
     const edge = smoothstep(0, 0.12, Math.min(i / nu, 1 - i / nu, j / nv, 1 - j / nv));
-    const light = HEADLAMPS.reduce((sum, lamp) => sum + litBy(lamp, p, n), 0);
-    return { p, cover: [clamp01(light) * edge, 0, 0] };
+    const [leader, belayer] = HEADLAMPS.map((lamp) => litBy(lamp, p, n));
+    return { p, cover: [clamp01(leader + belayer) * edge, leader * edge, 0] };
   }, mesh);
   return toSurface(mesh);
 }

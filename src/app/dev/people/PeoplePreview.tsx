@@ -20,6 +20,7 @@ import {
 } from "@/components/scene/materials";
 import { type Draftsman, createDraftsman } from "@/lib/scene/draftsman";
 import { headlampStrength } from "@/lib/scene/headlamp";
+import type { LeaderLight } from "@/lib/scene/leaderLight";
 import type { ClimberPose } from "@/lib/scene/climberModel";
 import type { CameraPose } from "@/lib/scene/journey";
 import { LANDMARKS, drawRopeTeam } from "@/lib/scene/landmarks";
@@ -125,8 +126,10 @@ function Stage({ view }: { view: View }) {
 
   const second = useCallback(() => ({ path: SECOND_PATH, progress: latest.current.progress, ropeTo: getRidge().stance.masterPoint, opacity: 1, still: latest.current.still }), []);
 
+  const light = useRef<LeaderLight | null>(null);
   useFrame(({ camera, gl }) => {
     const v = latest.current;
+    light.current = { strength: headlampStrength(v.tod), belayer: 1, origin: [0, 0, 0], scale: 1, core: 1, coreAlpha: 0, coreSoft: 0 };
     const [a, e] = [(v.azimuth * Math.PI) / 180, (v.elevation * Math.PI) / 180];
     camera.position.set(v.at[0] + v.distance * Math.sin(a) * Math.cos(e), v.at[1] + v.distance * Math.sin(e), v.at[2] + v.distance * Math.cos(a) * Math.cos(e));
     camera.lookAt(...v.at);
@@ -141,7 +144,7 @@ function Stage({ view }: { view: View }) {
       <group visible={view.wall}>
         <Inked drawn={drawnLow} subject="wall" uniforms={uniforms} order={14} />
         <Inked drawn={drawnHigh} subject="wall" uniforms={uniforms} order={14} />
-        <HeadlampGlow draftsman={draftsman} uniforms={uniforms} strength={() => headlampStrength(latest.current.tod)} />
+        <HeadlampGlow draftsman={draftsman} uniforms={uniforms} light={light} />
       </group>
       <Inked drawn={drawnPeople} subject={pose === "aiguille" || pose === "second" ? "ground" : "climber"} uniforms={uniforms} order={17} />
       {pose === "second" && <SecondClimber draftsman={draftsman} uniforms={uniforms} outlinePx={1.5} view={second} />}
