@@ -508,7 +508,7 @@
 :global(html[data-journey="walk"]) .segment:global(#still-climbing) {
   /* The last belay, and up at the summit. Then the card stays while the
      view pulls out, which takes most of the height. */
-  margin-top: 330svh;
+  margin-top: 350svh;
   height: 660svh;
 }
 
