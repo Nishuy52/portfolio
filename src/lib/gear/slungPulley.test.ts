@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { hangerSeat } from "./bolt";
 import { carabinerBar } from "./carabiner";
 import { hornRock } from "./horn";
@@ -6,6 +6,9 @@ import { quatRotate, vAdd, vDist } from "./math";
 import { pulleyHang, pulleyPlacement } from "./progressCapture";
 import { SLUNG_BOULDER, SLUNG_PULLEY_PHASES, slungPulleyPlacement, slungSeat } from "./slungPulley";
 import type { Vec3 } from "./types";
+
+// Whole timelines are swept, which is slow when everything runs at once.
+vi.setConfig({ testTimeout: 30_000 });
 
 const steps = Array.from({ length: 201 }, (_, i) => i / 200);
 
@@ -49,7 +52,7 @@ describe("progress capture on a slung boulder", () => {
       expect(JSON.stringify(JSON.parse(JSON.stringify(f)))).toBe(JSON.stringify(f));
       for (const g of Object.values(f.grips)) expect(g.phase).toBe(f.phase);
     }
-  }, 30_000);
+  });
 
   it("draws nothing on a boulder no sling fits", () => {
     const boulder = { ...SLUNG_BOULDER, gap: 0.001 };

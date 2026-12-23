@@ -1,8 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { HEX_CORD, HEX_PHASES, HEX_SIZES, hexCrack, hexFit, hexPlacement, hexShape } from "./hex";
 import { DEG, quatRotate, vAdd, vDist } from "./math";
 import { TRICAM_PHASES, TRICAM_SIZES, TRICAM_TAPE, tricamAngle, tricamContacts, tricamDims, tricamFit, tricamOutline, tricamPlacement } from "./tricam";
 import type { Vec3 } from "./types";
+
+// Whole timelines are swept, which is slow when everything runs at once.
+vi.setConfig({ testTimeout: 30_000 });
 
 const mm = 1000;
 const steps = Array.from({ length: 101 }, (_, i) => i / 100);

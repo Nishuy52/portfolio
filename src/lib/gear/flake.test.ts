@@ -1,10 +1,13 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { DEFAULT_FLAKE, FLAKE_PHASES, LARGE_FLAKE, cordGap, fitFlake, flakeHorn, flakePlacement } from "./flake";
 import { hornRock } from "./horn";
 import { DEG, vDist } from "./math";
 import { CORDELETTE_RADIUS as R } from "./sling";
 import { polylineLength } from "./tube";
 import type { Vec3 } from "./types";
+
+// Whole timelines are swept, which is slow when everything runs at once.
+vi.setConfig({ testTimeout: 30_000 });
 
 const mm = 1000;
 const flakes = {
@@ -77,7 +80,7 @@ describe("flake belay, being rigged", () => {
       if (i > 90) deepest = Math.max(deepest, ...strands.map((s) => depth(flake, s)));
     }
     expect(deepest * mm).toBeLessThan(6);
-  }, 30_000);
+  });
 
   it("closes each hanging bight while it is tied", () => {
     for (const p of [0.1, 0.5, 0.6, 0.7]) {

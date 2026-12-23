@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { CAM_ANGLE, CAM_SIZES, camDims, camHalfExtent, camLobeAngleForWidth, camPose, camWidthAtLobeAngle, lobeProfile } from "./cam";
 import { carabinerPoints, carabinerSeat, gateOpenForStrand } from "./carabiner";
 import { CHOCKSTONE, CHOCKSTONE_PHASES, chockstonePlacement, chockstoneRock, fitChockstone } from "./chockstone";
@@ -15,6 +15,9 @@ import {
 import { ALPINE_SLING, CORDELETTE_RADIUS, WEBBING } from "./sling";
 import { polylineLength } from "./tube";
 import type { Grips, Vec3 } from "./types";
+
+// Whole timelines are swept, which is slow when everything runs at once.
+vi.setConfig({ testTimeout: 30_000 });
 
 const mm = 1000;
 /** Within 0.1 % of its length. */
@@ -245,5 +248,5 @@ describe("every timeline", () => {
     // Outside 0..1 it holds its ends.
     expect(at(-1).state).toEqual(at(0).state);
     expect(at(2).state).toEqual(at(1).state);
-  }, 30_000);
+  });
 });

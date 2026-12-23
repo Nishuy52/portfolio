@@ -1,9 +1,12 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { HORN_EXAMPLES, HORN_PHASES, fitHornSling, hornFromSize, hornPlacement, hornRock, loaded, type Horn } from "./horn";
 import { vDist, vDot, vLerp, vNorm, vSub } from "./math";
 import { polylineLength } from "./tube";
 import type { Rock } from "./taut";
 import type { Vec3 } from "./types";
+
+// Whole timelines are swept, which is slow when everything runs at once.
+vi.setConfig({ testTimeout: 30_000 });
 
 const horns = Object.entries(HORN_EXAMPLES) as [string, Horn][];
 

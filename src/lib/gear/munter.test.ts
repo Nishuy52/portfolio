@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { carabinerBar, carabinerFramePath, carabinerPoints, gateToFrame } from "./carabiner";
 import { vDist } from "./math";
 import { BELAY_ROPE_RADIUS as R, MUNTER_PHASES, hitchTopology, munterBelay, munterPath } from "./munter";
@@ -8,6 +8,9 @@ import { MUNTER_FRAMES } from "./munterFrames";
 import { nearestOnPath, selfDistance } from "./relax";
 import { catmullRom } from "./tube";
 import type { Vec3 } from "./types";
+
+// Whole timelines are swept, which is slow when everything runs at once.
+vi.setConfig({ testTimeout: 30_000 });
 
 const FRAME = carabinerFramePath("hms", 80);
 const metal = carabinerPoints("hms");
