@@ -70,10 +70,10 @@ const STANDING: Stance["legs"] = [
 ];
 
 /** At the last anchor, the two strands of the hitch in the leader's hands: the
- *  one to the second in the left, and the brake strand in the right, beside it,
- *  where a Munter holds best; and the left hip, which the first one runs past.
- *  From the eye. (The rope is leaderRope.ts.) */
-export const BELAY_HANDS = { hip: [-0.225, -0.8, 0.06], load: [-0.13, -0.53, -0.4], brake: [0.11, -0.63, -0.38] } as const satisfies Record<string, Vec3>;
+ *  one to the second in the right, and the brake strand in the left, beside
+ *  it, where a Munter holds best; and the right hip, which the first one runs
+ *  past. From the eye. (The rope is leaderRope.ts.) */
+export const BELAY_HANDS = { hip: [0.225, -0.8, 0.06], load: [0.13, -0.53, -0.4], brake: [-0.11, -0.63, -0.38] } as const satisfies Record<string, Vec3>;
 
 export const STANCES: Record<ClimberPose, Stance> = {
   reach: {
@@ -90,8 +90,8 @@ export const STANCES: Record<ClimberPose, Stance> = {
   },
   belay: {
     hands: [
-      holding(1, [...BELAY_HANDS.brake], [-0.3, 0.8, -0.4], [-0.25, -0.1, -1], [0.7, -0.6, 0.5]),
-      holding(-1, [...BELAY_HANDS.load], [0.5, 0.6, -0.45], [0.35, 0.1, -1], [-0.7, -0.6, 0.5]),
+      holding(1, [...BELAY_HANDS.load], [-0.5, 0.6, -0.45], [-0.35, 0.1, -1], [0.7, -0.6, 0.5]),
+      holding(-1, [...BELAY_HANDS.brake], [0.3, 0.8, -0.4], [0.25, -0.1, -1], [-0.7, -0.6, 0.5]),
     ],
     raised: [0, 0],
     legs: STANDING,

@@ -100,6 +100,18 @@ describe("the leader's rope", () => {
     }
   });
 
+  it("is worked out within a frame, at the last belay too", () => {
+    const at = frames.filter((f) => f.stops.passed[0] === "last-belay");
+    expect(at.length).toBeGreaterThan(5);
+    const took = at.map(({ journey, rigs }) => {
+      const t = performance.now();
+      leaderRope(journey, rigs, true);
+      return performance.now() - t;
+    });
+    // A few milliseconds; it was 60 when every stone was looked at closely.
+    expect(took.sort((a, b) => a - b)[took.length >> 1]).toBeLessThan(12);
+  });
+
   it("does not jump from one step to the next", () => {
     const at = (p: number) => {
       const journey = journeyAt(p, layout);

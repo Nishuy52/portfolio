@@ -606,7 +606,7 @@ export function createRidge(): Ridge {
   };
 
   const placed = { horns: horns.map(ontoStage), cracks: cracks.map(ontoStage), flake: ontoStage(flake) };
-  let rock: Vec3[][][] | undefined;
+  let rock: { rings: Vec3[][]; box: readonly [x0: number, x1: number, z0: number, z1: number] }[] | undefined;
   const all: RidgeFeature[] = [...placed.horns, ...placed.cracks, placed.flake];
   return {
     heightAt: (x, z) => {
@@ -638,7 +638,15 @@ export function createRidge(): Ridge {
     },
     topAt: (x, z) => {
       const [rx, , rz] = toRidge([x, 0, z]);
-      return Math.max(groundHeight(rx, -rz), ...(rock ??= stonesOf(solids).map((q) => q.rings)).map((rings) => topOf(rings, rx, rz)));
+      // Asked hundreds of times a frame by the ropes: only the stones whose
+      // box the point is in are looked at closely.
+      rock ??= stonesOf(solids).map(({ rings }) => {
+        const [xs, zs] = [0, 2].map((c) => rings.flatMap((ring) => ring.map((p) => p[c])));
+        return { rings, box: [Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs)] };
+      });
+      let top = groundHeight(rx, -rz);
+      for (const { rings, box } of rock) if (rx >= box[0] && rx <= box[1] && rz >= box[2] && rz <= box[3]) top = Math.max(top, topOf(rings, rx, rz));
+      return top;
     },
     solids,
   };
