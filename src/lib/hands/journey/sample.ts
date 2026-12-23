@@ -363,7 +363,7 @@ function gripAt(rig: SampleRig, id: StopId, side: Side, p: number, now: Now): Pi
 }
 
 /** The stop whose gear the hands may be on here. */
-export const stopNear = (plan: HandsPlan, s: number) => plan.stops.find((q) => Math.abs(q.at - s) < STOP_REACH);
+export const stopNear = (plan: HandsPlan, s: number) => plan.stops.find((q) => s > q.at - STOP_REACH && s < q.free + STOP_REACH);
 
 /** How far every stop is, from the one the climber is at. The eye does not
  *  move at a stop on the ridge, but comes to it and leaves with it. */
@@ -383,7 +383,7 @@ function atGear(m: Moment, plan: HandsPlan, s: number, now: Now): { grip: Pick<H
   const [far, near] = TO_GEAR[side];
   // Before, during and after, by the way and by the stop.
   const before = p <= 0 ? ease(stop.at - s, far, near) : 1;
-  const after = p >= 1 ? ease(s - stop.at, far, near) : 1;
+  const after = p >= 1 ? ease(s - stop.free, far, near) : 1;
   const [first, last] = [spans[0][0], spans[spans.length - 1][1]];
   const [early, late] = [first < EDGE, last > 1 - EDGE];
   const held = spans.find(([a, b]) => p >= a && p <= b);

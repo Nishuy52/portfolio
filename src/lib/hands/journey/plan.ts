@@ -39,8 +39,9 @@ export interface Stay {
 export interface HandsPlan {
   left: readonly Stay[];
   right: readonly Stay[];
-  /** Where on the route each stop is. */
-  stops: readonly { id: StopId; at: number }[];
+  /** Where on the route each stop is, and where the hands are free again:
+   *  the same place, or at a belay when the card has been read. */
+  stops: readonly { id: StopId; at: number; free: number }[];
 }
 export type StaysOf = Record<Side, readonly Stay[]>;
 
@@ -53,7 +54,7 @@ export type StayRow = readonly number[];
 export interface PlanFile {
   /** Names the poses the rows count into. */
   poses: readonly PoseName[];
-  stops: readonly (readonly [StopId, number])[];
+  stops: readonly (readonly [StopId, number, number])[];
   left: readonly StayRow[];
   right: readonly StayRow[];
 }
@@ -75,7 +76,7 @@ export function packPlan(plan: HandsPlan): PlanFile {
       whole(s.arc, 1e3),
     ];
   };
-  return { poses, stops: plan.stops.map(({ id, at }) => [id, whole(at, 1e7)]), left: plan.left.map(row), right: plan.right.map(row) };
+  return { poses, stops: plan.stops.map(({ id, at, free }) => [id, whole(at, 1e7), whole(free, 1e7)]), left: plan.left.map(row), right: plan.right.map(row) };
 }
 
 export function unpackPlan(file: PlanFile): HandsPlan {
@@ -93,5 +94,5 @@ export function unpackPlan(file: PlanFile): HandsPlan {
       arc: arc / 1000,
     };
   };
-  return { left: file.left.map(stay), right: file.right.map(stay), stops: file.stops.map(([id, at]) => ({ id, at: at / 1e7 })) };
+  return { left: file.left.map(stay), right: file.right.map(stay), stops: file.stops.map(([id, at, free]) => ({ id, at: at / 1e7, free: free / 1e7 })) };
 }
