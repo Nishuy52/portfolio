@@ -114,11 +114,11 @@ const hipTool = (side: Side, body: Quaternion): RigidPose => ({
 
 /** A tool in the hand and not in use: pick ahead, head at the height of the
  *  chest. */
-function readyTool(side: Side, j: Moment["journey"], view: Quaternion): RigidPose {
+function readyTool(side: Side, j: Moment["journey"], view: Quaternion, back: number): RigidPose {
   const s = signOf(side);
   const card = Math.max(Math.abs(j.turn), Math.max(0, s * -j.work));
   return {
-    position: V(s * 0.33, -0.47 - 0.35 * easeInOut(clamp01(card)), -0.38).applyQuaternion(view),
+    position: V(s * 0.33, -0.47 - 0.35 * easeInOut(clamp01(card)), -0.38 + back).applyQuaternion(view),
     quaternion: view.clone().multiply(new Quaternion().setFromEuler(new Euler(-0.5, s * 0.12, s * -0.12))),
   };
 }
@@ -168,7 +168,7 @@ export function staying(s: Stay, now: Now): Held {
     case "hip":
       return { ...withTool(hipTool(side, body), side, 1), tool: null, on: "nothing" };
     case "ready":
-      return withTool(readyTool(side, j, view), side, 1);
+      return withTool(readyTool(side, j, view, s.lean), side, 1);
     case "axe":
     case "pole":
       return walking(side, j, view);
@@ -205,7 +205,7 @@ function between(a: Held, b: Held, t: number, out: Vector3, open: number): Held 
 const onItsWay = (t: number) => (t < 0.55 ? (t / 0.55) * 0.52 : t < 0.75 ? 0.52 + ((t - 0.55) / 0.2) * 0.18 : 0.7 + ((t - 0.75) / 0.25) * 0.3);
 
 /** Where a tool comes from and goes to when it is on no hold. */
-const offHold = (s: Stay, { side, j, view, body }: Now): RigidPose => (s.kind === "ready" ? readyTool(side, j, view) : hipTool(side, body));
+const offHold = (s: Stay, { side, j, view, body }: Now): RigidPose => (s.kind === "ready" ? readyTool(side, j, view, s.lean) : hipTool(side, body));
 
 export function moving(a: Stay, b: Stay, t: number, now: Now): Held {
   const { side, eye } = now;

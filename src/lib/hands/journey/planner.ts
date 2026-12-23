@@ -418,18 +418,18 @@ export function planHands(): HandsPlan {
   swap(plan.left, upperRoute(51.55), ON_RIDGE + 0.6, "free");
   climb(ON_RIDGE + 0.7, ON_RIDGE + 23, plan, (side, j) => topHolds(side, V(...j.eye), j.heading + j.aside, "crest"));
   for (const side of ["left", "right"] as const) plan[side][plan[side].length - 1].to = 999;
-  // An empty hand hangs back from rock that is close, and swings accordingly.
+  // An idle hand hangs back from rock that is close, and swings accordingly.
   for (const side of ["left", "right"] as const) {
     const list = plan[side];
     list.forEach((s, i) => {
-      if (s.kind !== "free" || !i) return;
+      if ((s.kind !== "free" && s.kind !== "ready") || !i) return;
       const depth = () => {
         let deep = 0;
         for (let q = s.from; q <= Math.min(s.to, stops[stops.length - 1].at); q += 0.04) {
           const j = at(q), eye = V(...j.eye), { view, body } = facingOf(j, turnYaw(j));
           const h = staying(s, { side, j, eye, view, body }), p = armFor(h, side, view, body);
           const { palm, tips } = gloveDepth(p.wrist.clone().add(eye), p.hand, h.pose, side);
-          deep = Math.max(deep, palm, tips, forearmDepth(p, j.eye));
+          deep = Math.max(deep, palm, tips, forearmDepth(p, j.eye), h.tool ? shaftDepth(h.tool, j.eye) : 0);
         }
         return deep;
       };
