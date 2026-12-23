@@ -39,20 +39,20 @@ describe.each([800, 900, 1150, 2000])("the walk, in a window %i px high", (vh) =
     };
     const card = (c: typeof p1) => [c.out, c.read, c.leave, c.back];
     const order = [
-      ...s.flyIn, ...at("p1-protection"), ...card(p1), ...at("p1-belay"), ...at("p2-protection"), ...card(p2), ...at("p2-belay"), ...at("p3-protection"), ...card(p3),
-      ...at("simul-glacier"), ...s.topOuts[0], ...s.items.flat(), s.atScramble, s.midScramble, s.atUpperWall, ...at("p4-protection"), ...card(p4),
-      ...at("p4-belay"), ...at("p5-protection"), ...card(p5), ...s.topOuts[1], s.turned, ...at("simul-ridge"), ...s.leads.flat(), ...at("last-belay"), ...s.lookUp, ...s.pullOut,
+      ...s.flyIn, ...at("p1-protection"), ...at("p1-belay"), ...card(p1), ...at("p2-protection"), ...at("p2-belay"), ...card(p2), ...at("p3-protection"), ...card(p3),
+      ...at("simul-glacier"), ...s.topOuts[0], ...s.items.flat(), s.atScramble, s.midScramble, s.atUpperWall, ...at("p4-protection"), ...at("p4-belay"),
+      ...card(p4), ...at("p5-protection"), ...card(p5), ...s.topOuts[1], s.turned, ...at("simul-ridge"), ...s.leads.flat(), ...at("last-belay"), ...s.lookUp, ...s.pullOut,
     ];
     for (let i = 1; i < order.length; i++) expect(order[i], `step ${i}`).toBeGreaterThanOrEqual(order[i - 1]);
     expect(order[order.length - 1]).toBeLessThan(1);
   });
 
-  it("reads each card on its own pitch", () => {
+  it("reads each card on its own pitch, or at the anchor at its top", () => {
     for (const { pitch, from, to } of FACE_PITCHES) {
       const card = s.cards[`p${pitch}` as keyof typeof s.cards];
       const { eye } = j((card.read + card.leave) / 2);
       expect(eye[1]).toBeGreaterThan(onStage([0, from, 0])[1]);
-      expect(eye[1]).toBeLessThan(onStage([0, to, 0])[1]);
+      expect(eye[1]).toBeLessThan(onStage([0, to + 1.1, 0])[1]);
     }
   });
 

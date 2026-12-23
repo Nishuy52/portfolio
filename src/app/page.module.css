@@ -357,17 +357,26 @@
 }
 
 :global(html[data-journey="walk"]) .segment:global(#p1) {
-  margin-top: 430svh;
+  margin-top: 571svh;
 }
 
-/* Between two cards: a belay built from start to end, and the first piece of
-   the next pitch (stop lengths in lib/scene/journey.ts). */
-:global(html[data-journey="walk"]) .segment:is(:global(#p2), :global(#p3), :global(#p5)) {
-  margin-top: 262svh;
+/* A card at the anchor comes after the whole pitch, with a piece and the
+   belay; the one half-way up the next only after its first piece (lengths in
+   lib/scene/journey.ts). */
+:global(html[data-journey="walk"]) .segment:global(#p2) {
+  margin-top: 317svh;
+}
+
+:global(html[data-journey="walk"]) .segment:is(:global(#p3), :global(#p5)) {
+  margin-top: 152svh;
 }
 
 :global(html[data-journey="walk"]) .segment:global(#p4) {
-  margin-top: 213svh;
+  margin-top: 403svh;
+}
+
+:global(html[data-journey="walk"]) .segment:global(#on-lead) {
+  margin-top: 229svh;
 }
 
 :global(html[data-journey="walk"]) .segment.glacier {

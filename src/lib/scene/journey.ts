@@ -89,6 +89,15 @@ interface CardWindow {
 /** Positions of a card's edge, as screens past the middle of the viewport:
  *  its top at 98% and 65% of the height, its bottom at 42% and 8%. */
 const CARD = { out: -0.48, read: -0.15, leave: 0.08, back: 0.42 } as const;
+/** At an anchor the view is out before the card comes. */
+const BELAY_CARD = { ...CARD, out: -0.84, read: -0.5 } as const;
+/** The cards read at the anchor at the top of their pitch, while the second
+ *  is belayed; the others half-way up. */
+const AT_BELAY: Partial<Record<CardSegment, { belay: WallSiteId; next: WallSiteId }>> = {
+  p1: { belay: "p1-belay", next: "p2-protection" },
+  p2: { belay: "p2-belay", next: "p3-protection" },
+  p4: { belay: "p4-belay", next: "p5-protection" },
+};
 /** Which way each card is: the looks alternate (SPEC §16a). The page puts
  *  the card on the same side (page.tsx). */
 export const CARD_SIDE = { p1: "left", p2: "right", p3: "left", p4: "right", p5: "left" } as const satisfies Record<CardSegment, "left" | "right">;
@@ -136,7 +145,8 @@ export function scheduleOf(layout: RouteLayout): Schedule {
   let last = 0;
   for (const id of CARD_SEGMENTS) {
     const { top, bottom } = layout.cards[id];
-    const w = { out: top + CARD.out * sc, read: top + CARD.read * sc, leave: bottom + CARD.leave * sc, back: bottom + CARD.back * sc };
+    const at = AT_BELAY[id] ? BELAY_CARD : CARD;
+    const w = { out: top + at.out * sc, read: top + at.read * sc, leave: bottom + at.leave * sc, back: bottom + at.back * sc };
     // Cards closer together than the turns need: share what there is.
     w.out = Math.max(w.out, last + 0.02 * sc);
     w.read = Math.max(w.read, w.out + 0.05 * sc);
@@ -145,25 +155,31 @@ export function scheduleOf(layout: RouteLayout): Schedule {
     last = w.back;
   }
   const split = (a: number, b: number, ...at: number[]) => at.map((t) => lerp(a, b, t));
+  /** The ends of a run of steps from `a` to `b`, their lengths in screens
+   *  where the page leaves room for them. */
+  const steps = (a: number, b: number, ...lengths: number[]) => {
+    const all = lengths.reduce((x, y) => x + y);
+    return split(a, b, ...lengths.map((_, i) => lengths.slice(0, i + 1).reduce((x, y) => x + y) / all));
+  };
   const placements: PlacementRange[] = [];
   const place = (id: PlacementRange["id"], from: number, to: number) => placements.push({ id, from, to });
+  /** The first piece of a pitch, the climb on, and the anchor at its top; the
+   *  view turns out to the card when that is done. */
+  const PITCH = [0.5, 0.3, 1.05];
+  /** On ice the swings of the tools have to be seen. */
+  const ICE_PITCH = [0.5, 0.9, 1.05];
+  const pitchTo = (piece: WallSiteId, belay: WallSiteId, from: number, [p1, b0, b1]: number[]) => {
+    place(piece, from, p1);
+    place(belay, b0, b1);
+  };
 
   const inStart = Math.max(layout.cards.base.bottom, 0.02 * sc);
-  const flyIn = [inStart, Math.max(inStart + 0.05 * sc, lerp(inStart, cards.p1.out, 0.77))] as const;
-  place("p1-protection", ...(split(flyIn[1], cards.p1.out, 0.14, 0.9) as [number, number]));
-
-  // Between two cards of the climb: the belay at the top of one pitch, then
-  // the first piece on the next. In screens, where the page leaves room for
-  // it: the climb up, the belay, the climb on, the piece, and out.
-  const BETWEEN = [0.13, 0.9, 0.11, 0.5, 0.08];
-  const ends = BETWEEN.map((_, i) => BETWEEN.slice(0, i + 1).reduce((x, y) => x + y) / BETWEEN.reduce((x, y) => x + y));
-  const upTo = (belay: WallSiteId, a: number, piece: WallSiteId, b: number) => {
-    const [b0, b1, p0, p1] = split(a, b, ...ends);
-    place(belay, b0, b1);
-    place(piece, p0, p1);
-  };
-  upTo("p1-belay", cards.p1.back, "p2-protection", cards.p2.out);
-  upTo("p2-belay", cards.p2.back, "p3-protection", cards.p3.out);
+  const [inEnd, p1, ...firstPitch] = steps(inStart, cards.p1.out, 2.94, 0.08, ...PITCH);
+  const flyIn = [inStart, Math.max(inStart + 0.05 * sc, inEnd)] as const;
+  pitchTo("p1-protection", "p1-belay", p1, firstPitch);
+  const [p2, ...secondPitch] = steps(cards.p1.back, cards.p2.out, 0.06, ...PITCH);
+  pitchTo("p2-protection", "p2-belay", p2, secondPitch);
+  place("p3-protection", ...(steps(cards.p2.back, cards.p3.out, 0.06, 0.5, 0.06).slice(0, 2) as [number, number]));
 
   const holds = (centres: readonly number[], long: (i: number) => boolean = () => false) => {
     const spacing = Math.min(...centres.map((c, i) => (i ? c - centres[i - 1] : Infinity)), sc);
@@ -176,14 +192,14 @@ export function scheduleOf(layout: RouteLayout): Schedule {
   const [b0, b1, t0, t1, l0, l1, l2, l3] = split(cards.p3.back, items[0][0], 0.082, 0.278, 0.297, 0.516, 0.488, 0.635, 0.698, 0.9);
   place("simul-glacier", b0, b1);
 
-  const [atScramble, midScramble, atUpperWall, q0, q1] = split(items[items.length - 1][1], cards.p4.out, 0.193, 0.369, 0.554, 0.703, 0.966);
-  place("p4-protection", q0, q1);
-  upTo("p4-belay", cards.p4.back, "p5-protection", cards.p5.out);
+  const [atScramble, midScramble, atUpperWall, p4, ...icePitch] = steps(items[items.length - 1][1], cards.p4.out, 0.3, 0.28, 0.3, 0.12, ...ICE_PITCH);
+  pitchTo("p4-protection", "p4-belay", p4, icePitch);
+  place("p5-protection", ...(steps(cards.p4.back, cards.p5.out, 0.06, 0.5, 0.06).slice(0, 2) as [number, number]));
 
   const leads = holds(layout.leads, isStop);
   // The capture goes on while the heading of the section is on screen.
   const heading = clamp(layout.cards["on-lead"].top + 0.02 * sc, lerp(cards.p5.back, leads[0][0], 0.45), lerp(cards.p5.back, leads[0][0], 0.8));
-  const [s0, s1, turned, c0] = split(cards.p5.back, heading, 0.08, 0.5, 0.74, 0.8);
+  const [s0, s1, turned, c0] = steps(cards.p5.back, heading, 0.7, 0.55, 0.3, 0.07, 0.27);
   place("simul-ridge", c0, Math.max(c0, Math.min(heading + 0.34 * sc, lerp(heading, leads[0][0], 0.6))));
   for (const { id, card } of ridgePlan(leads.length).sites) place(id, ...leads[card!.index]);
 
@@ -241,6 +257,14 @@ function plan(layout: RouteLayout) {
   const top = WALL_BREAK.v;
   const [lip1, lip2] = s.topOuts;
   const mid = ([a, b]: readonly [number, number]) => lerp(a, b, 0.45);
+  /** At an anchor the climber stays while the card is read, and goes on as
+   *  the view comes back. */
+  const stance = (id: "p1" | "p2" | "p4"): Knot[] => {
+    const { belay, next } = AT_BELAY[id]!;
+    const [a, b] = [belay, next].map((q) => onStage([0, WALL_SITES[q].eyeV, 0])[1]);
+    const w = c[id];
+    return [[w.read, 0.16], [w.leave, 0.24], [w.back, 0.7]].map(([p, t]) => [p, lerp(a, b, t)]);
+  };
   // Up a pitch: slowly while its card is read, on afterwards.
   const pitch = (w: CardWindow, v: number): Knot[] => [[w.out, v - 0.75], [w.read, v - 0.15], [w.leave, v + 0.15], [w.back, v + 0.75]];
 
@@ -277,11 +301,11 @@ function plan(layout: RouteLayout) {
   const y = createTrack([
     [s.flyIn[1], CLIMBER_EYE],
     ...rise("p1-protection"),
-    ...pitch(c.p1, 3.4),
     ...rise("p1-belay"),
+    ...stance("p1"),
     ...rise("p2-protection"),
-    ...pitch(c.p2, 8.4),
     ...rise("p2-belay"),
+    ...stance("p2"),
     ...rise("p3-protection"),
     ...pitch(c.p3, 13.4),
     ...rise("simul-glacier"),
@@ -289,10 +313,10 @@ function plan(layout: RouteLayout) {
     [lip1[1], snowEye(-start)],
     [s.atUpperWall, snowEye(-far - UPPER_STANCE)],
     ...rise("p4-protection"),
-    ...pitch(c.p4, up + 23.2),
     ...rise("p4-belay"),
+    ...stance("p4"),
     ...rise("p5-protection"),
-    ...pitch(c.p5, up + 28.2),
+    ...pitch(c.p5, up + 27.4),
     [lip2[0], WALL_TOP - 1.7],
     [mid(lip2), WALL_TOP + 1.05],
     [lip2[1], gained[1]],
@@ -300,11 +324,11 @@ function plan(layout: RouteLayout) {
   const z = createTrack([
     [s.flyIn[1], LEADER_AT_FOOT[2]],
     ...work("p1-protection"),
-    ...card(c.p1),
     ...work("p1-belay"),
+    ...card(c.p1).slice(1),
     ...work("p2-protection"),
-    ...card(c.p2),
     ...work("p2-belay"),
+    ...card(c.p2).slice(1),
     ...work("p3-protection"),
     ...card(c.p3),
     ...work("simul-glacier"),
@@ -316,8 +340,8 @@ function plan(layout: RouteLayout) {
     [s.midScramble, far + 3.5],
     [s.atUpperWall, far + UPPER_STANCE],
     ...work("p4-protection", far),
-    ...card(c.p4, far),
     ...work("p4-belay", far),
+    ...card(c.p4, far).slice(1),
     ...work("p5-protection", far),
     ...card(c.p5, far),
     [lip2[0], far + WORK_DISTANCE],
@@ -372,11 +396,11 @@ function plan(layout: RouteLayout) {
   const tilt = createTrack([
     [s.flyIn[1], PITCH.wall],
     ...gaze("p1-protection"),
-    ...out(c.p1),
     ...gaze("p1-belay"),
+    ...out(c.p1),
     ...gaze("p2-protection"),
-    ...out(c.p2),
     ...gaze("p2-belay"),
+    ...out(c.p2),
     ...gaze("p3-protection"),
     ...out(c.p3),
     ...gaze("simul-glacier"),
@@ -388,8 +412,8 @@ function plan(layout: RouteLayout) {
     [s.atScramble, PITCH.scramble],
     [s.atUpperWall, PITCH.foot],
     ...gaze("p4-protection"),
-    ...out(c.p4),
     ...gaze("p4-belay"),
+    ...out(c.p4),
     ...gaze("p5-protection"),
     ...out(c.p5),
     [mid(lip2), 0.4 * PITCH.lip],
