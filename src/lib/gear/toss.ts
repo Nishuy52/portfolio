@@ -8,6 +8,7 @@
  */
 
 import { clamp, lerp, secant, smoothstep, vAdd, vLerp } from "./math";
+import { hangRope } from "@/lib/rope/hang";
 import { pointsAt } from "./taut";
 import { catmullRom, polylineLength } from "./tube";
 import type { Horn } from "./horn";
@@ -36,7 +37,9 @@ const HOLDS = 0.55;
 /** Share of the throw that goes on getting it over the top. */
 const UP = 0.6;
 /** The swing starts with the loop hanging from the hands, gathered. */
-const HANGING = 1.4 * Math.PI, GATHERED = 0.28;
+const HANGING = 1.5 * Math.PI, GATHERED = 0.28;
+/** While it hangs there, the cord goes over each fist in a bend as round as this. */
+const FIST = 0.024;
 
 /** Which of a held loop's points are in the hands. */
 export function handsOn({ points, bar }: Loop): [number, number] {
@@ -79,7 +82,11 @@ export function tossed(t: number, horn: Horn, { hands }: Toss, end: Loop, length
   const open = (f: number, c: 0 | 1) => lerp(mid[0] + (c ? 1.1 : -1.1) * APART, sides(lerp(mid[1], y, f))[c], out);
   const middle = lerp(mid[0], 0.5 * (sides(y)[0] + sides(y)[1]), out);
   const line = (c: 0 | 1): Vec3[] => [[(c ? b : a)[0], 0, 0], [lerp((c ? b : a)[0], open(0.35, c), 0.75), 0.35, 0], [open(0.7, c), 0.7, 0], [lerp(middle, open(0.96, c), 0.96), 0.96, 0], [lerp(middle, open(1, c), 0.6), 1.02, 0]];
-  const plan = catmullRom([...line(0), [middle, 1.03, 0], ...line(1).reverse()], 121);
+  // Gathered it hangs from fist to fist by its own weight, and is swung open from there.
+  const fist = FIST * (1 - out), opened = catmullRom([...line(0), [middle, 1.03, 0], ...line(1).reverse()], 121);
+  const gap = b[0] - a[0] - 4 * fist;
+  const slung = out < 1 ? hangRope([a[0] + 2 * fist, 0, 0], [b[0] - 2 * fist, 0, 0], secant((l) => -Math.min(...hangRope([0, 0, 0], [gap, 0, 0], l, { points: 41, bend: 0.02 }).map((p) => p[1])) - 1.03 * GATHERED, 1.4 * gap, 2.2 * gap, 8), { points: opened.length, bend: 0.02 }) : null;
+  const plan = opened.map(([x, s], i): Vec3 => (slung ? [lerp(slung[i][0], x, out), lerp(-slung[i][1] / GATHERED, s, out), 0] : [x, s, 0]));
   // Laid out along the bend, which takes nothing from its length.
   const N = 60, bend: [number, number][] = [[0, 0]];
   for (let i = 0; i < N; i++) {
@@ -97,7 +104,9 @@ export function tossed(t: number, horn: Horn, { hands }: Toss, end: Loop, length
       const via: Vec3 = [p[0], lerp(p[1], foot[1], 0.5), lerp(p[2], foot[2], 0.25)];
       return Array.from({ length: 24 }, (_, i): Vec3 => vLerp(vLerp(p, via, (i + 1) / 24), vLerp(via, foot, (i + 1) / 24), (i + 1) / 24));
     };
-    return { bar: c, points: [...side(a, vAdd(c, ends[0])).reverse(), ...swung, ...side(b, vAdd(c, ends[1]))] };
+    /** Over the fist, from the strand below it to the loop, inwards by `s`. */
+    const over = (p: Vec3, s: 1 | -1) => (fist > 1e-4 ? Array.from({ length: 9 }, (_, i): Vec3 => [p[0] + s * fist * (1 - Math.cos((Math.PI * (i + 1)) / 10)), p[1] + fist * Math.sin((Math.PI * (i + 1)) / 10), p[2]]) : []);
+    return { bar: c, points: [...side(a, vAdd(c, ends[0])).reverse(), ...over(a, 1), ...swung, ...over(b, -1).reverse(), ...side(b, vAdd(c, ends[1]))] };
   };
   const { points, bar } = build(Math.max(0.05, secant((d) => polylineLength(build(d).points) - length, 0.3 * length, 0.35 * length, 6)));
   const loose = pointsAt(points, fractions);
