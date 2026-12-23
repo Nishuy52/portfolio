@@ -34,7 +34,7 @@ export interface Landmark {
 }
 
 /** The aiguille stands on its own out over the valley. */
-const NEEDLE = { x: 42, z: -3.6, top: 19.5, base: -75 } as const;
+const NEEDLE = { x: 42, z: 2.4, top: 19.5, base: -75 } as const;
 const back = -WALL_BREAK.setback;
 /** The upper wall stands this much higher than its v. */
 const raised = WALL_BREAK.rise;

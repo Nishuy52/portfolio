@@ -52,6 +52,8 @@ export function createSceneUniforms() {
     /** Towards the disc; and how clearly it is drawn. */
     uDisc: { value: new Vector3(0, -1, 0) },
     uDiscStrength: { value: 0 },
+    uMoon: { value: new Vector3(0, -1, 0) },
+    uMoonStrength: { value: 0 },
     /** Its radius, radians: larger than life. */
     uDiscSize: { value: 0.04 },
     /** Height of the sun over the horizon, radians. */
@@ -425,6 +427,8 @@ uniform vec3 uSunDir;
 uniform vec3 uDisc;
 uniform float uDiscStrength;
 uniform float uGlowStrength;
+uniform vec3 uMoon;
+uniform float uMoonStrength;
 varying vec3 vDir;
 ${NOISE}
 /** Half the width of the drawn disc, radians. */
@@ -437,6 +441,25 @@ void main() {
   float s = max(dot(d, normalize(uSunDir)), 0.0);
   float g = pow(s, mix(28.0, 3.0, uGlowStrength)) * uGlowStrength * (1.0 - 0.6 * t);
   col = mix(col, uGlow, clamp(g, 0.0, 1.0));
+
+  if (uMoonStrength > 0.0 && dot(d, uMoon) > 0.9) {
+    vec3 across = normalize(vec3(-uMoon.z, 0.0, uMoon.x));
+    vec2 p = vec2(dot(d, across), dot(d, cross(across, uMoon))) / 0.034;
+    float r = length(p);
+    float px = fwidth(r) + 1e-4;
+    float turn = atan(p.y, p.x);
+    float hand = (vnoise(vec2(cos(turn), sin(turn)) * 2.0 + 21.0) - 0.5) * 0.05;
+    col = mix(col, uInk, uMoonStrength * 0.16 * exp(-max(0.0, r - 1.0) * 1.1));
+    float disc = 1.0 - smoothstep(1.0 - px, 1.0 + px, r + hand);
+    // Lit from the left and above; seas laid on thinly, the dark limb hatched.
+    float lit = smoothstep(-0.12, 0.12, 0.62 - length(p - vec2(0.36, 0.16)) * 0.72 + 0.14 * (vnoise(p * 2.0 + 3.0) - 0.5));
+    float seas = smoothstep(0.52, 0.66, vnoise(p * 1.7 + 11.0)) * 0.28;
+    float hatch = smoothstep(0.62, 0.9, abs(fract((p.x + p.y * 0.7) * 5.0) - 0.5) * 2.0);
+    vec3 face = mix(mix(col, uInk, 0.14 + 0.3 * hatch), uInk, lit * (0.92 - seas));
+    col = mix(col, face, disc * uMoonStrength);
+    float rim = 1.0 - smoothstep(0.6, 1.6, abs(r - hand - 1.02) / px);
+    col = mix(col, uInk, rim * 0.8 * uMoonStrength);
+  }
 
   if (uDiscStrength > 0.0 && dot(d, uDisc) > 0.7) {
     // Across and up from the middle of the disc, in disc radii.
@@ -583,6 +606,8 @@ export function applyPalette(u: SceneUniforms, p: ScenePalette, zenith: string, 
   u.uSunDir.value.set(...sun.direction);
   u.uDisc.value.set(...sun.disc);
   u.uDiscStrength.value = sun.discStrength;
+  u.uMoon.value.set(...sun.moon);
+  u.uMoonStrength.value = sun.moonStrength;
   u.uDiscSize.value = sun.discSize;
   u.uSunHeight.value = sun.elevation;
   u.uDawn.value = p.dawn;

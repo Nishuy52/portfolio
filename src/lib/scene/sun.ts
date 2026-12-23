@@ -17,6 +17,9 @@ const DEG = Math.PI / 180;
  *  A little out from the wall, so its light rakes across the rock. */
 export const VALLEY_SUNRISE = 98;
 
+/** It comes up this much to the right of that, over the low col. */
+const SWING = 4;
+
 /** In the wide view the disc stands beside the peak, where strictly it would
  *  light only the far side. There the light comes from further round on the
  *  same side, so the faces we look at show the dawn: a drawing's licence. */
@@ -27,13 +30,14 @@ const MOON: Vec3 = normalize3([-0.6, 0.55, 0.45]);
 const NOON: Vec3 = normalize3([0.6, 0.66, 0.42]);
 
 /** The disc is above the horizon from here on. */
-export const SUNRISE_TOD = 0.47;
+export const SUNRISE_TOD = 0.42;
 const OVER_TOP = 0.62;
 /** Degrees over the horizon until the sun starts on its way over. */
 const elevation = createTrack([
   [0.12, -7.5],
   [0.4, -1.6],
   [SUNRISE_TOD, 0],
+  [0.44, 2.8],
   [0.52, 5],
   [0.6, 9],
   [OVER_TOP, 10.5],
@@ -50,12 +54,19 @@ export interface Sun {
   discStrength: number;
   /** Its radius, radians: larger than life. */
   discSize: number;
+  /** Unit vector towards the moon, and 0..1 how clearly it is drawn: it hangs
+   *  over the valley until the dusk takes it. */
+  moon: Vec3;
+  moonStrength: number;
 }
 
 function towards(bearing: number, up: number): Vec3 {
   const [b, e] = [bearing * DEG, up * DEG];
   return [-Math.sin(b) * Math.cos(e), Math.sin(e), -Math.cos(b) * Math.cos(e)];
 }
+
+/** Where the moon is seen from the wall, beside the first card. */
+const MOON_AT = towards(91, 7.8);
 
 function slerp(a: Vec3, b: Vec3, t: number): Vec3 {
   const angle = Math.acos(Math.min(1, Math.max(-1, a[0] * b[0] + a[1] * b[1] + a[2] * b[2])));
@@ -72,7 +83,8 @@ export function sunAt(tod: number, bearing: number, dayBearing: number, wide = f
   const over = clamp01((tod - OVER_TOP) / (1 - OVER_TOP));
   const from = (b: number) => (over > 0 ? slerp(towards(b, elevation(OVER_TOP)), NOON, over ** 1.1) : towards(b, up));
   // The light climbs over to the front; the disc stays where it can be seen.
-  const disc = towards(lerp(bearing, dayBearing, smoothstep(0.56, 0.9, tod)), up);
+  const rising = bearing - (wide ? 0 : SWING * smoothstep(0.58, 0.48, tod));
+  const disc = towards(lerp(rising, dayBearing, smoothstep(0.56, 0.9, tod)), up);
   const lit = from(wide ? WIDE_LIGHT : bearing);
   // Before dawn the moon lights the snow; the coming light takes over.
   const dawn = smoothstep(0.1, 0.24, tod);
@@ -82,6 +94,8 @@ export function sunAt(tod: number, bearing: number, dayBearing: number, wide = f
     elevation: Math.asin(disc[1]),
     discStrength: smoothstep(-2.6, -1.2, up),
     discSize: wide ? 0.027 : 0.04,
+    moon: MOON_AT,
+    moonStrength: wide ? 0 : smoothstep(0.32, 0.22, tod),
   };
 }
 
