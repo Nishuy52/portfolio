@@ -9,7 +9,7 @@ import { hangerSeat } from "@/lib/gear/bolt";
 import { CAM_SIZES, camDims, camLobeAngleForWidth, camSize, camWidthAtLobeAngle } from "@/lib/gear/cam";
 import { CHOCKSTONE, chockstonePlacement, chockstoneSections } from "@/lib/gear/chockstone";
 import { DEFAULT_FLAKE, flakeHorn, flakePlacement } from "@/lib/gear/flake";
-import { SLUNG_BOULDER, slungPulleyPlacement } from "@/lib/gear/slungPulley";
+import { CINCH_BOULDER, cinchPulleyPlacement } from "@/lib/gear/cinchPulley";
 import { hitchTopology, munterBelay, munterPath, type MunterOrientation } from "@/lib/gear/munter";
 import type { CarabinerKind, GateKind } from "@/lib/gear/carabiner";
 import { ROPE_BAR, alpineDraw, sportDraw } from "@/lib/gear/draw";
@@ -331,12 +331,12 @@ function FlakeView({ v }: { v: Values }) {
   );
 }
 
-function SlungPulleyView({ v }: { v: Values }) {
-  const f = slungPulleyPlacement(Number(v.progress));
+function CinchPulleyView({ v }: { v: Values }) {
+  const f = cinchPulleyPlacement(Number(v.progress));
   const { sling, pulley } = f.state;
   return (
     <>
-      <HornShape horn={SLUNG_BOULDER} id="boulder" />
+      <HornShape horn={CINCH_BOULDER} id="boulder" />
       <Sling points={sling.sling} across={sling.slingAcross} />
       {pulley && <ProgressCapture state={pulley} cutaway={v.plate === "cutaway"} />}
       <GripMarks grips={f.grips} />
@@ -733,18 +733,24 @@ export const SCENES: Record<string, Scene> = {
     },
     View: FlakeView,
   },
-  "pulley-slung": {
-    label: "Capture, slung",
-    camera: [-1, 0, 2.2],
-    target: [0, -0.38, 0],
+  "pulley-cinched": {
+    label: "Capture, cinched",
+    camera: [-0.9, 0.15, 1.9],
+    target: [0, -0.05, 0],
     views: {
-      front: { camera: [0.05, -0.1, 1.9], target: [0, -0.3, 0] },
-      side: { camera: [-2.3, -0.2, 0.3], target: [0, -0.38, 0.1] },
-      close: { camera: [-0.36, -0.5, 0.62], target: [0, -0.76, 0.25] },
+      front: { camera: [0.05, 0, 1.9], target: [0, -0.05, 0] },
+      side: { camera: [-2, -0.05, 0.3], target: [0, -0.05, 0.1] },
+      above: { camera: [0.5, 1.6, 1.1], target: [0, 0, 0] },
+      hitch: { camera: [-0.12, 0, 0.55], target: [0, -0.03, 0.15] },
+      close: { camera: [-0.36, -0.05, 0.62], target: [0, -0.2, 0.18] },
     },
     controls: { progress, plate: pick(["whole", "cutaway"]) },
-    note: (v) => `phase ${slungPulleyPlacement(Number(v.progress)).phase}`,
-    View: SlungPulleyView,
+    note: (v) => {
+      const f = cinchPulleyPlacement(Number(v.progress));
+      const { fit, slack } = f.state.sling;
+      return `phase ${f.phase} · ${(slack * 1000).toFixed(0)} mm of slack${fit.fits ? ` · ${fit.sling * 100} cm sling` : ""}\neasiest way off is ${(fit.hold.margin * 100).toFixed(0)}% longer than the loop`;
+    },
+    View: CinchPulleyView,
   },
   munter: {
     label: "Munter hitch",
