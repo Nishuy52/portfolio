@@ -270,12 +270,14 @@ export const STOP_REACH = 0.15;
 /** Where the hands go to from the belay while a card is read there: down
  *  the rope, on the side away from it. */
 const DOWN_THE_ROPE = new Vector3(0.12, -0.6, 0.1);
+/** A right hand held up to what is in front of it, as the body has it. */
+const NATURAL = handFacing(V(-0.5, -0.1, -0.85), V(-0.3, 0.7, -0.6));
 /** Share of the stop over which a hand goes over to gear, or comes back. */
 const HAND_OVER: Record<Side, number> = { left: 0.125, right: 0.16 };
 /** The fingers change over three times this, either side. */
 const FINGERS = 0.007;
 /** ... and the wrist turns over six times this. */
-const WRIST = 0.0105;
+const WRIST = 0.0063;
 /** A hand that is on the gear this near the start of the stop goes to it
  *  before; near the end, comes back after. */
 const EDGE = 0.07;
@@ -356,13 +358,28 @@ function gripAt(rig: SampleRig, id: StopId, side: Side, p: number, now: Now): Pi
       if (!near) continue;
       pose = blendPoses(pose, getPose(heldAt(id, near, side, now).pose), q < p ? 1 / (2 * k) : 1 / (2 * k + 1));
     }
-  let turns = 1;
-  for (let k = 1; k <= 6; k++)
-    for (const q of [p - k * WRIST, p + k * WRIST]) {
-      const near = rig(id, clamp01(q)).grips[side];
-      if (near) quaternion.slerp(heldAt(id, near, side, now).quaternion, 1 / ++turns);
-    }
-  return { position: target.position.sub(now.eye), quaternion, pose };
+  const around: Quaternion[] = [];
+  for (let k = -10; k <= 10; k++) {
+    const near = k && rig(id, clamp01(p + k * WRIST)).grips[side];
+    if (near) around.push(heldAt(id, near, side, now).quaternion);
+    else if (!k) around.push(quaternion);
+  }
+  return { position: target.position.sub(now.eye), quaternion: meanTurn(around, now.body.clone().multiply(mirrored(NATURAL, side))), pose };
+}
+
+/** The mean of orientations, each as a turn from how a hand is held up by
+ *  itself: half a turn from one to the next then goes by way of that, and
+ *  never by a wrist put on backwards. */
+function meanTurn(list: readonly Quaternion[], natural: Quaternion): Quaternion {
+  const back = natural.clone().invert(), sum = V(0, 0, 0);
+  for (const q of list) {
+    const d = back.clone().multiply(q);
+    if (d.w < 0) d.set(-d.x, -d.y, -d.z, -d.w);
+    const axis = V(d.x, d.y, d.z), sin = axis.length();
+    if (sin > 1e-6) sum.addScaledVector(axis, (2 * Math.atan2(sin, d.w)) / sin);
+  }
+  const angle = sum.length() / list.length;
+  return angle < 1e-6 ? natural.clone() : natural.clone().multiply(about(sum.normalize(), angle));
 }
 
 /** The stop whose gear the hands may be on here. */

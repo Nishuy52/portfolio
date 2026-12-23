@@ -11,7 +11,7 @@ import { walkPage } from "@/lib/scene/testPage";
 import type { Side } from "../skeleton";
 import { type JourneyHand, facingOf } from "./sample";
 import { sightOf } from "./sight";
-import { forearmDepth, gloveDepth } from "./surface";
+import { clearanceAt, gloveDepth } from "./surface";
 import { walkOf } from "./walk";
 
 const SIDES = ["left", "right"] as const;
@@ -19,10 +19,26 @@ const SIDES = ["left", "right"] as const;
 const STEP = 3;
 /** The climber stands still: a hand moves at most this far for a pixel, metres. */
 const FASTEST = 0.03;
+/** Round with the crank of an ice screw it goes faster. */
+const CRANKING = 0.075;
 /** ... and turns this far, radians. */
 const TURNS = 0.12;
-/** Here, and a little to each side. */
-const ROUND = [[0, 0], [0.025, 0], [-0.025, 0], [0, 0.025], [0, -0.025]].map(([x, z]) => new Vector3(x, 0, z));
+/** Here, and ways out to each side. Depth is measured straight down on the
+ *  ridge: beside an upright face the way out is sideways, and shorter. */
+const OUT = [0, 0.02, 0.05, 0.09, 0.14].flatMap((r) => (r ? [0, 1, 2, 3, 4, 5, 6, 7].map((k) => new Vector3(r * Math.cos((k * Math.PI) / 4), 0, r * Math.sin((k * Math.PI) / 4))) : [new Vector3()]));
+/** How deep something is in the rock: the shortest way out. */
+const outOf = (deep: (off: Vector3) => number) => {
+  const here = deep(OUT[0]);
+  return here < 0.005 ? here : Math.min(here, ...OUT.slice(1).map((d) => d.length() + Math.max(0, deep(d))));
+};
+/** The sleeve from below the cuff to the shoulder, and how thick it is there. */
+function sleeve({ wrist, forearm, body }: JourneyHand["placement"]): { at: Vector3; thick: number }[] {
+  const elbow = new Vector3(0, -0.3, 0).applyQuaternion(forearm).add(wrist);
+  return [
+    ...[0.05, 0.11, 0.17, 0.23, 0.29].map((k) => ({ at: wrist.clone().lerp(elbow, k / 0.3), thick: 0.034 })),
+    ...[0.2, 0.4, 0.6, 0.8].map((k) => ({ at: elbow.clone().lerp(body, k), thick: 0.04 })),
+  ];
+}
 
 const Y = new Vector3(0, 1, 0);
 const view = { width: 1440, height: 900 };
@@ -32,15 +48,18 @@ interface Look {
   p: number;
   eye: Vector3;
   hands: Record<Side, JourneyHand>;
+  /** Turns what is seen to the picture. */
+  away: Quaternion;
   /** Whether any of the hand is in the picture. */
   shown: Record<Side, boolean>;
 }
 const { across, up } = lensOf(view);
+function inFrame(at: Vector3, away: Quaternion): boolean {
+  const { x, y, z } = at.clone().applyQuaternion(away);
+  return z < -0.05 && Math.abs(x) < -z * across && Math.abs(y) < -z * up;
+}
 function isShown({ placement: { wrist, hand, forearm } }: JourneyHand, away: Quaternion): boolean {
-  return [Y.clone().multiplyScalar(0.15).applyQuaternion(hand), Y.clone().multiplyScalar(0.07).applyQuaternion(hand), new Vector3(), Y.clone().multiplyScalar(-0.1).applyQuaternion(forearm)].some((q) => {
-    const { x, y, z } = q.add(wrist).applyQuaternion(away);
-    return z < -0.05 && Math.abs(x) < -z * across && Math.abs(y) < -z * up;
-  });
+  return [Y.clone().multiplyScalar(0.15).applyQuaternion(hand), Y.clone().multiplyScalar(0.07).applyQuaternion(hand), new Vector3(), Y.clone().multiplyScalar(-0.1).applyQuaternion(forearm)].some((q) => inFrame(q.add(wrist), away));
 }
 const walk = walkOf(view, sampleRig);
 function looksAt(id: StopId): Look[] {
@@ -49,7 +68,7 @@ function looksAt(id: StopId): Look[] {
   for (let px = from * walk.px + 0.5; px < to * walk.px; px += STEP) {
     const { journey, hands } = walk.handsAt(px / walk.px);
     const away = facingOf(journey, turnFor(view, journey.ground).yaw).view.invert();
-    list.push({ shown: { left: isShown(hands.left, away), right: isShown(hands.right, away) }, p: (px / walk.px - from) / (to - from), eye: new Vector3(...journey.eye), hands });
+    list.push({ away, shown: { left: isShown(hands.left, away), right: isShown(hands.right, away) }, p: (px / walk.px - from) / (to - from), eye: new Vector3(...journey.eye), hands });
   }
   return list;
 }
@@ -80,17 +99,13 @@ describe.each(placements.map((q) => q.id))("hands at %s", (id) => {
   });
 
   it("go into no rock", { timeout: 60_000 }, () => {
-    const wrong = looks.filter((_, i) => i % 3 === 0).flatMap(({ p, eye, hands, shown }) =>
-      SIDES.filter((side) => shown[side]).flatMap((side) => {
+    const wrong = looks.filter((_, i) => i % 3 === 0).flatMap(({ p, eye, away, hands, shown }) =>
+      SIDES.flatMap((side) => {
         const h = hands[side];
         // Fingers go into a crack with the piece they place.
-        // Depth is measured down on the ridge: beside an upright face, a
-        // little way off sideways is out of it.
-        const by = Math.min(...ROUND.map((d) => {
-          const at = d.clone().add(eye);
-          return Math.max(gloveDepth(h.placement.wrist.clone().add(at), h.placement.hand, h.pose, side, false).palm, forearmDepth(h.placement, at.toArray()));
-        }));
-        return by > 0.03 ? [{ p, side, by, what: `m deep, ${h.on}` }] : [];
+        const palm = shown[side] ? outOf((d) => gloveDepth(h.placement.wrist.clone().add(eye).add(d), h.placement.hand, h.pose, side, false).palm) : 0;
+        const arm = Math.max(0, ...sleeve(h.placement).filter(({ at }) => inFrame(at, away)).map(({ at, thick }) => outOf((d) => thick - clearanceAt(at.x + eye.x + d.x, at.y + eye.y, at.z + eye.z + d.z, false))));
+        return Math.max(palm, arm) > 0.03 ? [{ p, side, by: Math.max(palm, arm), what: `m deep, ${arm > palm ? "arm" : "palm"}, ${h.on}` }] : [];
       }),
     );
     expect(listed(wrong)).toEqual([]);
@@ -101,7 +116,8 @@ describe.each(placements.map((q) => q.id))("hands at %s", (id) => {
       SIDES.filter((side) => shown[side] && looks[i].shown[side]).flatMap((side) => {
         const [a, b] = [looks[i].hands[side], hands[side]];
         const by = a.placement.wrist.distanceTo(b.placement.wrist) / STEP, turn = a.placement.hand.angleTo(b.placement.hand) / STEP;
-        return [...(by > FASTEST ? [{ p, side, by, what: `m a pixel, ${b.on}` }] : []), ...(turn > TURNS ? [{ p, side, by: turn, what: `rad a pixel, ${b.on}` }] : [])];
+        const fastest = [looks[i].p, p].some((q) => sampleRig(id, q)?.grips[side]?.phase === "drive") ? CRANKING : FASTEST;
+        return [...(by > fastest ? [{ p, side, by, what: `m a pixel, ${b.on}` }] : []), ...(turn > TURNS ? [{ p, side, by: turn, what: `rad a pixel, ${b.on}` }] : [])];
       }),
     );
     expect(listed(wrong)).toEqual([]);

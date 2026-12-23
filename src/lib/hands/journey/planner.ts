@@ -352,8 +352,8 @@ export function planHands(): HandsPlan {
    *  `from`; both are left on their last. */
   function climb(from: number, to: number, plan: Record<Side, Stay[]>, find: (side: Side, j: Journey) => Hold[], idle: "free" | "ready" = "free") {
     const blocksOf = { left: merged(atStops("left"), 0.05), right: merged(atStops("right"), 0.05) };
-    /** Tools stay where they are beside a card too, from the stop before it on. */
-    const still = idle === "ready" ? merged([...atStops("left"), ...turned]) : [];
+    /** Where the tools have to stay as they are. */
+    const still = idle === "ready" ? merged(atStops("left")) : [];
     /** Up to where each hand's last stay serves. */
     const until: Record<Side, number> = { left: Math.max(from, plan.left[plan.left.length - 1].to), right: Math.max(from, plan.right[plan.right.length - 1].to) };
     let clock = from;
@@ -414,9 +414,10 @@ export function planHands(): HandsPlan {
         const serves = latest(side, e) - end;
         // A tool is not worth swinging for less.
         if (serves < (idle === "ready" ? 0.2 : 0.1)) continue;
-        // The last tool in before a stop or a card has to see it through.
-        const ahead = still.find(([a, z]) => z > end && a < end + 1.2);
-        const score = (ahead && e < ahead[1] ? -1 - 2 * (ahead[1] - e) : 0) + Math.min(serves, 1) + 0.9 * Math.min(1, seen(side, h, end, e)) + h.worth - (idle === "ready" ? 2.5 * Math.abs(h.position.x - j.eye[0] - signOf(side) * APART - beside(end, e)) - 1.5 * inPicture(h, j) : 0) - (last.kind !== idle && last.position.distanceTo(h.position) < 0.12 ? 1 : 0);
+        // The last tool in before a stop has to see it through: that counts
+        // for more than where it goes in.
+        const ahead = still.find(([a, z]) => z > end && a < end + 0.6);
+        const score = (ahead && e < ahead[1] ? -1 - 6 * (ahead[1] - e) : 0) + Math.min(serves, 1) + 0.9 * Math.min(1, seen(side, h, end, e)) + h.worth - (idle === "ready" ? 2.5 * Math.abs(h.position.x - j.eye[0] - signOf(side) * APART - beside(end, e)) - (ahead ? 0.3 : 1.5) * inPicture(h, j) : 0) - (last.kind !== idle && last.position.distanceTo(h.position) < 0.12 ? 1 : 0);
         able.push({ h, end: e, score });
       }
       // The best there is a clear way to.
