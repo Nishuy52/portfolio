@@ -15,6 +15,7 @@ import { type Journey, itemPlacementAt, journeyAt, scheduleOf, standOf, turnFor 
 import { clamp } from "@/lib/scene/math";
 import { rockAt } from "@/lib/scene/massif";
 import { walkPage } from "@/lib/scene/testPage";
+import type { StopId } from "@/lib/rigs/contract";
 import { toolOnHold } from "../climb";
 import { handFacing } from "../grips";
 import { MAX_WRIST_BEND, wristForGrip } from "../ik";
@@ -227,6 +228,8 @@ const MOVE = { long: 0.6, short: 0.1 } as const;
 const FOOT = 1.6;
 /** An arm nearer the eye than this hides the climb. */
 const IN_THE_WAY = 0.3;
+/** The hands that go to the gear at a stop on the ice pitches. */
+const LEAVES: Partial<Record<StopId, readonly Side[]>> = { "p4-protection": ["right"], "p4-belay": ["left", "right"], "p5-protection": ["right"] };
 /** Turned out this far, the hand on the card's side is off the rock. */
 const TURNED = 0.12;
 
@@ -283,6 +286,9 @@ export function planHands(): HandsPlan {
 
   /** Up to where it serves, from `s`. */
   const lasts = (side: Side, h: Hold, s: number, end: number): number => {
+    // Hooked on an edge a tool is not left alone.
+    const left = h.kind === "hook" ? leaves.find((x) => x.side === side && x.to > s) : undefined;
+    if (left) end = Math.min(end, Math.max(s, left.from));
     let q = s;
     while (q < end && q < s + 1.6 && holds(side, h, q)) q += 0.12;
     if (q >= end || q >= s + 1.6) return Math.min(q, end);
@@ -290,6 +296,8 @@ export function planHands(): HandsPlan {
     return q;
   };
 
+  /** Where a hand leaves its tool for the gear: that has to be in ice. */
+  const leaves = stops.flatMap((q) => (LEAVES[q.id] ?? []).map((side) => ({ side, from: q.at - STOP_REACH - 0.02, to: q.at + STOP_REACH + 0.02 })));
   const blocks = stops.map((q) => [q.at - STOP_REACH - 0.02, q.at + STOP_REACH + 0.02] as const);
   const stay = (kind: Stay["kind"], from: number): Stay => ({ kind, from, to: from, position: V(0, 0, 0), quaternion: new Quaternion(), normal: V(0, 0, 1), lean: 0, pose: "rest", arc: 0 });
 
@@ -331,14 +339,15 @@ export function planHands(): HandsPlan {
       }
       if (end >= to) break;
       const j = at(end);
-      const theirs = away.kind === idle || away.kind === "hip" ? null : away.position;
+      const theirs = away.kind === idle || away.kind === "pack" ? null : away.position;
       const able: { h: Hold; end: number; score: number }[] = [];
       const ranked = find(side, j)
         .filter((h) => !theirs || Math.hypot(h.position.x - theirs.x, h.position.y - theirs.y, h.position.z - theirs.z) > 0.2)
         .map((h) => ({ h, end: lasts(side, h, end, to) }));
       for (const { h, end: e } of ranked) {
         const serves = latest(e) - end;
-        if (serves < 0.1) continue;
+        // A tool is not worth swinging for less.
+        if (serves < (idle === "ready" ? 0.3 : 0.1)) continue;
         const score = Math.min(serves, 1) + 0.9 * Math.min(1, seen(side, h, end, e)) + h.worth - (last.kind !== idle && last.position.distanceTo(h.position) < 0.12 ? 1 : 0);
         able.push({ h, end: e, score });
       }
@@ -379,15 +388,23 @@ export function planHands(): HandsPlan {
     for (const side of ["left", "right"] as const) plan[side][plan[side].length - 1].to = Math.max(plan[side][plan[side].length - 1].from, Math.min(until[side], to));
   }
 
-  /** From what it has to something else by way of the harness, done by `to`. */
+  /** From what it has to something else by way of the backpack, done by `to`. */
   function swap(list: Stay[], from: number, to: number, next: Stay["kind"]) {
     const last = list[list.length - 1];
     // A hold that is out of reach by then is let go of sooner.
-    const holding = last.kind !== "free" && last.kind !== "ready" && last.kind !== "axe" && last.kind !== "pole";
+    const holding = last.kind !== "free" && last.kind !== "ready" && last.kind !== "axe";
     last.to = holding ? Math.max(last.from, Math.min(from, last.to)) : from;
-    const hip = stay("hip", from + (to - from) * 0.5);
-    hip.to = hip.from + 0.02;
-    list.push(hip, stay(next, to));
+    const pack = stay("pack", from + (to - from) * 0.5);
+    pack.to = pack.from + 0.02;
+    list.push(pack, stay(next, to));
+  }
+
+  /** Off what it holds, to hang free by `to`. */
+  function drop(list: Stay[], side: Side, from: number, to: number) {
+    const last = list[list.length - 1], next = stay("free", to);
+    last.to = Math.max(last.from, Math.min(from, last.to));
+    next.arc = arcFor(side, last, next, at).arc;
+    list.push(next);
   }
 
   const plan: Record<Side, Stay[]> = { left: [stay("free", 0)], right: [stay("free", 0)] };
@@ -405,10 +422,9 @@ export function planHands(): HandsPlan {
   }
   // The first two pitches and the third, to the lip.
   climb(FOOT, 18.6, plan, gloves);
-  /* the glacier: the axe, then the pole; put away again at the scramble */
+  /* the glacier: the axe in one hand; put away again at the scramble */
   swap(plan.right, 19.2, 20.9, "axe");
-  swap(plan.left, 21, 22.8, "pole");
-  swap(plan.left, 74.4, 76.4, "free");
+  drop(plan.left, "left", 19.2, 20);
   swap(plan.right, 76.6, 78.6, "free");
   climb(79, 85.35, plan, (side, j) => topHolds(side, V(...j.eye), j.heading, "ground"));
   swap(plan.right, 85.4, 86.6, "ready");

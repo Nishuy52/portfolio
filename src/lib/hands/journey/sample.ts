@@ -28,7 +28,7 @@ import { ON_RIDGE, routeAt } from "./route";
 export interface JourneyHand {
   placement: HandPlacement;
   pose: PoseSample;
-  /** Its ice tool, axe or pole, whether in the hand or left in the ice. */
+  /** Its ice tool or axe, whether in the hand or left in the ice. */
   tool: RigidPose | null;
   thing: CarriedThing;
   /** What it is doing. */
@@ -91,9 +91,13 @@ const FREE = { wrist: V(0.27, -0.33, -0.44), hand: new Quaternion().setFromEuler
 const DROP = 0.3;
 /** Lower while walking, under the cards that hang beside the way. */
 const UNDER_CARDS = 0.12;
-/** A tool at the harness, head up, pick back. Out of sight below. */
-const HIP = V(0.27, -0.66, -0.06);
-const HIP_TURN = about(Y, -1.4).multiply(about(X, 0.17));
+/** Lower still where the other hand has the axe: hardly in the picture. */
+const HANGS = 0.06;
+/** A tool at the backpack, over the shoulder and head down behind it. */
+const PACK = V(0.25, -0.04, 0.22);
+const PACK_TURN = about(X, 2.6);
+/** The way there goes up past the shoulder. */
+const PAST = V(0.05, 0.2, -0.12);
 
 function freeHand(side: Side, j: Moment["journey"], view: Quaternion, back: number): Held {
   const s = signOf(side);
@@ -103,17 +107,21 @@ function freeHand(side: Side, j: Moment["journey"], view: Quaternion, back: numb
   const card = Math.max(Math.abs(j.turn), Math.max(0, s * -j.work));
   const way = routeAt(j);
   const low = ease(way, 19, 21) * (1 - ease(way, 82, 84)) + ease(way, ON_RIDGE, ON_RIDGE + 2);
-  const wrist = V(s * FREE.wrist.x, FREE.wrist.y - UNDER_CARDS * low - DROP * easeInOut(clamp01(card)), FREE.wrist.z + back);
+  // Over the glacier it hangs, and swings a little against the axe.
+  const hangs = ease(way, 20, 22) * (1 - ease(way, 76, 78));
+  const swing = 0.03 * hangs * Math.sin((2 * Math.PI * j.along) / STRIDE);
+  const wrist = V(s * FREE.wrist.x, FREE.wrist.y - UNDER_CARDS * low - HANGS * hangs - DROP * easeInOut(clamp01(card)), FREE.wrist.z + back + swing);
   const grip = V(s * pose.grip.x, pose.grip.y, pose.grip.z).applyQuaternion(hand).add(wrist);
   // Leaning in to the work, an idle hand stays back.
   const behind = V(...j.leaning).clampLength(0, 0.3);
   return { position: grip.applyQuaternion(view).sub(behind), quaternion: view.clone().multiply(hand), pose, loose: 1, tool: null, thing: "tool", on: "nothing" };
 }
 
-const hipTool = (side: Side, body: Quaternion): RigidPose => ({
-  position: V(signOf(side) * HIP.x, HIP.y, HIP.z).applyQuaternion(body),
-  quaternion: body.clone().multiply(mirrored(HIP_TURN, side)),
+const packTool = (side: Side, body: Quaternion): RigidPose => ({
+  position: V(signOf(side) * PACK.x, PACK.y, PACK.z).applyQuaternion(body),
+  quaternion: body.clone().multiply(mirrored(PACK_TURN, side)),
 });
+const pastShoulder = (side: Side, body: Quaternion, u: number) => V(signOf(side) * PAST.x, PAST.y, PAST.z).applyQuaternion(body).multiplyScalar(Math.sin(Math.PI * u));
 
 /** A tool in the hand and not in use: pick ahead, head at the height of the
  *  chest. */
@@ -126,13 +134,13 @@ function readyTool(side: Side, j: Moment["journey"], view: Quaternion, back: num
   };
 }
 
-/** Metres of way to one swing of the axe and the pole. */
+/** Metres of way to one swing of the axe. */
 export const STRIDE = 1.5;
 
-/** The axe or the pole, planted and passed in turn. */
+/** The axe, held by its head, planted and passed in turn. */
 function walking(side: Side, j: Moment["journey"], view: Quaternion): Held {
   const s = signOf(side);
-  const k = (((j.along / STRIDE + (side === "right" ? 0 : 0.5)) % 1) + 1) % 1;
+  const k = ((j.along / STRIDE % 1) + 1) % 1;
   const planted = k < 0.6;
   const u = planted ? k / 0.6 : 1 - easeInOut((k - 0.6) / 0.4);
   const lift = planted ? 0 : Math.sin(Math.PI * ((k - 0.6) / 0.4));
@@ -140,14 +148,12 @@ function walking(side: Side, j: Moment["journey"], view: Quaternion): Held {
   const yaw = about(Y, new Euler().setFromQuaternion(view, "YXZ").y);
   const tilt = about(X, ((-16 + 24 * u) * Math.PI) / 180);
   const at = V(s * 0.29, -0.335 + 0.045 * lift, -0.58 + 0.15 * u);
-  const thing = side === "right" ? "axe" : "pole";
-  const inHand = side === "right" ? handFacing(V(-0.25, -0.95, -0.1), V(-0.45, -0.15, -0.88)) : handFacing(V(0.99, 0, -0.1), V(0, 0.34, -0.94));
+  const inHand = mirrored(handFacing(V(-0.25, -0.95, -0.1), V(-0.45, -0.15, -0.88)), side);
   const tool = { position: at.applyQuaternion(yaw), quaternion: yaw.multiply(tilt) };
-  return { position: tool.position.clone(), quaternion: tool.quaternion.clone().multiply(inHand), pose: getPose(side === "right" ? "axeHead" : "poleGrip"), loose: 1, tool, thing, on: "tool" };
+  return { position: tool.position.clone(), quaternion: tool.quaternion.clone().multiply(inHand), pose: getPose("axeHead"), loose: 1, tool, thing: "axe", on: "tool" };
 }
 
 const isTool = (s: Stay) => s.kind === "hook" || s.kind === "stick";
-const isWalking = (s: Stay) => s.kind === "axe" || s.kind === "pole";
 
 const holdOf = (s: Stay, eye: Vector3): ToolHold => ({ kind: s.kind as "hook" | "stick", position: s.position.clone().sub(eye), normal: s.normal, lean: s.lean });
 
@@ -168,12 +174,11 @@ export function staying(s: Stay, now: Now): Held {
   switch (s.kind) {
     case "free":
       return freeHand(side, j, view, s.lean);
-    case "hip":
-      return { ...withTool(hipTool(side, body), side, 1), tool: null, on: "nothing" };
+    case "pack":
+      return { ...withTool(packTool(side, body), side, 1), tool: null, on: "nothing" };
     case "ready":
       return withTool(readyTool(side, j, view, s.lean), side, 1);
     case "axe":
-    case "pole":
       return walking(side, j, view);
     case "hand":
       return { position: s.position.clone().sub(eye), quaternion: s.quaternion.clone(), pose: getPose(s.pose), loose: 0, tool: null, thing: "tool", on: "rock" };
@@ -208,10 +213,10 @@ function between(a: Held, b: Held, t: number, out: Vector3, open: number): Held 
 const onItsWay = (t: number) => (t < 0.55 ? (t / 0.55) * 0.52 : t < 0.75 ? 0.52 + ((t - 0.55) / 0.2) * 0.18 : 0.7 + ((t - 0.75) / 0.25) * 0.3);
 
 /** Where a tool comes from and goes to when it is on no hold. */
-const offHold = (s: Stay, { side, j, view, body }: Now): RigidPose => (s.kind === "ready" ? readyTool(side, j, view, s.lean) : hipTool(side, body));
+const offHold = (s: Stay, { side, j, view, body }: Now): RigidPose => (s.kind === "ready" ? readyTool(side, j, view, s.lean) : packTool(side, body));
 
 export function moving(a: Stay, b: Stay, t: number, now: Now): Held {
-  const { side, eye } = now;
+  const { side, eye, body } = now;
   const off = !isTool(a) ? 0 : isTool(b) ? 0.18 : 0.3;
   if (t < off) return withTool(leaveHold(holdOf(a, eye), t / off), side, 0, "moving");
   if (isTool(b)) {
@@ -223,17 +228,22 @@ export function moving(a: Stay, b: Stay, t: number, now: Now): Held {
     const u = ease(t, off, 1);
     const tool = mixPose(leaveHold(holdOf(a, eye), 1), offHold(b, now), u);
     tool.position.addScaledVector(a.normal, b.arc * Math.sin(Math.PI * u));
+    if (b.kind === "pack") tool.position.add(pastShoulder(side, body, u));
     return withTool(tool, side, u, "moving");
   }
-  if (a.kind === "ready" || b.kind === "ready") return withTool(mixPose(offHold(a, now), offHold(b, now), easeInOut(t)), side, 1, "moving");
+  if (a.kind === "ready" || b.kind === "ready") {
+    const tool = mixPose(offHold(a, now), offHold(b, now), easeInOut(t));
+    if (a.kind === "pack" || b.kind === "pack") tool.position.add(pastShoulder(side, body, easeInOut(t)));
+    return withTool(tool, side, 1, "moving");
+  }
   const [p, q] = [staying(a, now), staying(b, now)];
-  if (isWalking(a) || isWalking(b)) {
-    const at = between(p, q, t, V(0, 0, 0), 0);
-    const thing = isWalking(a) ? p.thing : q.thing;
-    return { ...at, tool: carrying(p, q, t, at), thing };
+  const by = a.kind === "pack" || b.kind === "pack" ? pastShoulder(side, body, 0.5) : V(0, 0, 0);
+  if (a.kind === "axe" || b.kind === "axe") {
+    const at = between(p, q, t, by, 0);
+    return { ...at, tool: carrying(p, q, t, at), thing: "axe" };
   }
   const out = (a.kind === "hand" ? a.normal : Z).clone().lerp(b.kind === "hand" ? b.normal : a.kind === "hand" ? a.normal : Z, t).normalize();
-  return between(p, q, t, out.multiplyScalar(a.kind === "hand" || b.kind === "hand" ? b.arc : 0), a.kind === "hip" || b.kind === "hip" ? 0 : 0.8);
+  return between(p, q, t, out.multiplyScalar(a.kind === "hand" || b.kind === "hand" ? b.arc : 0).add(by), a.kind === "pack" || b.kind === "pack" ? 0 : 0.8);
 }
 
 function planned(stays: readonly Stay[], s: number, now: Now): Held {
@@ -253,11 +263,11 @@ const TO_GEAR: Record<Side, readonly [number, number]> = { right: [0.09, 0.035],
 /** The plan keeps both hands still this far either side of a stop. */
 export const STOP_REACH = 0.15;
 /** Share of the stop over which a hand goes over to gear, or comes back. */
-const HAND_OVER = 0.13;
+const HAND_OVER = 0.16;
 /** The fingers change over three times this, either side. */
 const FINGERS = 0.007;
 /** ... and the wrist turns over six times this. */
-const WRIST = 0.009;
+const WRIST = 0.012;
 /** A hand that is on the gear this near the start of the stop goes to it
  *  before; near the end, comes back after. */
 const EDGE = 0.07;

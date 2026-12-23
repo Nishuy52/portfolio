@@ -10,11 +10,11 @@ import type { Side } from "../skeleton";
  * hand    a glove on the rock
  * hook, stick   an ice tool on an edge, or in ice
  * ready   an ice tool in the hand, low in the view, for want of a hold
- * hip     at the harness, where things are taken up and put away
- * axe, pole     carried over the glacier
+ * pack    behind the shoulder, at the backpack, where tools are taken out and put away
+ * axe     carried over the glacier
  */
-export type StayKind = "free" | "hand" | "hook" | "stick" | "ready" | "hip" | "axe" | "pole";
-export const STAY_KINDS: readonly StayKind[] = ["free", "hand", "hook", "stick", "ready", "hip", "axe", "pole"];
+export type StayKind = "free" | "hand" | "hook" | "stick" | "ready" | "pack" | "axe";
+export const STAY_KINDS: readonly StayKind[] = ["free", "hand", "hook", "stick", "ready", "pack", "axe"];
 
 /** One hand in one place, between two moves. */
 export interface Stay {

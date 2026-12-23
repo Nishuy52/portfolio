@@ -146,7 +146,6 @@ function builder(m: HandMaterials) {
       return { object: part([{ g, c: "#A9A294" }]) };
     },
     axe: () => ({ object: whole(walkingGeometry("axe")) }),
-    pole: () => ({ object: whole(walkingGeometry("pole")) }),
   };
   return make;
 }

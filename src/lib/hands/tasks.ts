@@ -19,7 +19,7 @@ import type { RigidPose } from "./tool";
 export type Thing =
   | ({ kind: "model"; model: ModelName; open?: number; /** Gate of a locker, 0 shut to 1 open (`open` is its sleeve). */ gate?: number } & RigidPose)
   | { kind: "rope"; points: Vector3[]; radius: number; cord?: boolean };
-export type ModelName = "nut" | "cam" | "tricam" | "hex" | "screw" | "carabiner" | "locker" | "pulley" | "block" | "axe" | "pole";
+export type ModelName = "nut" | "cam" | "tricam" | "hex" | "screw" | "carabiner" | "locker" | "pulley" | "block" | "axe";
 
 export interface TaskFrame {
   left: HandInput | null;
@@ -300,28 +300,25 @@ function takeIn(t: number): TaskFrame {
 
 /* ---------- walking ---------- */
 
-/** One stride with an axe in the right hand and a pole in the left. */
+/** One stride with an axe in the right hand. */
 function walk(t: number): TaskFrame {
   // Plant, let the body pass it, lift and swing it forward again.
-  const swing = (phase: number) => {
-    const k = ((t + phase) % 1 + 1) % 1;
+  const swing = () => {
+    const k = ((t % 1) + 1) % 1;
     const planted = k < 0.6;
     const u = planted ? k / 0.6 : 1 - easeInOut((k - 0.6) / 0.4);
     const lift = planted ? 0 : Math.sin(Math.PI * ((k - 0.6) / 0.4));
     return { z: -0.6 + 0.17 * u, lift: 0.05 * lift, tip: -16 + 24 * u };
   };
-  const a = swing(0);
-  const b = swing(0.5);
+  const a = swing();
   const axeAt = V(0.25, -0.2 + a.lift, a.z);
   const axeQ = turn(1, 0, 0, a.tip);
-  const poleAt = V(-0.29, -0.2 + b.lift, b.z);
-  const poleQ = turn(1, 0, 0, b.tip);
   // Over the head of the axe: palm down on the adze, fingers round the pick side.
   const over = axeQ.clone().multiply(handFacing(V(-0.25, -0.95, -0.1), V(-0.45, -0.15, -0.88)));
   return {
-    left: { target: { position: poleAt, quaternion: poleQ.clone().multiply(upright("left", 20, 6)), pose: "poleGrip" } },
+    left: null,
     right: { target: { position: axeAt, quaternion: over, pose: "axeHead" } },
-    things: [model("axe", axeAt, axeQ), model("pole", poleAt, poleQ)],
+    things: [model("axe", axeAt, axeQ)],
   };
 }
 
@@ -339,7 +336,7 @@ export const TASKS = {
   pulley: { label: "Open a small pulley, lay the rope in", duration: 6, sample: pulley },
   pullUp: { label: "Pull rope up to clip", duration: 3, sample: pullUp },
   takeIn: { label: "Take in hand over hand", duration: 4, sample: takeIn },
-  walk: { label: "Walk with axe and pole", duration: 2.4, sample: walk },
+  walk: { label: "Walk with an axe", duration: 2.4, sample: walk },
 } as const satisfies Record<string, HandTask>;
 export type TaskName = keyof typeof TASKS;
 export const TASK_NAMES = Object.keys(TASKS) as TaskName[];

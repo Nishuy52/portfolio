@@ -1,21 +1,18 @@
 /**
- * What is carried over the glacier: a walking axe in one hand and a trekking
- * pole in the other. Both hang down -Y from the grip; the axe's pick points
- * along -Z.
+ * What is carried over the glacier: a walking axe. It hangs down -Y from the
+ * grip, its pick along -Z.
  */
 
-import { type BufferGeometry, BoxGeometry, CylinderGeometry, Matrix4, Quaternion, SphereGeometry, Vector3 } from "three";
+import { type BufferGeometry, BoxGeometry, CylinderGeometry, Matrix4, Quaternion, Vector3 } from "three";
 import { TOOL_COLOURS, finishProp } from "./tool";
 
-/** What a hand can carry: an ice tool, the axe or the pole. */
-export type CarriedThing = "tool" | "axe" | "pole";
+/** What a hand can carry: an ice tool or the axe. */
+export type CarriedThing = "tool" | "axe";
 
 /** From the grip down to the spike, metres. */
 export const AXE_LENGTH = 0.68;
-export const POLE_LENGTH = 1;
 
 const V = (x: number, y: number, z: number) => new Vector3(x, y, z);
-const DARK = "#3A3F45";
 type Bit = readonly [BufferGeometry, string];
 
 const rod = (from: Vector3, to: Vector3, r0: number, r1: number, colour: string, sides = 8): Bit => {
@@ -32,12 +29,6 @@ const PARTS: Record<Exclude<CarriedThing, "tool">, () => Bit[]> = {
     box(0.012, 0.022, 0.2, 0, 0, -0.06, TOOL_COLOURS.steel),
     box(0.05, 0.004, 0.05, 0, 0.002, 0.07, TOOL_COLOURS.steel),
     box(0.02, 0.03, 0.05, 0, -0.002, 0, TOOL_COLOURS.head),
-  ],
-  pole: () => [
-    rod(V(0, -0.07, 0), V(0, 0.06, 0), 0.0145, 0.0165, DARK),
-    [new SphereGeometry(0.0195, 10, 7).translate(0, 0.066, 0), DARK],
-    rod(V(0, -0.07, 0), V(0, -POLE_LENGTH, 0), 0.0085, 0.006, "#D9642F"),
-    [new CylinderGeometry(0.045, 0.045, 0.004, 12).translate(0, -POLE_LENGTH + 0.05, 0), DARK],
   ],
 };
 

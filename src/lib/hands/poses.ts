@@ -100,7 +100,6 @@ export const POSES = {
   toolGrip: pose("Grip an ice tool", [[47, 92, 15], [65, 92, 22], [66, 86, 27], [54, 80, 27]], [36, 14, 10, 4, 2], [0, 0.083, -0.03], { abd: -14 }),
   // Hand over the head of a walking axe, thumb under the adze.
   axeHead: pose("Walk with an axe", [[50, 84, 21], [62, 86, 29], [58, 84, 27], [48, 70, 34]], [-6, 14, -10, 9, 46], [0, 0.086, -0.0305], { flex: -20 }),
-  poleGrip: pose("Walk with a pole", [[47, 84, 17], [63, 84, 24], [61, 80, 24], [52, 74, 26]], [34, 14, 26, 0, 0], [0, 0.083, -0.0325], { flex: -4, abd: -14 }),
 } as const satisfies Record<string, PoseDef>;
 
 export type PoseName = keyof typeof POSES;
