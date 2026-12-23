@@ -10,13 +10,13 @@
  */
 
 import { addBlockInk } from "./blockInk";
-import { type CrackFeature, type HornFeature, WALL_BREAK } from "./face";
+import { type CrackFeature, FACE_V, type Face, type HornFeature, WALL_BREAK, WALL_TOP, createFace } from "./face";
 import type { HornShape } from "./horn";
-import { BELAY_AT, CREST_Y, SUMMIT, crestRise, crestX, fromRidge, toRidge, turnFromRidge } from "./massif";
+import { BELAY_AT, CREST_Y, SCRAMBLE, SUMMIT, crestRise, crestX, fromRidge, recede, ridgeFront, skylineAt, snowHeightAt, toRidge, turnFromRidge } from "./massif";
 import { type Vec3, clamp01, lerp, normalize3, smoothstep } from "./math";
 import { fbm, hash01, makeNoise2D, ridged } from "./noise";
 import type { Drawing } from "./scenery";
-import { addGrid, addSolid, emptyMesh, middleOf, spreadAxis, toSurface } from "./solids";
+import { addGrid, addSolid, emptyMesh, facetNormal, middleOf, spreadAxis, toSurface } from "./solids";
 import { type Stone, boulder, inkFacets, inkSolid } from "./stones";
 import { addSheet, indexIn } from "./sheet";
 import { StrokeBuilder } from "./strokes";
@@ -51,7 +51,55 @@ export function ridgeHeight(x: number, s: number): number {
   const ribs = (ridged(n2, s * 0.21, d * 0.05, 3) - 0.5) * Math.min(5, drop * 0.7) + (ridged(n1, s * 0.05 + (x > 0 ? 4 : 0), d * 0.018, 2) - 0.45) * Math.min(11, drop * 0.75) * smoothstep(8, 22, s);
   // Broken into angular blocks, more so off the line that is walked.
   const blocks = (0.05 + 0.3 * smoothstep(0.15, 0.5, away)) * n2(Math.round(x * 1.9 + s * 0.6) * 1.7, Math.round(s * 1.5 - x) * 2.3) * smoothstep(0.2, 0.6, d);
-  return CREST_Y + crestRise(s) - 0.28 * Math.min(away, shoulder) - 2.35 * drop + 1.05 * drop * smoothstep(5, 40, drop) + ribs + blocks + 0.04 * fbm(n1, x * 2, s * 2, 2);
+  // It comes down behind the mountain's face beside the climbed wall.
+  const [wide, , near] = fromRidge([x, 0, -s]);
+  const past = Math.max(0, near - ridgeFront(wide));
+  return CREST_Y + crestRise(s) - Math.min(38, 9 * past ** 1.3) - 0.28 * Math.min(away, shoulder) - 2.35 * drop + 1.05 * drop * smoothstep(5, 40, drop) + ribs + blocks + 0.04 * fbm(n1, x * 2, s * 2, 2);
+}
+
+/** Hidden behind the face, or under the snow. */
+function isBuried(x: number, s: number): boolean {
+  const [wide, y, near] = fromRidge([x, ridgeHeight(x, s), -s]);
+  return near > ridgeFront(wide) + 0.6 || (near > -SCRAMBLE.to - recede(wide) && y < snowHeightAt(wide, near) - 0.6);
+}
+
+/* ---------- the brow ---------- */
+
+/** From the top edge of the climbed wall the rock goes on back and up to the
+ *  crest, over this width. Stage metres. */
+const BROW = 6.8;
+/** The front of the climbed wall, `down` metres under its top edge. */
+const topEdge = (() => {
+  let face: Face | undefined;
+  return (x: number, down = 0) => (face ??= createFace()).hullHeightAt(x, FACE_V.to - down) - WALL_BREAK.setback;
+})();
+/** It breaks off over the edge in blocks, some lower than others. */
+function browDrop(x: number): number {
+  const at = x * 1.25 + 0.3;
+  const block = Math.floor(at);
+  return 0.05 + 0.3 * hash01(block, 71, SEED) ** 1.3 + 0.12 * (hash01(block, 72, SEED) - 0.5) * (at - block);
+}
+/** The brow at `t`, 0 the edge of the wall to 1 the crest. */
+function brow(x: number, t: number): Vec3 {
+  const edge = topEdge(x);
+  const crest = skylineAt(x);
+  const deep = Math.max(0.9, edge - crest.z);
+  const z = edge + 0.05 - deep * t;
+  const over = smoothstep(0, 0.12, t) * smoothstep(1, 0.8, t);
+  const block = 0.2 * n2(Math.round(x * 1.5 + z * 0.5) * 1.7, Math.round(z * 1.7 - x * 0.4) * 2.3) + 0.07 * n2(Math.round(x * 3.1 - z) * 1.3, Math.round(z * 2.9 + x) * 2.9);
+  // Its ends and its back run in under the rock beside and behind.
+  const under = 0.45 * smoothstep(0.75, 1, t) + 2.5 * smoothstep(BROW - 1.6, BROW, Math.abs(x)) * t;
+  return [x, lerp(WALL_TOP - 0.01, crest.y, t ** 0.9) + block * over - under, z];
+}
+/** Ground height at (x, s), ridge axes: the crest and its flanks, or the brow
+ *  before it. */
+function groundHeight(x: number, s: number): number {
+  const [wide, , z] = fromRidge([x, 0, -s]);
+  const ridge = ridgeHeight(x, s);
+  if (Math.abs(wide) > BROW || s > 9 || s < -9) return ridge;
+  const edge = topEdge(wide);
+  const t = (edge + 0.05 - z) / Math.max(0.9, edge - skylineAt(wide).z);
+  return t < 0 || t > 1 ? ridge : Math.max(ridge, brow(wide, t)[1]);
 }
 
 /* ---------- stones ---------- */
@@ -172,17 +220,42 @@ function spike(h: SpikeSpec, i: number): Solid & { clearance: number } {
   const mid = (k: 0 | 1) => (Math.max(...corners.map((c) => c[k])) + Math.min(...corners.map((c) => c[k]))) / 2;
   const girth = (t: number) => 1 + foot * clamp01(1 - t / waist) ** 1.5 + bulge * swell((t - waist) / (1 - waist)) - taper * Math.max(0, (t - waist) / (1 - waist)) ** 1.7;
   const [c, sn] = [Math.cos(h.turned ?? 0), Math.sin(h.turned ?? 0)];
+  // Every corner is broken in its own way. At the waist they are where the
+  // sling lies.
+  const r = (k: number, m: number) => hash01(k * 11 + m, 231 + i, SEED);
+  const break_ = 2 * Math.PI * r(0, 1);
+  const cut = { spike: 0.3, flake: 0.42, block: 0.5 }[h.shape];
+  const rough = corners.map(([cx, cz], k) => {
+    // On the side of the way the foot stays clear of it.
+    const across = (cx * c + cz * sn) * Math.sign(h.x);
+    return {
+      foot: (0.55 + 1.1 * r(k, 2)) * (across < -0.2 ? 0.5 : 1),
+      root: across < -0.2 ? 0.12 : 0.3 + 0.35 * r(k, 3),
+      bulge: 1 + 0.5 * r(k, 4),
+      taper: 0.12 + 0.45 * r(k, 5) + (h.shape === "block" ? 0.12 : 0),
+      // The top broke off along a slanting plane, and not cleanly.
+      low: cut * (0.62 * (0.5 + 0.5 * Math.cos(Math.atan2(cz, cx) - break_)) + 0.38 * r(k, 6)),
+      step: r(k, 7),
+    };
+  });
   const ring = (t: number): Vec3[] =>
-    corners.map(([cx, cz]) => {
-      const x = h.lean * total * (t - waist) + ((cx - mid(0)) / size(0)) * h.width * girth(t);
-      // Steep in front: it widens to the sides and behind.
-      const z = ((cz - mid(1)) / size(1)) * h.depth * girth(t) - 0.5 * h.depth * Math.max(0, girth(Math.min(t, waist)) - 1) - undercut * clamp01(1 - t / waist);
-      return [h.x + x * c + z * sn, base + total * t, -h.s + z * c - x * sn];
+    corners.map(([cx, cz], k) => {
+      const q = rough[k];
+      const [below, above] = [clamp01(1 - t / waist), Math.max(0, (t - waist) / (1 - waist))];
+      const wide = 1 + foot * q.foot * below ** 1.3 + (q.root * Math.max(0, -t) * total) / h.width + bulge * q.bulge * swell(above) - taper * Math.max(0, above) ** 1.7 - q.taper * smoothstep(0.6, 1, above) * (0.6 + 0.4 * Math.round(q.step));
+      const x = h.lean * total * (t - waist) + ((cx - mid(0)) / size(0)) * h.width * Math.max(0.1, wide);
+      // Steep in front: it widens to the sides and behind. Where a sling
+      // hangs from it the front falls back, and comes out again at the foot.
+      const hollow = undercut * smoothstep(0, 0.6, below) * smoothstep(1.25, 0.7, below);
+      const z = ((cz - mid(1)) / size(1)) * h.depth * Math.max(0.1, wide) - 0.5 * h.depth * Math.max(0, girth(Math.min(t, waist)) - 1) - hollow;
+      return [h.x + x * c + z * sn, base + total * (t - (1 - waist) * q.low * above ** 2.2), -h.s + z * c - x * sn];
     });
-  const top = middleOf(ring(1));
+  const last = ring(1);
+  const peak = last.reduce((a, p) => (p[1] > a[1] ? p : a));
+  const top = middleOf(last).map((v, k) => lerp(v, peak[k], 0.4)) as Vec3;
   const seat = ring(waist);
   const clearance = seat[0][1] - ground;
-  return { id: `ridge-horn-${i}`, ring, tip: [top[0], top[1] + 0.02, top[2]], levels: [-ROOT / total, 0, 0.35, 0.7, 1].map((q, i) => (i ? q * waist : q)).concat([0.18, 0.4, 0.64, 0.85, 1].map((q) => lerp(waist, 1, q))), clearance };
+  return { id: `ridge-horn-${i}`, ring, tip: [top[0], top[1] + 0.02, top[2]], levels: [-ROOT / total, 0, 0.35, 0.7, 1].map((q, i) => (i ? q * waist : q)).concat([0.2, 0.45, 0.68, 0.88, 1].map((q) => lerp(waist, 1, q))), clearance, crisp: true };
 }
 
 /** The capture boulder faces the way, a little back towards the second, so
@@ -199,13 +272,13 @@ const SPIKES: readonly SpikeSpec[] = [
   { shape: "flake", x: -0.92, s: 11.6, width: 0.6, depth: 0.22, height: 1.0, lean: -0.08, waist: 0.5 },
   { shape: "block", x: -1.15, s: 13.2, width: 0.9, depth: 0.8, height: 1.35, lean: 0.04, waist: 0.5 },
   // Handholds for the second, either side in turn.
-  { shape: "spike", x: 0.44, s: 17.3, width: 0.32, depth: 0.28, height: 0.98, lean: 0.04, waist: 0.5 },
-  { shape: "flake", x: -0.42, s: 17.75, width: 0.26, depth: 0.22, height: 0.62, lean: -0.04, waist: 0.5 },
-  { shape: "spike", x: 0.45, s: 18.3, width: 0.3, depth: 0.3, height: 0.92, lean: 0.06, waist: 0.5 },
-  { shape: "spike", x: 0.46, s: 19.3, width: 0.34, depth: 0.3, height: 1.04, lean: 0.03, waist: 0.5 },
-  { shape: "flake", x: -0.42, s: 19.65, width: 0.26, depth: 0.22, height: 0.6, lean: -0.05, waist: 0.5 },
-  { shape: "spike", x: 0.45, s: 20.25, width: 0.3, depth: 0.26, height: 0.86, lean: 0.05, waist: 0.5 },
-  { shape: "flake", x: -0.44, s: 20.75, width: 0.26, depth: 0.22, height: 0.6, lean: -0.03, waist: 0.5 },
+  { shape: "spike", x: 0.44, s: 17.3, width: 0.32, depth: 0.28, height: 1.06, lean: 0.04, waist: 0.5 },
+  { shape: "flake", x: -0.42, s: 17.75, width: 0.26, depth: 0.22, height: 0.70, lean: -0.04, waist: 0.5 },
+  { shape: "spike", x: 0.45, s: 18.3, width: 0.3, depth: 0.3, height: 1.00, lean: 0.06, waist: 0.5 },
+  { shape: "spike", x: 0.46, s: 19.3, width: 0.34, depth: 0.3, height: 1.12, lean: 0.03, waist: 0.5 },
+  { shape: "flake", x: -0.42, s: 19.65, width: 0.26, depth: 0.22, height: 0.68, lean: -0.05, waist: 0.5 },
+  { shape: "spike", x: 0.45, s: 20.25, width: 0.3, depth: 0.26, height: 0.94, lean: 0.05, waist: 0.5 },
+  { shape: "flake", x: -0.44, s: 20.75, width: 0.26, depth: 0.22, height: 0.68, lean: -0.03, waist: 0.5 },
 ];
 
 /** Boulders split by a crack: [middle x, s, crack width at the top,
@@ -540,7 +613,7 @@ export function createRidge(): Ridge {
   return {
     heightAt: (x, z) => {
       const [rx, , rz] = toRidge([x, 0, z]);
-      return ridgeHeight(rx, -rz);
+      return groundHeight(rx, -rz);
     },
     ...placed,
     stance,
@@ -567,7 +640,7 @@ export function createRidge(): Ridge {
     },
     topAt: (x, z) => {
       const [rx, , rz] = toRidge([x, 0, z]);
-      return Math.max(ridgeHeight(rx, -rz), ...(rock ??= stonesOf(solids).map((q) => q.rings)).map((rings) => topOf(rings, rx, rz)));
+      return Math.max(groundHeight(rx, -rz), ...(rock ??= stonesOf(solids).map((q) => q.rings)).map((rings) => topOf(rings, rx, rz)));
     },
     solids,
   };
@@ -616,8 +689,10 @@ function dressing(): Stone[] {
   const out: Stone[] = [];
   const add = (x: number, s: number, w: number, h: number, i: number) => {
     // Bedded in: its foot is below the ground all round.
-    const low = Math.min(...[-0.4, 0, 0.4].flatMap((a) => [-0.4, 0, 0.4].map((c) => ridgeHeight(x + a * w, s + c * w))));
-    const root = ridgeHeight(x, s) - low;
+    const low = Math.min(...[-0.4, 0, 0.4].flatMap((a) => [-0.4, 0, 0.4].map((c) => groundHeight(x + a * w, s + c * w))));
+    const root = groundHeight(x, s) - low;
+    // Too steep to stand on.
+    if (root > 0.8 + 1.2 * w) return;
     out.push(boulder([x, low - 0.1, -s], [w, h + 0.1 + root, w * (0.6 + 0.4 * hash01(i, 5, SEED))], 100 + i));
   };
   // Broken blocks where the shoulder meets the top of the wall, with a gap
@@ -648,9 +723,10 @@ function dressing(): Stone[] {
   return out;
 }
 
-/** The ground beside the ridge stops behind the climbed wall. */
-function leftLimit(s: number): number {
-  return -(2.45 + 0.4226 * s) / 0.9063;
+/** A direction on the stage, in ridge axes. */
+function turnToRidge(d: Vec3): Vec3 {
+  const [o, p] = [toRidge([0, 0, 0]), toRidge(d)];
+  return [p[0] - o[0], p[1] - o[1], p[2] - o[2]];
 }
 
 /** The dark in a crack starts this deep, behind what is placed in it. */
@@ -661,7 +737,7 @@ const CREST = 0.95;
 export function drawRidge(ridge: Ridge, detail: number): Drawing {
   const mesh = emptyMesh();
   const b = new StrokeBuilder();
-  const xs = spreadAxis(0.16 * detail, 3.2, 90, 1.13);
+  const xs = spreadAxis(0.16 * detail, 3.2, 170, 1.13);
   const ss: number[] = [ALONG.from];
   while (ss[ss.length - 1] < ALONG.to) {
     const s = ss[ss.length - 1];
@@ -680,11 +756,19 @@ export function drawRidge(ridge: Ridge, detail: number): Drawing {
     ss.length,
     (i, j) => {
       const s = ss[j];
-      const x = Math.max(crestX(s) + xs[i], leftLimit(s));
+      const x = crestX(s) + xs[i];
       return { p: [x, ridgeHeight(x, s), -s], cover: [snowAt(x, s, normalAt(x, s)), 0, 0] };
     },
     mesh,
   );
+
+  // What is buried is left out.
+  const buried = ss.map((s) => xs.map((x) => isBuried(crestX(s) + x, s)));
+  mesh.index = mesh.index.filter((_, q) => {
+    const cell = Math.floor(q / 6);
+    const [i, j] = [cell % (xs.length - 1), Math.floor(cell / (xs.length - 1))];
+    return ![buried[j][i], buried[j][i + 1], buried[j + 1][i], buried[j + 1][i + 1]].every(Boolean);
+  });
 
   const lift = (x: number, s: number): Vec3 => {
     const [px, y, z] = sheet.at(indexIn(xs, x - crestX(s)), indexIn(ss, s));
@@ -697,13 +781,46 @@ export function drawRidge(ridge: Ridge, detail: number): Drawing {
     const off = (0.3 + (6 + 0.5 * s) * hash01(i, 23, SEED) ** 1.4) * side;
     const x = crestX(s) + off;
     const n = normalAt(x, s);
-    if (x < leftLimit(s) || snowAt(x, s, n) > -0.04 || (Math.abs(off) < CREST && s > -3 && s < BELAY_AT + 5)) continue;
+    if (isBuried(x, s) || snowAt(x, s, n) > -0.04 || (Math.abs(off) < CREST && s > -3 && s < BELAY_AT + 5)) continue;
     const size = 0.09 + 0.028 * (Math.abs(s) + Math.abs(off));
     const len = size * (0.8 + 1.8 * hash01(i, 24, SEED));
     const l = Math.hypot(n[0], n[2]) || 1;
     const pts = [0, 1, 2, 3].map((k) => lift(x + (n[0] / l) * len * n[1] * (k / 3), s - (n[2] / l) * len * n[1] * (k / 3)));
     b.add(pts, n, { width: 0.0035 + 0.0013 * (Math.abs(s) + Math.abs(off)) * (0.6 + 0.8 * hash01(i, 25, SEED)), rank: 1.1 * hash01(i, 26, SEED) - 0.22, alpha: 0.9 });
   }
+
+  // The brow over the climbed wall, from a little under its edge.
+  const across = 64;
+  const wide = Array.from({ length: across + 1 }, (_, i) => lerp(-BROW, BROW, i / across));
+  const back = [-2, -1, 0, 0.05, 0.12, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1];
+  const browAt = (x: number, t: number): Vec3 => {
+    const down = browDrop(x);
+    return t < 0 ? [x, WALL_TOP - down, topEdge(x, down) + (t < -1 ? -0.1 : 0.05)] : brow(x, t);
+  };
+  const normalOf = (x: number, t: number) => facetNormal(browAt(x - 0.1, t), browAt(x + 0.1, t), browAt(x, t + 0.05));
+  const browSnow = (x: number, t: number) => -0.55 + 0.9 * n1(x * 0.8 + 3, t * 2.2) * smoothstep(0.15, 0.4, t);
+  const onBrow = addSheet(wide.length, back.length, (i, j) => {
+    const t = back[j];
+    const p = browAt(wide[i], t);
+    // Its two ends go down behind the wall.
+    if (i === 0 || i === across) p[1] -= 6;
+    return { p: toRidge(p), cover: [browSnow(wide[i], Math.max(0, t)), 0, 0] };
+  }, mesh);
+  // Its lower edge, and the shade under it.
+  const rim = wide.slice(1, -1).map((_, i) => onBrow.at(i + 1, 1)).map(([x, y, z]): Vec3 => [x, y, z]);
+  const out = turnToRidge([0, -0.2, 1]);
+  b.add(rim.map((p) => p.map((v, c) => v + 0.01 * out[c]) as Vec3), out, { width: rim.map((_, i) => 0.009 + 0.012 * hash01(i, 73, SEED)), alpha: 0.95 });
+  addBlockInk(b, {
+    cell: 0.55, tall: 0.24, shear: 0.3, wide: BROW - 1.4, high: 0.9, width: 0.013, seed: SEED + 7,
+    at: (x, t) => {
+      const [px, y, z] = onBrow.at(indexIn(wide, x), indexIn(back, t));
+      return [px, y + 0.012, z];
+    },
+    normal: (x, t) => {
+      return turnToRidge(normalOf(x, t));
+    },
+    keep: (x, t) => browSnow(x, t) < -0.04,
+  });
 
   // It is dark inside the cracks.
   const lines = new Map<string, CrackFeature[]>();
@@ -724,7 +841,7 @@ export function drawRidge(ridge: Ridge, detail: number): Drawing {
   // And in the crack behind the last flake, as seen past its edge.
   addGrid(2, 5, (i, j) => {
     const { width, depth, root } = BELAY_FLAKE;
-    const y = lerp(-root, 0.1, j / 4);
+    const y = lerp(-root, 0, j / 4);
     return { p: ofFlake([-width / 2 + 0.06, y, -depth / 2 + 0.02 - (i ? 0 : slotAt(y) + 0.05)]), cover: [-1, 0, 1] };
   }, mesh);
 
@@ -739,7 +856,7 @@ export function drawRidge(ridge: Ridge, detail: number): Drawing {
     seed: SEED + 5,
     at: (off, q) => lift(crestX(q - 2) + off, q - 2),
     normal: (off, q) => normalAt(crestX(q - 2) + off, q - 2),
-    keep: (off, q) => crestX(q - 2) + off > leftLimit(q - 2) && snowAt(crestX(q - 2) + off, q - 2, normalAt(crestX(q - 2) + off, q - 2)) < -0.04,
+    keep: (off, q) => !isBuried(crestX(q - 2) + off, q - 2) && snowAt(crestX(q - 2) + off, q - 2, normalAt(crestX(q - 2) + off, q - 2)) < -0.04,
   });
 
   // Its two edges, hard and broken: where the flanks fall away.
@@ -752,7 +869,7 @@ export function drawRidge(ridge: Ridge, detail: number): Drawing {
     };
     for (let k = 0, s = -30; s < SUMMIT.s; k++, s += 0.28 + 0.012 * Math.max(0, s - BELAY_AT)) {
       const x = crestX(s) + side * (ledgeAt(s, side, 0.3) + 0.06 * (hash01(k, 51 + side, SEED) - 0.5));
-      if (hash01(k, 53 + side, SEED) < 0.16 || x < leftLimit(s) || snowAt(x, s, normalAt(x, s)) > -0.03) {
+      if (hash01(k, 53 + side, SEED) < 0.16 || isBuried(x, s) || snowAt(x, s, normalAt(x, s)) > -0.03) {
         flush();
         continue;
       }
@@ -763,8 +880,9 @@ export function drawRidge(ridge: Ridge, detail: number): Drawing {
   }
 
   for (const { id, rings, tip, crisp } of stonesOf(ridge.solids)) {
-    addSolid(rings, tip, mesh, id.startsWith("stone") && hash01(Math.round(tip[2] * 10), 3, SEED) > 0.5, crisp);
+    addSolid(rings, tip, mesh, id.startsWith("stone") && hash01(Math.round(tip[2] * 10), 3, SEED) > 0.5, crisp, true);
     if (id.startsWith("last-belay")) inkFacets(b, rings, id);
+    else if (id.startsWith("ridge-")) inkFacets(b, rings, id, 0.45);
     else inkSolid(b, rings, id, 1 + 0.05 * Math.max(0, -tip[2]));
   }
   const surface = toSurface(mesh);

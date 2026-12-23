@@ -39,8 +39,8 @@ export function facetNormal(a: Vec3, b: Vec3, c: Vec3): Vec3 {
 
 /** Faceted sides through `rings` (bottom to top, each anticlockwise from
  *  above) and a fan up to `tip`. `snowTop`: the cap carries snow. `crisp`:
- *  shade changes only from face to face. */
-export function addSolid(rings: readonly (readonly Vec3[])[], tip: Vec3, out: MeshLists, snowTop = false, crisp = false): void {
+ *  shade changes only from face to face. `closed`: its underside shows. */
+export function addSolid(rings: readonly (readonly Vec3[])[], tip: Vec3, out: MeshLists, snowTop = false, crisp = false, closed = false): void {
   const soft = crisp ? 0 : 0.35;
   const facet = (pts: Vec3[], centre: Vec3, snow: number) => {
     const flat = facetNormal(pts[0], pts[1], pts[2]);
@@ -64,6 +64,7 @@ export function addSolid(rings: readonly (readonly Vec3[])[], tip: Vec3, out: Me
   }
   const top = rings[rings.length - 1];
   for (let s = 0; s < n; s++) facet([top[s], top[(s + 1) % n], tip], middleOf(top), snowTop ? 0.4 : -1);
+  if (closed) for (let s = 0; s < n; s++) facet([rings[0][(s + 1) % n], rings[0][s], middleOf(rings[0])], middleOf(rings[0]), -1);
 }
 
 /** Mesh of a height grid: `at(i, j)` for i across (nx) and j (nz) away from
