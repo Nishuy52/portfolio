@@ -6,8 +6,9 @@
  * same steps in reverse.
  */
 
-import { CLIMBER_EYE, CLIMBER_HEIGHT } from "./climberModel";
-import { lerp } from "./math";
+import { CLIMBER_EYE, CLIMBER_HEIGHT, jointsOf } from "./climberModel";
+import { add } from "./figureKit";
+import { type Vec3, lerp, lerp3 } from "./math";
 
 /** Coordinates are in body heights: (0, 0) between the feet, 1 = top of the
  *  helmet, +x = the way the figure faces. */
@@ -99,34 +100,32 @@ export function climbPose(phase: number): Limb[] {
   ];
 }
 
-/** Seen from behind, standing: hands on the rock, or at the anchor. The
- *  outline of the full drawing (climberModel.ts). */
+/** Seen from behind, standing: a hand and a foot on the rock, or at the
+ *  anchor. The outline of the full drawing: its joints, seen flat. */
 export function standPose(belay: boolean): Limb[] {
-  const y = (metres: number) => (metres + CLIMBER_EYE) / CLIMBER_HEIGHT;
-  const x = (metres: number) => metres / CLIMBER_HEIGHT;
-  const hip = y(-0.76);
-  const arm = (side: 1 | -1): Limb[] => {
-    const shoulder: P = [x(0.2) * side, y(-0.27)];
-    const elbow: P = [x(0.32) * side, y(belay || side < 0 ? -0.5 : -0.42)];
-    const hand: P = belay ? [x(0.2) * side, y(-0.56)] : [x(0.33) * side, y(side > 0 ? -0.2 : -0.36)];
-    return [{ from: shoulder, to: elbow, radius: [0.042, 0.034] }, { from: elbow, to: hand, radius: [0.03, 0.028] }];
-  };
-  const leg = (side: 1 | -1): Limb[] => {
-    const knee: P = [x(0.112) * side, y(-1.13)];
-    const foot: P = [x(0.125) * side, 0.03];
+  const flat = ([x, y]: Vec3): P => [x / CLIMBER_HEIGHT, (y + CLIMBER_EYE) / CLIMBER_HEIGHT];
+  const { arms, legs } = jointsOf(belay ? "belay" : "reach");
+  const y = (metres: number) => flat([0, metres, 0])[1];
+  const hip = y(-0.72);
+  const arm = ([shoulder, elbow, wrist, tips]: readonly Vec3[]): Limb[] => [
+    { from: flat(shoulder), to: flat(elbow), radius: [0.042, 0.034] },
+    { from: flat(elbow), to: flat(lerp3(wrist, tips, 0.6)), radius: [0.032, 0.026] },
+  ];
+  const leg = ([thigh, knee, ankle]: readonly Vec3[]): Limb[] => {
+    const foot = flat(add(ankle, [0, -0.05, 0]));
     return [
-      { from: [x(0.09) * side, hip], to: knee, radius: [0.052, 0.042] },
-      { from: knee, to: foot, radius: [0.04, 0.033] },
-      { from: foot, to: [foot[0], 0.022], radius: [0.03, 0.028] },
+      { from: flat(thigh), to: flat(knee), radius: [0.05, 0.04] },
+      { from: flat(knee), to: foot, radius: [0.038, 0.031] },
+      { from: foot, to: [foot[0], foot[1] - 0.01], radius: [0.03, 0.028] },
     ];
   };
   return [
-    ...leg(-1),
-    ...leg(1),
-    ...arm(-1),
-    ...arm(1),
-    { from: [0, y(-0.3)], to: [0, hip], radius: [0.1, 0.1] },
-    { from: [0, y(-0.3)], to: [0, y(-0.66)], radius: [0.092, 0.085] },
+    ...leg(legs[1]),
+    ...leg(legs[0]),
+    ...arm(arms[1]),
+    ...arm(arms[0]),
+    { from: [0, y(-0.3)], to: [0, hip], radius: [0.095, 0.098] },
+    { from: [0, y(-0.24)], to: [0, y(-0.51)], radius: [0.088, 0.085] },
     { from: [0, y(0.02)], to: [0, y(0.04)], radius: [0.076, 0.076] },
   ];
 }

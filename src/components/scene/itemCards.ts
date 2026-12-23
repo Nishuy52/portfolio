@@ -6,7 +6,8 @@
  * scroll length, anchors and reading order are the page's own.
  */
 
-import { type CardGroup, type CardStand, type Journey, type Viewport, itemPlacementAt, standOf, wandAt } from "@/lib/scene/journey";
+import type { StopId } from "@/lib/rigs/contract";
+import { type CardGroup, type CardStand, type Journey, type Viewport, cardRightOf, clearForWork, itemPlacementAt, standOf, wandAt } from "@/lib/scene/journey";
 import { smoothstep } from "@/lib/scene/math";
 import { scrollPageTo } from "@/lib/scrollTo";
 import { wandSpots } from "./FirstPersonGround";
@@ -22,6 +23,9 @@ interface ItemCard {
 export interface ItemCards {
   measure(view: Viewport): void;
   place(j: Journey, view: Viewport): void;
+  /** Where the hands may go while a card on the left is read: right of this,
+   *  -1..1 across the frame. */
+  clearLeftOf(j: Journey, stop: StopId | null, view: Viewport): number | undefined;
   release(): void;
 }
 
@@ -56,6 +60,11 @@ export function createItemCards(): ItemCards {
         // On the glacier each has a wand; on the ridge they hang in the air.
         if (c.group === "glacier") wandSpots.push(wandAt(c.stand, view, c.width));
       }
+    },
+    clearLeftOf(j, stop, view) {
+      if (j.turn > 0.1) return 2 * cardRightOf(view) - 1;
+      const beside = cards.find((c) => c.stand.stop && c.stand.stop.id === stop);
+      return beside && beside.stand.side < 0 ? 2 * clearForWork(beside.stand.stop!, view, beside.width)[0] - 1 : undefined;
     },
     place(j, view) {
       if (heading && cards[0]?.group === "glacier") {

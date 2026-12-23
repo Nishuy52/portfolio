@@ -1,0 +1,78 @@
+"use client";
+
+import { type RefObject, useEffect, useRef, useState } from "react";
+import { createPortal, useFrame, useThree } from "@react-three/fiber";
+import { type Group, Scene } from "three";
+import type { StopId } from "@/lib/rigs/contract";
+import { getScene } from "@/lib/scene/climbView";
+import { LeaderRope } from "./LeaderRope";
+import { JourneyHands, StopRig, loadRig } from "./mounts";
+
+/**
+ * Gear, rope and hands: drawn after the rest of the scene, in the same depth.
+ * The scene itself is built up in layers that wipe the depth between them
+ * (DepthBreak), all in the transparent list; ordinary opaque meshes would be
+ * drawn before the first of these. This takes over R3F's own render call.
+ */
+export function GearPass({ stageRef, quality, hands }: { stageRef: RefObject<Group | null>; quality: "full" | "lite"; hands: boolean }) {
+  const [scene] = useState(() => new Scene());
+  const gl = useThree((s) => s.gl);
+  const camera = useThree((s) => s.camera);
+  const invalidate = useThree((s) => s.invalidate);
+  const root = useRef<Group>(null);
+  const eye = useRef<Group>(null);
+  const [near, setNear] = useState<readonly StopId[]>([]);
+
+  // Rigs load, and their shaders compile, before the climber gets there.
+  useEffect(() => {
+    let live = true;
+    void Promise.all(near.map(loadRig))
+      .then(() => gl.compileAsync(scene, camera))
+      .then(() => live && invalidate());
+    return () => {
+      live = false;
+    };
+  }, [near, gl, scene, camera, invalidate]);
+
+  // Before the things in here look at where they are.
+  useFrame(() => {
+    const { journey, stops, inside, gear } = getScene();
+    const stage = stageRef.current!;
+    root.current!.position.copy(stage.position);
+    root.current!.scale.copy(stage.scale);
+    root.current!.visible = gear;
+    if (eye.current) {
+      eye.current.position.set(...journey.eye);
+      eye.current.visible = inside;
+    }
+    if (stops.near.join() !== near.join()) setNear(stops.near);
+  }, -0.5);
+
+  useFrame(({ gl, scene: main, camera }) => {
+    gl.render(main, camera);
+    if (!getScene().gear) return;
+    gl.autoClear = false;
+    gl.render(scene, camera);
+    gl.autoClear = true;
+  }, 1);
+
+  return createPortal(
+    <group ref={root} name="gear" visible={false}>
+      <LeaderRope />
+      {near.map((id) => (
+        <StopRig key={id} id={id} progress={() => getScene().stops.progress[id] ?? 0} quality={quality} />
+      ))}
+      {hands && (
+        <group ref={eye} name="hands">
+          <JourneyHands frame={handsFrame} quality={quality} />
+        </group>
+      )}
+    </group>,
+    scene,
+  );
+}
+
+function handsFrame() {
+  const { journey, stops, clearLeftOf } = getScene();
+  return { journey, stop: stops.current, stopProgress: stops.current ? stops.progress[stops.current]! : 0, clearLeftOf };
+}

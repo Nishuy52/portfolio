@@ -370,6 +370,26 @@
   scroll-margin-top: 7svh;
 }
 
+/* On a low screen the longest card still fits under the navigation. */
+@media (max-height: 53.75rem) {
+  :global(html[data-journey="walk"]) .segment[data-side] {
+    scroll-margin-top: 4.5rem;
+  }
+
+  :global(html[data-journey="walk"]) .segment[data-side] .panelBody {
+    padding-block: var(--space-4);
+  }
+
+  :global(html[data-journey="walk"]) .segment[data-side] .panel h2 {
+    font-size: var(--step-3);
+    margin-bottom: var(--space-2);
+  }
+
+  :global(html[data-journey="walk"]) .segment[data-side] .panel p {
+    line-height: 1.45;
+  }
+}
+
 /* The cards stand to the left and right in turn, on the side the view
    looks to (CARD_SIDE in lib/scene/journey.ts). */
 :global(html[data-journey="walk"]) .segment[data-side] .panel {

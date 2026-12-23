@@ -1,11 +1,11 @@
 "use client";
 
-import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { type Group, MathUtils, type Mesh, type PerspectiveCamera, type RenderItem, SphereGeometry, Vector3 } from "three";
 import { getPageProgress, getTimeOfDay, skyColorAt, subscribePageProgress } from "@/lib/timeOfDay";
 import { setClimbSegment } from "@/lib/scene/climbSegment";
-import { setJourney } from "@/lib/scene/climbView";
+import { getScene, setScene } from "@/lib/scene/climbView";
 import {
   STAGE_SCALE,
   STEPS_LAYOUT,
@@ -16,13 +16,15 @@ import {
   figureAlpha,
   journeyAt,
   lensShift,
+  plannedOf,
   progressionAt,
   stepOf,
 } from "@/lib/scene/journey";
 import { groundInView } from "@/lib/scene/inView";
 import { DEFAULT_LAYOUT, segmentAt } from "@/lib/scene/route";
 import { turnBy } from "@/lib/scene/math";
-import { SECOND_PATH, SECOND_WAY } from "@/lib/scene/placements";
+import { SECOND_PATH, SECOND_WAY, getRidge } from "@/lib/scene/placements";
+import { NO_STOPS, stopsAt } from "@/lib/scene/stops";
 import { measurePage } from "@/lib/scene/measurePage";
 import { scenePaletteAt } from "@/lib/scene/scenePalette";
 import { type SceneConfig, createFrameMonitor, lowerDpr } from "@/lib/scene/sceneMode";
@@ -36,6 +38,9 @@ import { viewerHeight } from "@/lib/scene/scenery";
 import { ClimberCloseUp, type CloseUp } from "./ClimberCloseUp";
 import { ClimberFigure } from "./ClimberFigure";
 import { DepthBreak, FirstPersonGround, SCENERY_SCALE } from "./FirstPersonGround";
+import { GearPass } from "./GearPass";
+import { SecondClimber, type SecondView } from "./SecondClimber";
+import { sampleRig } from "./mounts";
 import { WideMountain } from "./WideMountain";
 import { type ItemCards, createItemCards } from "./itemCards";
 import { applyPalette, applyView, createSceneUniforms, createSkyMaterial } from "./materials";
@@ -70,6 +75,22 @@ function sunFor(tod: number, firstPerson: boolean, width: number, height: number
   return sunAt(tod, firstPerson ? VALLEY_SUNRISE : wideSunrise(width, across, shift), day, !firstPerson);
 }
 
+/** The second, while the view pulls back: on the rope that runs from the
+ *  Munter at the last belay. */
+function secondNow(): SecondView | null {
+  const { journey, stops } = getScene();
+  if (journey.second === null) return null;
+  const { from, to } = SECOND_WAY;
+  const { ropeIn } = sampleRig("last-belay", stops.progress["last-belay"] ?? 1);
+  return {
+    path: SECOND_PATH,
+    progress: (journey.second - from) / (to - from),
+    ropeTo: ropeIn ? [...ropeIn] : getRidge().stance.masterPoint,
+    opacity: 1,
+    still: false,
+  };
+}
+
 interface SceneProps {
   config: WebGLConfig;
   /** How the page is laid out: which view, and how it is driven. */
@@ -77,8 +98,6 @@ interface SceneProps {
   onReady: () => void;
   onSlow: () => void;
   onContextLost: () => void;
-  stage?: ReactNode;
-  rig?: ReactNode;
 }
 
 /**
@@ -156,8 +175,6 @@ function Journey({
   layout: pageLayout,
   onReady,
   onSlow,
-  stage,
-  rig,
   draftsman,
   drawing,
 }: Omit<SceneProps, "onContextLost"> & { draftsman: Draftsman; drawing: MountainDrawing }) {
@@ -177,12 +194,10 @@ function Journey({
   const skyRef = useRef<Mesh>(null);
   const wideRef = useRef<Group>(null);
   const stageRef = useRef<Group>(null);
-  const rigRef = useRef<Group>(null);
   const sceneryRef = useRef<Group>(null);
   const stageBreakRef = useRef<Mesh>(null);
   const groundBreakRef = useRef<Mesh>(null);
   const standRef = useRef<Group>(null);
-  const secondRef = useRef<Group>(null);
   const closeUpRef = useRef<CloseUp>(null);
   const figureOpacity = useRef(1);
   // Mutable per-frame state, never React state.
@@ -325,7 +340,6 @@ function Journey({
     s.moving = busy;
 
     const journey = mode === "wide" ? progressionAt(s.progress, plan) : journeyAt(s.progress, plan);
-    setJourney(journey);
     const view: Viewport = { width, height, cardRight: s.cardRight };
     const pose = cameraPoseAt(journey, trail, view);
     camera.position.set(...pose.position);
@@ -336,6 +350,12 @@ function Journey({
     camera.updateMatrixWorld();
     s.itemCards?.place(journey, view);
 
+    // Gear stays at the belay while the view pulls back, and goes with it.
+    const inside = mode !== "wide" && !pose.wide;
+    const gear = inside || (journey.frame === "end" && pose.stageAlpha > 0.35);
+    const stops = mode === "wide" ? NO_STOPS : stopsAt(s.progress, plannedOf(plan), plan.screen, journey);
+    setScene({ journey, stops, inside, gear, clearLeftOf: s.itemCards?.clearLeftOf(journey, stops.current, view) });
+
     // The two drawings. They change over behind the helmet.
     const { stageAlpha, wide } = pose;
     const seen = groundInView(journey);
@@ -343,7 +363,6 @@ function Journey({
     const stageGroup = stageRef.current!;
     stageGroup.position.set(...pose.stage);
     stageGroup.visible = stageAlpha > 0;
-    rigRef.current!.position.set(...journey.eye);
     const scenery = sceneryRef.current!;
     scenery.visible = !wide;
     scenery.position.copy(camera.position);
@@ -357,14 +376,6 @@ function Journey({
     stand.position.set(...pose.climberAt).sub(offset.set(...turnBy(pose.climberFacing, pose.climberAt)));
     stand.rotation.y = pose.climberFacing;
     closeUpRef.current?.show(pose, journey.frame === "end" ? "belay" : "reach");
-    const second = secondRef.current!;
-    second.visible = journey.second !== null;
-    if (journey.second !== null) {
-      const { position, heading } = SECOND_PATH.at(journey.second - SECOND_WAY.from);
-      second.position.set(...position);
-      second.rotation.y = heading;
-    }
-
     const tod = getTimeOfDay();
     applyPalette(uniforms, scenePaletteAt(tod), skyColorAt(tod), sunFor(tod, s.firstPerson, width, height));
     // The dome travels with the camera so it never parallaxes.
@@ -392,8 +403,7 @@ function Journey({
       <group ref={sceneryRef} name="scenery" scale={SCENERY_SCALE} visible={false} />
       <DepthBreak meshRef={groundBreakRef} order={10} />
       {/* First person, in metres: x right, y up, -z into the mountain; on
-          the walls a point (u, v, w) is at `onStage` (lib/scene/face). `stage` is fixed to the ground;
-          `rig` travels with the climber: origin at the eye, not turned. */}
+          the walls a point (u, v, w) is at `onStage` (lib/scene/face). */}
       <group ref={stageRef} name="first-person-stage" scale={STAGE_SCALE} visible={false}>
         {groundWanted && (
           <FirstPersonGround
@@ -408,14 +418,10 @@ function Journey({
         <group ref={standRef} name="climber-stand">
           {groundWanted && <ClimberCloseUp ref={closeUpRef} draftsman={draftsman} uniforms={uniforms} outlinePx={outlinePx} />}
         </group>
-        {/* Whoever follows on the rope stands here, facing -z, feet at the
-            origin. Seen only while the view pulls back from the last belay. */}
-        <group ref={secondRef} name="second" visible={false} />
-        {stage}
-        <group ref={rigRef} name="first-person-rig">
-          {rig}
-        </group>
+        {/* Seen only while the view pulls back from the last belay. */}
+        {groundWanted && <SecondClimber draftsman={draftsman} uniforms={uniforms} outlinePx={outlinePx} view={secondNow} />}
       </group>
+      {groundWanted && <GearPass stageRef={stageRef} quality={config.quality} hands={motion !== "cut" && motion !== "static"} />}
     </group>
   );
 }
@@ -425,17 +431,11 @@ export default function MountainScene({
   layout,
   onReady,
   onContextLost,
-  stage,
-  rig,
 }: {
   config: WebGLConfig;
   layout: JourneyLayout;
   onReady: () => void;
   onContextLost: () => void;
-  /** Things fixed to the ground in first person (placed gear), in metres. */
-  stage?: ReactNode;
-  /** Things that move with the climber (hands, harness end of the rope). */
-  rig?: ReactNode;
 }) {
   const [dpr, setDpr] = useState(config.maxDpr);
   return (
@@ -454,8 +454,6 @@ export default function MountainScene({
         onReady={onReady}
         onSlow={() => setDpr((d) => lowerDpr(d))}
         onContextLost={onContextLost}
-        stage={stage}
-        rig={rig}
       />
     </Canvas>
   );
