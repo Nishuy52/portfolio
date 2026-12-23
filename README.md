@@ -13,6 +13,7 @@ content · Vercel.
 npm install
 npm run dev      # http://localhost:3000
 npm run build    # production build
+npm run bake     # draws the opening of the climb into public/journey (both do this first)
 npm run lint
 ```
 
@@ -131,15 +132,35 @@ while one is read its scale is exactly 1.
 
 **Gear, hands, rope and the second** read:
 
-- `getJourney()` / `getFace()` (`climbView.ts`) in `useFrame`; `useClimbSegment()`.
+- `getScene()` / `getJourney()` / `getFace()` (`climbView.ts`) in `useFrame`;
+  `useClimbSegment()`.
 - `placements.ts`: every stop (`WALL_SITES`, `ridgePlan(n)`), what it suits and the rock there
   (`siteFeatures`); `isStop` is the one place that says which "On lead" cards are read while a
   piece goes in. `captureBoulder()` and `belayFlake()` give the slung rocks in the gear
   library's form with their place; `captureRope()`, `ropePast()`, `ropeToSecond()` the ropes;
-  `SECOND_PATH` the way the second climbs; `<group name="second">` moves along it.
+  `SECOND_PATH` the way the second climbs, and their rope.
 - `scheduleOf(layout).placements`: the scroll kept for each stop. `clearForWork()`: the part of
   the frame a card there leaves free.
-- `MountainScene` props `stage` (face metres) and `rig` (origin at the eye, -z ahead).
+- `stops.ts`: how far each stop is (0..1), which are near, and which the rope runs through.
+
+`components/scene/mounts.tsx` is where the rigs (`lib/rigs/contract.ts`) and the hands come
+into the scene. `GearPass` draws them after everything else in the same depth, so ordinary
+opaque meshes work there: rigs in stage metres, hands in a group with its origin at the eye,
+not turned. `leaderRope.ts` is the rope between the rigs, pulled tight over the rock
+(`tautRope.ts`); it ends exactly at each rig's `ropeIn` and `ropeOut`.
+
+**People.** `party.ts`: leader and belayer at the foot, the leader alone at the last belay.
+`second.ts` poses the second on the ridge, seen while the view pulls back. `aiguillePair.ts`:
+the two on the aiguille. `headlamp.ts`: the glow on the rock at night. Try them at
+`/dev/people` (development only).
+
+**Drawn when the site is built.** `scripts/bake.mjs` draws what is needed up to the foot of P2
+(`openingJobs` in `jobs.ts`) into `public/journey/<version>/` (git-ignored; about 2 MB zipped
+at full quality, 1 MB lite), before every dev server and build, unless its sources are
+the same as last time. The worker downloads these and draws the rest while the reader is on their
+way; if a file cannot be had it draws that too. `bake.test.ts` fails when files and
+generator disagree. `NO_JOURNEY_DRAWINGS=1` builds a site that draws everything itself.
+Until everything in view is there, the wide mountain stands in (`isCovered`).
 
 **Colour.** All of it is in `scenePalette.ts` and `sun.ts`, by the light. `scenePalette.test.ts`
 bounds every pixel the scene can have at each light and checks every text role of every

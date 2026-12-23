@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
-import { type Group, MathUtils, type Mesh, type PerspectiveCamera, type RenderItem, SphereGeometry, Vector3 } from "three";
+import { type Group, MathUtils, type Mesh, type Object3D, type PerspectiveCamera, type RenderItem, SphereGeometry, Vector3 } from "three";
 import { getPageProgress, getTimeOfDay, skyColorAt, subscribePageProgress } from "@/lib/timeOfDay";
 import { setClimbSegment } from "@/lib/scene/climbSegment";
 import { getScene, setScene } from "@/lib/scene/climbView";
@@ -20,7 +20,8 @@ import {
   progressionAt,
   stepOf,
 } from "@/lib/scene/journey";
-import { groundInView } from "@/lib/scene/inView";
+import { groundInView, isCovered } from "@/lib/scene/inView";
+import { PARTS, mountainJob } from "@/lib/scene/jobs";
 import { DEFAULT_LAYOUT, segmentAt } from "@/lib/scene/route";
 import { turnBy } from "@/lib/scene/math";
 import { SECOND_PATH, SECOND_WAY, getRidge } from "@/lib/scene/placements";
@@ -160,7 +161,7 @@ function ClimbScene({ onContextLost, ...props }: SceneProps) {
   useEffect(() => {
     const draftsman = createDraftsman();
     void draftsman
-      .request("mountain", { terrainStep: detail.terrainStep, ink: detail.mountain })
+      .request("mountain", mountainJob(detail).ask)
       .then((drawing) => setDrawn({ draftsman, drawing }));
     return () => {
       draftsman.dispose();
@@ -238,8 +239,17 @@ function Journey({
   const wantsFirstPerson = pageLayout !== "wide";
   const [groundWanted, setGroundWanted] = useState(wantsFirstPerson);
   if (wantsFirstPerson && !groundWanted) setGroundWanted(true);
+  const [parts] = useState(() => new Map<string, Object3D>());
+  const has = useCallback((name: string) => parts.has(name), [parts]);
+  /** In first person: where the reader has scrolled to. */
+  const wanted = useCallback(() => {
+    const { layout } = state.current;
+    const progress = getPageProgress();
+    return pageLayout === "steps" ? journeyAt(stepOf(segmentAt(progress, layout)), STEPS_LAYOUT) : journeyAt(progress, layout);
+  }, [pageLayout]);
+  /** Nothing is missing from the picture there. Where something is, the wide
+   *  mountain stands in, and the cards are where the page has them. */
   const [groundReady, setGroundReady] = useState(false);
-  const onGroundReady = useCallback(() => setGroundReady(true), []);
   const mode = wantsFirstPerson && groundReady ? pageLayout : "wide";
 
   useEffect(() => {
@@ -340,6 +350,10 @@ function Journey({
     s.moving = busy;
 
     const journey = mode === "wide" ? progressionAt(s.progress, plan) : journeyAt(s.progress, plan);
+    if (wantsFirstPerson) {
+      const ready = isCovered(mode === "wide" ? wanted() : journey, PARTS, has);
+      if (ready !== groundReady) setGroundReady(ready);
+    }
     const view: Viewport = { width, height, cardRight: s.cardRight };
     const pose = cameraPoseAt(journey, trail, view);
     camera.position.set(...pose.position);
@@ -412,7 +426,8 @@ function Journey({
             uniforms={uniforms}
             outlinePx={outlinePx}
             sceneryRef={sceneryRef}
-            onReady={onGroundReady}
+            parts={parts}
+            wanted={wanted}
           />
         )}
         <group ref={standRef} name="climber-stand">

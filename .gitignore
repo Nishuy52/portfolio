@@ -20,6 +20,9 @@
 # production
 /build
 
+# drawings made by scripts/bake.mjs
+/public/journey/
+
 # misc
 .DS_Store
 *.pem
