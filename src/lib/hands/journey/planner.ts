@@ -11,7 +11,7 @@
 
 import { Quaternion, Vector3 } from "three";
 import { WALL_BREAK, onStage } from "@/lib/scene/face";
-import { type Journey, journeyAt, scheduleOf, turnFor } from "@/lib/scene/journey";
+import { type Journey, itemPlacementAt, journeyAt, scheduleOf, standOf, turnFor } from "@/lib/scene/journey";
 import { clamp } from "@/lib/scene/math";
 import { rockAt } from "@/lib/scene/massif";
 import { walkPage } from "@/lib/scene/testPage";
@@ -32,6 +32,8 @@ const other = (side: Side): Side => (side === "right" ? "left" : "right");
 
 /** The page it is planned on. The way of the eye hardly hangs on it. */
 const VIEW = { width: 1440, height: 900 };
+/** Cards along the ridge. */
+const LEADS = [0, 1, 2, 3];
 const LAYOUT = walkPage(VIEW.height).layout;
 /** Step of the walk through the journey, route metres. */
 const STEP = 0.02;
@@ -238,6 +240,8 @@ export function planHands(): HandsPlan {
   const against = (side: Side, h: Hold, s: number): string | null => {
     const j = at(s);
     if (j.turn * signOf(side) < -TURNED) return "card";
+    // Nor beside a card that hangs on its side of the way.
+    if (j.ground === "ridge" && LEADS.some((i) => { const at = itemPlacementAt(j, "ridge", standOf("ridge", i, LEADS.length), VIEW, 432); return at.opacity > 0.3 && at.x * signOf(side) > 0; })) return "card";
     const eye = V(...j.eye);
     const { view, body } = facingOf(j, turnYaw(j));
     const grip = h.kind === "hand" ? { position: h.position.clone(), quaternion: h.quaternion } : handOnTool(toolOnHold(h as Hold & { kind: "hook" }), side);
@@ -312,7 +316,7 @@ export function planHands(): HandsPlan {
       const off = other(side);
       const list = plan[side], last = list[list.length - 1], away = plan[off][plan[off].length - 1];
       // A hand on a hold sets off early if the other will soon want its turn.
-      let start = Math.max(clock, last.from, last.kind === idle ? due[side] : Math.min(due[side], due[off] - 0.4));
+      let start = Math.max(clock, last.from, last.kind === idle ? due[side] : Math.min(due[side], due[off] - (idle === "ready" ? 0.5 : 0.4)));
       let end = Math.min(start + MOVE.long, Math.max(start + 0.16, due[off] - 0.1));
       const block = blocks.find(([a, z]) => end > a && start < z);
       if (block) {
@@ -400,7 +404,7 @@ export function planHands(): HandsPlan {
     plan[side] = [{ ...stay("hand", 0), ...best.h, to: best.end }];
   }
   // The first two pitches and the third, to the lip.
-  climb(FOOT, 18.75, plan, gloves);
+  climb(FOOT, 18.6, plan, gloves);
   /* the glacier: the axe, then the pole; put away again at the scramble */
   swap(plan.right, 19.2, 20.9, "axe");
   swap(plan.left, 21, 22.8, "pole");

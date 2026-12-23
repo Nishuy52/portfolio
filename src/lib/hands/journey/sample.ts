@@ -22,7 +22,7 @@ import type { Side } from "../skeleton";
 import { type RigidPose, handOnTool } from "../tool";
 import type { CarriedThing } from "../walking";
 import type { HandsPlan, Stay } from "./plan";
-import { routeAt } from "./route";
+import { ON_RIDGE, routeAt } from "./route";
 
 export interface JourneyHand {
   placement: HandPlacement;
@@ -88,6 +88,8 @@ interface Held {
 const FREE = { wrist: V(0.27, -0.33, -0.44), hand: new Quaternion().setFromEuler(new Euler(-0.75, 0.25, 0.32)) };
 /** Out of the frame altogether, beside a card. */
 const DROP = 0.3;
+/** Lower while walking, under the cards that hang beside the way. */
+const UNDER_CARDS = 0.12;
 /** A tool at the harness, head up, pick back. Out of sight below. */
 const HIP = V(0.27, -0.66, -0.06);
 const HIP_TURN = about(Y, -1.4).multiply(about(X, 0.17));
@@ -98,7 +100,9 @@ function freeHand(side: Side, j: Moment["journey"], view: Quaternion, back: numb
   const hand = mirrored(FREE.hand, side);
   // The card is on the side the view turns to, or away from the work.
   const card = Math.max(Math.abs(j.turn), Math.max(0, s * -j.work));
-  const wrist = V(s * FREE.wrist.x, FREE.wrist.y - DROP * easeInOut(clamp01(card)), FREE.wrist.z + back);
+  const way = routeAt(j);
+  const low = ease(way, 19, 21) * (1 - ease(way, 82, 84)) + ease(way, ON_RIDGE, ON_RIDGE + 2);
+  const wrist = V(s * FREE.wrist.x, FREE.wrist.y - UNDER_CARDS * low - DROP * easeInOut(clamp01(card)), FREE.wrist.z + back);
   const grip = V(s * pose.grip.x, pose.grip.y, pose.grip.z).applyQuaternion(hand).add(wrist);
   return { position: grip.applyQuaternion(view), quaternion: view.clone().multiply(hand), pose, loose: 1, tool: null, thing: "tool", on: "nothing" };
 }
@@ -132,7 +136,7 @@ function walking(side: Side, j: Moment["journey"], view: Quaternion): Held {
   // Level with the ground, not with the gaze.
   const yaw = about(Y, new Euler().setFromQuaternion(view, "YXZ").y);
   const tilt = about(X, ((-16 + 24 * u) * Math.PI) / 180);
-  const at = V(s * 0.29, -0.25 + 0.045 * lift, -0.58 + 0.15 * u);
+  const at = V(s * 0.29, -0.325 + 0.045 * lift, -0.58 + 0.15 * u);
   const thing = side === "right" ? "axe" : "pole";
   const inHand = side === "right" ? handFacing(V(-0.25, -0.95, -0.1), V(-0.45, -0.15, -0.88)) : handFacing(V(0.99, 0, -0.1), V(0, 0.34, -0.94));
   const tool = { position: at.applyQuaternion(yaw), quaternion: yaw.multiply(tilt) };
@@ -198,7 +202,7 @@ function between(a: Held, b: Held, t: number, out: Vector3, open: number): Held 
 
 /** Most of the time goes to the way there: the body is going up meanwhile,
  *  and the swing itself is short. */
-const onItsWay = (t: number) => (t < 0.7 ? (t / 0.7) * 0.52 : t < 0.88 ? 0.52 + ((t - 0.7) / 0.18) * 0.18 : 0.7 + ((t - 0.88) / 0.12) * 0.3);
+const onItsWay = (t: number) => (t < 0.55 ? (t / 0.55) * 0.52 : t < 0.75 ? 0.52 + ((t - 0.55) / 0.2) * 0.18 : 0.7 + ((t - 0.75) / 0.25) * 0.3);
 
 /** Where a tool comes from and goes to when it is on no hold. */
 const offHold = (s: Stay, { side, j, view, body }: Now): RigidPose => (s.kind === "ready" ? readyTool(side, j, view) : hipTool(side, body));
@@ -361,7 +365,9 @@ export function handsAt(m: Moment, plan: HandsPlan): Record<Side, JourneyHand> {
     const gear = atGear(m, plan, s, now);
     if (gear && gear.share > 0) {
       const u = gear.share;
-      const out = Z.clone().applyQuaternion(body).multiplyScalar(0.06 * Math.sin(Math.PI * u));
+      // By way of the body, the more so the further it is: not straight through what stands between.
+      const back = Math.min(0.32, 0.06 + 0.45 * h.position.distanceTo(gear.grip.position));
+      const out = Z.clone().applyQuaternion(body).multiplyScalar(back * Math.sin(Math.PI * u));
       h = {
         ...h,
         position: h.position.clone().lerp(gear.grip.position, u).add(out),
@@ -401,7 +407,7 @@ export function armFor(h: Pick<Held, "position" | "quaternion" | "pose" | "loose
   // Reaching up, the shoulder opens: the arm goes past the head, not through it.
   const up = ease(position.y, 0.15, 0.7);
   const shoulder = JOURNEY_ARM.shoulder.clone().add(V(0.2 * up, 0, 0.1 * up));
-  const p = placeHand({ position, quaternion: back.multiply(h.quaternion) }, h.pose, side, { ...JOURNEY_ARM, shoulder, yields: h.yields ?? 0 });
+  const p = placeHand({ position, quaternion: back.multiply(h.quaternion) }, h.pose, side, { ...JOURNEY_ARM, shoulder, lean: JOURNEY_ARM.lean + 0.15 * (h.yields ?? 0), yields: h.yields ?? 0 });
   for (const q of [p.wrist, p.arm.wrist, p.arm.elbow, p.arm.shoulder, p.body]) q.applyQuaternion(frame);
   for (const q of [p.hand, p.forearm]) q.premultiply(frame);
   return p;

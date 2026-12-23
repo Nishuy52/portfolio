@@ -1,0 +1,190 @@
+/** The hands over the whole page, in small steps, on the real rock. */
+
+import { Quaternion, Vector3 } from "three";
+import { describe, expect, it } from "vitest";
+import { type Journey, cardRightOf, itemPlacementAt, lensOf, standOf, turnFor } from "@/lib/scene/journey";
+import type { SampleRig } from "@/lib/rigs/contract";
+import type { Side } from "../skeleton";
+import { unpackPlan } from "./plan";
+import { PLAN } from "./planData";
+import { routeAt } from "./route";
+import { type JourneyHand, STOP_REACH, armNearEye, facingOf, handsAt } from "./sample";
+import { forearmDepth, gloveDepth, shaftDepth } from "./surface";
+import { walkOf } from "./walk";
+
+const SIDES = ["left", "right"] as const;
+/** From the foot of the wall on; before it the camera is outside the head. */
+const START = 0.109;
+/** Pixels of the page between two looks. */
+const STEP = 6;
+/** A hand moves at most this far for a pixel of the page, metres, beside the
+ *  climber: the page itself climbs up to 0.03 m a pixel. */
+const FASTEST = 0.3;
+
+interface Look {
+  px: number;
+  s: number;
+  j: Journey;
+  stop: string | null;
+  hands: Record<Side, JourneyHand>;
+}
+const none: SampleRig = () => ({ grips: {}, ropeOut: null, ropeIn: null });
+
+const walked = new Map<string, Look[]>();
+function looks(view: { width: number; height: number }): Look[] {
+  const key = `${view.width}`;
+  let list = walked.get(key);
+  if (!list) {
+    const w = walkOf(view);
+    list = [];
+    for (let px = START * w.px; px < w.px; px += STEP) {
+      const { journey, stop, hands } = w.handsAt(px / w.px);
+      list.push({ px, s: routeAt(journey), j: journey, stop, hands });
+    }
+    walked.set(key, list);
+  }
+  return list;
+}
+const where = (l: Look, side: Side) => `${side} hand ${l.hands[side].on} at px ${l.px.toFixed(0)}, route ${l.s.toFixed(2)} ${l.stop ?? ""}`;
+
+/** Outlines of the cards on the page, -1..1 each way. */
+function cardsAt(j: Journey, view: { width: number; height: number }): { x0: number; x1: number; y0: number; y1: number }[] {
+  const out: { x0: number; x1: number; y0: number; y1: number }[] = [];
+  const add = (x: number, y: number, w: number, h: number) => out.push({ x0: (x - w / 2) / (view.width / 2), x1: (x + w / 2) / (view.width / 2), y0: (y - h / 2) / (view.height / 2), y1: (y + h / 2) / (view.height / 2) });
+  if (Math.abs(j.turn) > 0.9 && j.ground !== "glacier") {
+    const right = (cardRightOf(view) - 0.5) * view.width;
+    add((j.turn > 0 ? 1 : -1) * (right - 272), 0, 544, 600);
+  }
+  for (const [group, n] of [["glacier", 6], ["ridge", 4]] as const)
+    for (let i = 0; i < n; i++) {
+      const at = itemPlacementAt(j, group, standOf(group, i, n), view, 432);
+      // Once it is past reading it grows, and slides out by the edge.
+      if (at.opacity > 0.8 && at.scale < 1.25) add(at.x, at.y, 432 * at.scale, 420 * at.scale);
+    }
+  return out;
+}
+
+describe.each([{ width: 1440, height: 900 }, { width: 1280, height: 800 }])("at $width x $height", (view) => {
+  it("nothing goes into the rock or the ice deeper than it touches", { timeout: 120_000 }, () => {
+    const wrong: string[] = [];
+    for (const [i, l] of looks(view).entries()) {
+      if (i % 2) continue;
+      const eye = new Vector3(...l.j.eye);
+      for (const side of SIDES) {
+        const h = l.hands[side];
+        // Where the gear is held is for the rigs to say.
+        if (h.on === "gear" || (l.stop && h.on === "moving")) continue;
+        const { palm, tips } = gloveDepth(h.placement.wrist.clone().add(eye), h.placement.hand, h.pose, side, false);
+        // Fingertips are soft, and curl round an edge.
+        if (palm > 0.026 || tips > 0.042 || forearmDepth(h.placement, l.j.eye) > 0.02) wrong.push(`${where(l, side)}: palm ${palm.toFixed(3)}, tips ${tips.toFixed(3)}`);
+        if (h.tool && h.thing === "tool" && shaftDepth(h.tool, l.j.eye) > 0.03) wrong.push(`${where(l, side)}: tool`);
+      }
+    }
+    expect(wrong).toEqual([]);
+  });
+
+  it("a hand on a hold stays where it is on the rock, within reach, one at a time", { timeout: 60_000 }, () => {
+    let last: Look | null = null;
+    for (const l of looks(view)) {
+      const eye = new Vector3(...l.j.eye);
+      for (const side of SIDES) {
+        const h = l.hands[side], was = last?.hands[side];
+        if (h.on !== "rock" && h.on !== "tool") continue;
+        expect(h.placement.arm.reached, where(l, side)).toBe(true);
+        if (h.on !== "rock" || was?.on !== "rock") continue;
+        const moved = h.placement.wrist.clone().add(eye).distanceTo(was.placement.wrist.clone().add(new Vector3(...last!.j.eye)));
+        // Where the page climbs fast another hold may follow within a step: that is no slide.
+        if (moved < 0.12) expect(moved, where(l, side)).toBeLessThan(0.03);
+      }
+      // Over the top they let go together.
+      if (l.j.ground.endsWith("wall") && l.s < 101 && !(l.s > 18.5 && l.s < 20) && !l.stop) expect(SIDES.filter((q) => l.hands[q].on === "moving").length, `px ${l.px}`).toBeLessThan(2);
+      last = l;
+    }
+  });
+
+  it("moves without a jump, and a tool comes and goes only out of sight", { timeout: 60_000 }, () => {
+    const wrong: string[] = [];
+    let last: Look | null = null;
+    for (const l of looks(view)) {
+      if (last)
+        for (const side of SIDES) {
+          const [h, was] = [l.hands[side], last.hands[side]];
+          if (h.on === "gear" || was.on === "gear" || l.stop) continue;
+          const d = h.placement.wrist.distanceTo(was.placement.wrist) / STEP;
+          if (d > FASTEST) wrong.push(`${where(l, side)}: ${d.toFixed(3)} m a pixel`);
+          if (!h.tool !== !was.tool || (h.tool && h.thing !== was.thing)) {
+            const t = (h.tool ?? was.tool)!.position.clone().applyQuaternion(facingOf(l.j, turnFor(view, l.j.ground).yaw).view.invert());
+            if (Math.abs(t.y) < -t.z * lensOf(view).up) wrong.push(`${where(l, side)}: a tool comes or goes in view`);
+          }
+        }
+      last = l;
+    }
+    expect(wrong).toEqual([]);
+  });
+
+  it("leaves the cards alone, on either side", { timeout: 60_000 }, () => {
+    const wrong: string[] = [];
+    const seen = { left: 0, right: 0, straight: 0 };
+    for (const l of looks(view)) {
+      const cards = cardsAt(l.j, view);
+      if (!cards.length) continue;
+      seen[l.j.turn > 0.5 ? "right" : l.j.turn < -0.5 ? "left" : "straight"]++;
+      const back = facingOf(l.j, turnFor(view, l.j.ground).yaw).view.invert();
+      const { across, up } = lensOf(view);
+      for (const side of SIDES) {
+        const { wrist, hand, forearm } = l.hands[side].placement;
+        for (const [q, d] of [[hand, 0.17], [hand, 0], [forearm, -0.12], [forearm, -0.24]] as [Quaternion, number][]) {
+          const p = new Vector3(0, d, 0).applyQuaternion(q).add(wrist).applyQuaternion(back);
+          if (p.z > -0.02) continue;
+          const [x, y] = [p.x / -p.z / across, -p.y / -p.z / up];
+          if (Math.abs(x) < 1 && Math.abs(y) < 1 && cards.some((c) => x > c.x0 && x < c.x1 && y > c.y0 && y < c.y1)) wrong.push(`${where(l, side)}: ${x.toFixed(2)}, ${y.toFixed(2)}`);
+        }
+      }
+    }
+    expect(Math.min(...Object.values(seen))).toBeGreaterThan(20);
+    expect(wrong).toEqual([]);
+  });
+
+  it("no arm hides the climb", { timeout: 60_000 }, () => {
+    const wrong = looks(view).flatMap((l) => {
+      const { view: gaze } = facingOf(l.j, turnFor(view, l.j.ground).yaw);
+      return SIDES.filter((side) => l.hands[side].on === "rock" && armNearEye(l.hands[side].placement, gaze) < 0.24).map((side) => where(l, side));
+    });
+    expect(wrong).toEqual([]);
+  });
+});
+
+describe("the hands as a function of the journey", () => {
+  const plan = unpackPlan(PLAN);
+  const view = { width: 1440, height: 900 };
+  const at = (j: Journey, rig = none, turnYaw = turnFor(view, j.ground).yaw) => handsAt({ journey: j, turnYaw, progress: () => 0.5, rig }, plan);
+  const w = walkOf(view);
+
+  it("the same place gives the same hands, from above or below", () => {
+    const seen = [0.12, 0.2, 0.33, 0.49, 0.6, 0.7, 0.79].map((p) => JSON.stringify(w.handsAt(p).hands));
+    expect([0.79, 0.7, 0.6, 0.49, 0.33, 0.2, 0.12].map((p) => JSON.stringify(w.handsAt(p).hands)).reverse()).toEqual(seen);
+  });
+
+  it("an idle hand stays put in the frame while the view turns", () => {
+    // On the ridge with nothing in reach.
+    const l = looks(view).find((q) => q.s > 106 && q.hands.left.on === "nothing" && !q.stop)!;
+    const inFrame = (j: Journey) => at(j).left.placement.wrist.applyQuaternion(facingOf(j, turnFor(view, j.ground).yaw).view.invert());
+    const home = inFrame({ ...l.j, turn: 0, work: 0 });
+    for (const [heading, pitch] of [[0, 0], [0.8, 0.1], [-1.2, -0.3], [2, 0.5]]) expect(inFrame({ ...l.j, turn: 0, work: 0, heading, pitch }).distanceTo(home)).toBeLessThan(1e-6);
+  });
+
+  it("without the gear the hands stay on the rock, and come to it as it is ready", () => {
+    for (const stop of plan.stops.filter((q) => q.id.startsWith("p"))) {
+      const l = looks(view).find((q) => q.stop === stop.id && Math.abs(q.s - stop.at) < STOP_REACH / 4)!;
+      const rig: SampleRig = () => ({ grips: { right: { position: [l.j.eye[0] + 0.1, l.j.eye[1] - 0.2, l.j.eye[2] - 0.5], orientation: [0, 0, 0, 1], phase: "set", pose: "grip" } as never }, ropeOut: null, ropeIn: null });
+      const none = at(l.j).right;
+      expect(none.on).not.toBe("gear");
+      let last = none.placement.wrist;
+      for (let ready = 0; ready <= 1; ready += 0.05) {
+        const { placement } = handsAt({ journey: l.j, turnYaw: 0, progress: () => 0.5, rig, ready: () => ready }, plan).right;
+        expect(placement.wrist.distanceTo(last), `${stop.id} ${ready}`).toBeLessThan(0.16);
+        last = placement.wrist;
+      }
+    }
+  });
+});

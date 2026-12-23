@@ -10,17 +10,19 @@
 
 import { type RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Canvas, createPortal, useFrame, useThree } from "@react-three/fiber";
-import { type Group, MathUtils, type Mesh, type PerspectiveCamera, type RenderItem, Scene, SphereGeometry } from "three";
+import { type Group, MathUtils, type Mesh, type Object3D, type PerspectiveCamera, type RenderItem, Scene, SphereGeometry } from "three";
 import { JourneyHands } from "@/components/hands/JourneyHands";
 import { DepthBreak, FirstPersonGround, SCENERY_SCALE } from "@/components/scene/FirstPersonGround";
 import { applyPalette, applyView, createSceneUniforms, createSkyMaterial } from "@/components/scene/materials";
-import { StopRig, loadRig } from "@/components/scene/mounts";
+import { StopRig } from "@/components/rigs/StopRig";
+import { loadRig } from "@/lib/rigs/sample";
 import type { HandQuality } from "@/lib/hands";
 import { routeAt } from "@/lib/hands/journey/route";
 import { getScene, setScene } from "@/lib/scene/climbView";
 import { type Draftsman, createDraftsman } from "@/lib/scene/draftsman";
 import { lightAlong } from "@/lib/scene/light";
-import { groundInView } from "@/lib/scene/inView";
+import { groundInView, isCovered } from "@/lib/scene/inView";
+import { PARTS } from "@/lib/scene/jobs";
 import { STAGE_SCALE, cameraPoseAt, cardRightOf, itemPlacementAt, journeyAt, plannedOf, standOf } from "@/lib/scene/journey";
 import type { MountainDrawing } from "@/lib/scene/mountain";
 import { scenePaletteAt } from "@/lib/scene/scenePalette";
@@ -108,33 +110,32 @@ function Mountain(props: MountainProps) {
   return drawn && <Drawn {...props} {...drawn} />;
 }
 
-/** Draws one place after another and lays the pictures out in rows. Does not
- *  need the page to be in front. */
-function ContactSheet({ places, latest, target }: { places: readonly number[]; latest: RefObject<number>; target: RefObject<HTMLCanvasElement | null> }) {
+/** Goes to one place after another, waits until the ground there is drawn, and
+ *  lays the pictures out in rows. */
+function ContactSheet({ places, latest, target, covered }: { places: readonly number[]; latest: RefObject<number>; target: RefObject<HTMLCanvasElement | null>; covered: () => boolean }) {
   const advance = useThree((s) => s.advance);
   const canvas = useThree((s) => s.gl.domElement);
   useEffect(() => {
-    const redraw = () => {
+    let [i, waited] = [0, 0];
+    const id = setInterval(() => {
       const sheet = target.current;
-      if (!sheet) return;
+      if (!sheet || i >= places.length) return;
+      latest.current = places[i];
+      advance(performance.now());
+      if (!covered() || waited++ < 3) return;
       const across = Math.ceil(Math.sqrt(places.length));
       const [w, h] = [Math.floor(sheet.width / across), Math.floor(((sheet.width / across) * canvas.height) / canvas.width)];
+      const [x, y] = [(i % across) * w, Math.floor(i / across) * h];
       const pen = sheet.getContext("2d")!;
-      const back = latest.current;
-      places.forEach((p, i) => {
-        latest.current = p;
-        advance(performance.now());
-        const [x, y] = [(i % across) * w, Math.floor(i / across) * h];
-        pen.drawImage(canvas, x, y, w - 2, h - 2);
-        pen.fillStyle = "#e2703a";
-        pen.font = "16px monospace";
-        pen.fillText(routeAt(getScene().journey).toFixed(2), x + 6, y + 18);
-      });
-      latest.current = back;
-    };
-    const id = setInterval(redraw, 4000);
+      pen.drawImage(canvas, x, y, w - 2, h - 2);
+      pen.fillStyle = "#e2703a";
+      pen.font = "16px monospace";
+      pen.fillText(routeAt(getScene().journey).toFixed(2), x + 6, y + 18);
+      waited = 0;
+      i++;
+    }, 120);
     return () => clearInterval(id);
-  }, [places, latest, target, advance, canvas]);
+  }, [places, latest, target, advance, canvas, covered]);
   return null;
 }
 
@@ -193,7 +194,13 @@ function Drawn({ sheet, progress, layout, quality, cards, onInfo, onReady, draft
     gl.render(front, camera);
     gl.autoClear = true;
   }, 1);
-  const done = useCallback(() => onReady(true), [onReady]);
+  const [parts] = useState(() => new Map<string, Object3D>());
+  const wanted = useCallback(() => journeyAt(latest.current, layout), [layout]);
+  const covered = useCallback(() => isCovered(wanted(), PARTS, (name) => parts.has(name)), [parts, wanted]);
+  useEffect(() => {
+    const id = setInterval(() => onReady(covered()), 300);
+    return () => clearInterval(id);
+  }, [covered, onReady]);
   const frame = useCallback(() => {
     const { journey, stops } = getScene();
     return { journey, stop: stops.current, stopProgress: stops.current ? stops.progress[stops.current]! : 0 };
@@ -201,12 +208,12 @@ function Drawn({ sheet, progress, layout, quality, cards, onInfo, onReady, draft
 
   return (
     <>
-      {sheet && <ContactSheet {...sheet} latest={latest} />}
+      {sheet && <ContactSheet {...sheet} latest={latest} covered={covered} />}
       <mesh ref={skyRef} geometry={sky.geometry} material={sky.material} frustumCulled={false} renderOrder={-1} />
       <group ref={sceneryRef} scale={SCENERY_SCALE} />
       <DepthBreak meshRef={splitRef} order={10} />
       <group ref={stageRef} scale={STAGE_SCALE}>
-        {DETAIL.kind === "webgl" && <FirstPersonGround detail={DETAIL.detail} draftsman={draftsman} uniforms={uniforms} outlinePx={1.5} sceneryRef={sceneryRef} onReady={done} />}
+        {DETAIL.kind === "webgl" && <FirstPersonGround detail={DETAIL.detail} draftsman={draftsman} uniforms={uniforms} outlinePx={1.5} sceneryRef={sceneryRef} parts={parts} wanted={wanted} />}
       </group>
       {createPortal(
         <group ref={rigsRef} scale={STAGE_SCALE}>
