@@ -8,6 +8,9 @@ import { creaseMaterial, outlineMaterial, sharedCreases, sharedGeometry, sweepLi
 import type { TubeSection } from "@/lib/gear/tube";
 import type { Pose, Vec3 } from "@/lib/gear/types";
 
+/** Marks a group that moves within its piece, for the journey's rigs: they draw a whole stop as one mesh, and move its parts by name (lib/rigs/articulate). */
+export const bone = (name: string) => ({ userData: { bone: name } });
+
 export type GroupProps = ThreeElements["group"];
 
 interface Look {
@@ -116,9 +119,9 @@ export function Ball({ at, radius, ...look }: Look & { at: Vec3; radius: number 
 }
 
 /** Group at a pose from the lib (readonly tuples). */
-export function Posed({ pose, children }: { pose: Pose; children: React.ReactNode }) {
+export function Posed({ pose, children, ...group }: { pose: Pose; children: React.ReactNode } & Pick<GroupProps, "userData">) {
   return (
-    <group position={[...pose.position]} quaternion={[...pose.orientation]}>
+    <group {...group} position={[...pose.position]} quaternion={[...pose.orientation]}>
       {children}
     </group>
   );

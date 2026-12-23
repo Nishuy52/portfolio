@@ -1,0 +1,281 @@
+/**
+ * A belay on two good pieces: a carabiner on each, a loop of 7 mm cord over
+ * both, tied off in a figure-eight master point, and the climber clipped into
+ * it with a sling from the harness.
+ *
+ * Everything is drawn the way it is loaded: from the pieces towards the
+ * climber, who hangs back on the sling.
+ */
+
+import { carabinerBar } from "@/lib/gear/carabiner";
+import { JOIN, masterKnot, partTied } from "@/lib/gear/flake";
+import { pathLength } from "@/lib/gear/figureEight";
+import { bisect, clamp, easeInOut, quatAxisAngle, quatFromBasis, quatRotate, quatSlerp, vAdd, vCross, vDist, vDot, vLerp, vNorm, vScale, vSub } from "@/lib/gear/math";
+import { CORDELETTE_RADIUS, WEBBING, coilPath } from "@/lib/gear/sling";
+import { pointsAt } from "@/lib/gear/taut";
+import { grip } from "@/lib/gear/timeline";
+import { polylineLength } from "@/lib/gear/tube";
+import type { Quat, Vec3 } from "@/lib/gear/types";
+import { frameAt, type Moment, type Stop } from "../model";
+import type { StopId } from "../contract";
+import { bring, finished, hipOf, moved, movedGrips, phasesOf } from "./common";
+import { eyeAt } from "./eyes";
+import { hookOver } from "./lastBelay";
+import { iceNear, intoBasket, placeCam, placeNut, placeScrew, rockUnder, type Placed } from "./wall";
+
+export type BelayId = Extract<StopId, "p1-belay" | "p2-belay" | "p4-belay">;
+export const BELAYS: Record<BelayId, () => readonly [Placed, Placed]> = {
+  "p1-belay": () => [placeCam("a", "cam-37", 6.6), placeCam("b", "cam-51", 6.36)],
+  "p2-belay": () => [placeCam("a", "cam-24", 11.645, 1), placeNut("b", "nut-23", 11.49, 0.06, 0.38)],
+  "p4-belay": () => {
+    const right = iceNear(0.55, 26.32, 0.12)!;
+    return [placeScrew("a", iceNear(0.12, 26.36, 0.12, [right])!), placeScrew("b", right)];
+  },
+};
+
+const { at: phases } = phasesOf([
+  ["bring", 0.4], ["placeA", 2.6], ["placeB", 3], ["hookA", 1.1], ["hookB", 1.1], ["cordA", 1.2], ["cordB", 1.2], ["tie", 2.6], ["locker", 1.5], ["lock", 0.5], ["load", 0.9],
+]);
+
+const R = CORDELETTE_RADIUS;
+const WIDE = carabinerBar("offset-d", "wide");
+/** The cord over the carabiner's bottom bar: this far either side, and over it. */
+const SIDE = WIDE.depth + R + 0.0002, OVER = WIDE.half + R;
+/** The two pieces' strands never open wider than this at the knot. */
+const WIDEST = (50 * Math.PI) / 180;
+/** Points on each leg of an arm. */
+const LEG = 20;
+const DOWN: Vec3 = [0, -1, 0], OUT: Vec3 = [0, 0, 1];
+
+const direction = (from: Vec3, to: Vec3) => vNorm(vSub(to, from));
+/** Hanging along `pull`, with its Z as near `through` as that lets it be. */
+function hanging(pull: Vec3, through: Vec3): Quat {
+  const y = vScale(pull, -1), z = vNorm(vSub(through, vScale(y, vDot(through, y))));
+  return quatFromBasis(vCross(y, z), y, z);
+}
+
+export interface BelayRig {
+  stop: Stop;
+  pieces: readonly [Placed, Placed];
+  /** Middle of the bar of the carabiner in the master point, loaded. */
+  master: Vec3;
+  /** Between the strands at the knot, radians. */
+  angle: number;
+  /** Cord in the loop with its joining knot, and the sling to the harness, metres. */
+  cord: number;
+  lanyard: number;
+}
+
+export function belayRig(id: BelayId): BelayRig {
+  const pieces = BELAYS[id]();
+  const { eye, yaw } = eyeAt(id);
+  const hip = hipOf(eye, yaw);
+  const { knot, inKnot } = masterKnot();
+
+  // The knot is on the line from between the pieces to the harness: then each arm takes its share.
+  const middle = vLerp(pieces[0].clip, pieces[1].clip, 0.5), pull = direction(middle, hip);
+  const between = (p: Vec3) => Math.acos(clamp(vDot(direction(p, pieces[0].clip), direction(p, pieces[1].clip)), -1, 1));
+  let h = 0.1, top = middle;
+  do top = vAdd(middle, vScale(pull, (h += 0.005)));
+  while (between(top) > WIDEST || pieces.some((p) => vDist(p.clip, top) < 0.2 || Math.acos(vDot(direction(p.clip, top), p.holds.along)) > p.holds.within));
+  const loaded = hanging(pull, OUT);
+  // What hangs loose hangs plumb, unless there is a ledge in the way: then it is held out over it.
+  const upper = eye[2] < -20;
+  const room = (p: Vec3) => p[2] - rockUnder(p, upper);
+  const ledge = [0.15, 0.25, 0.35, 0.45].some((d) => [-0.03, 0, 0.03].some((x) => room(vAdd(top, [x, -d, 0])) < 0.03));
+  const loose = ledge ? pull : DOWN, slack = hanging(loose, OUT);
+  const belly: Vec3 = ledge ? vNorm([0, -0.35, 1]) : DOWN;
+
+  const arms = pieces.map((piece) => {
+    // Its sling is drawn the same way as the cord it holds.
+    let way = direction(piece.clip, top), clip = piece.clip;
+    for (let i = 0; i < 4; i++) {
+      clip = piece.clipWhen?.(way) ?? piece.clip;
+      way = direction(clip, top);
+    }
+    // Gate clear of the ice where the bar it hangs on lies across.
+    const { through } = piece;
+    const across = Math.abs(through[2]) < 0.7;
+    // Until it is pulled on, it rests against whatever bulges below the piece.
+    const lean = Array.from({ length: 11 }, (_, i) => 0.012 + i * 0.01).reduce((m, d) => Math.max(m, [-0.02, 0, 0.02].reduce((n, x) => Math.max(n, (0.014 - room(vAdd(piece.clip, [x, -d, 0]))) / d), 0)), 0);
+    return { piece, way, rest: vNorm([0, -1, lean]), through: across ? vScale(through, -1) : through };
+  });
+  const biner = (k: number, swing: number) => {
+    const { piece, way, rest, through } = arms[k];
+    const now = vNorm(vLerp(rest, way, easeInOut(swing)));
+    const orientation = hanging(now, through);
+    const clip = piece.clipWhen?.(now) ?? piece.clip;
+    // It hangs from the middle of the strand.
+    return { now, frame: frameAt(vSub(clip, quatRotate(orientation, carabinerBar("offset-d", "narrow").centre)), orientation), clip };
+  };
+
+  const inKnotFrame = frameAt([0, 0, 0], loaded);
+  const atKnot = (turned: ReturnType<typeof frameAt>, p: Vec3) => vAdd(top, turned.turn(vSub(p, knot.top)));
+  // Each piece has one strand of the front bight and one of the back: the loop runs through both.
+  const right = vDot(vSub(arms[0].piece.clip, arms[1].piece.clip), inKnotFrame.turn([1, 0, 0])) > 0 ? 0 : 1;
+  const rightStrands = knot.strands[0][0][0] > knot.strands[1][0][0] ? [0, 2] : [1, 3];
+  const strandsOf = (k: number) => (k === right ? rightStrands : [rightStrands[0] ^ 1, rightStrands[1] ^ 1]);
+
+  /** One arm of cord, from the knot over the strand's middle `over` and back. */
+  const armPath = (k: number, over: Vec3, orientation: Quat, turned: ReturnType<typeof frameAt>): Vec3[] => {
+    const [front, back] = strandsOf(k).map((s) => atKnot(turned, knot.strands[s][0]));
+    const y = quatRotate(orientation, [0, 1, 0]);
+    let z = quatRotate(orientation, [0, 0, 1]);
+    if (vDot(z, vSub(front, back)) < 0) z = vScale(z, -1);
+    const centre = vSub(over, vScale(y, OVER));
+    const round = Array.from({ length: 13 }, (_, i) => {
+      const a = (i / 12) * Math.PI;
+      return vAdd(centre, vAdd(vScale(z, SIDE * Math.cos(a)), vScale(y, OVER * Math.sin(a))));
+    });
+    const leg = (a: Vec3, b: Vec3) => Array.from({ length: LEG }, (_, i) => vLerp(a, b, i / LEG));
+    const far = vDist(back, round[12]);
+    // The joining knot holds the two strands apart.
+    const eased = leg(back, round[12]).map((p, i) => {
+      const s = far * (1 - i / LEG);
+      return k || s > 0.14 ? p : vAdd(p, vScale(z, -0.0035 * Math.sin((Math.PI * s) / 0.14)));
+    });
+    return [...leg(front, round[0]), ...round, ...eased.reverse()];
+  };
+  const basket = intoBasket(1, R).strand;
+  const final = arms.map((_, k) => {
+    const { frame } = biner(k, 1);
+    return pathLength(armPath(k, frame.point(basket), frame.pose.orientation, inKnotFrame));
+  });
+  const loop = final[0] + final[1] + inKnot.reduce((a, b) => a + b);
+
+  const hms = carabinerBar("hms", "narrow").centre, wide = carabinerBar("hms", "wide");
+  const seat = knot.seat;
+  const webbing = wide.half + WEBBING.alpine.b + 0.0002, beside = wide.depth + WEBBING.alpine.b + 0.0002;
+  /** The sling to the harness, hanging `sag` slack. */
+  const slingTo = (at: ReturnType<typeof frameAt>, sag: number) => {
+    const centre = at.point(wide.centre), [x, y, z] = ([[1, 0, 0], [0, 1, 0], [0, 0, 1]] as Vec3[]).map(at.turn);
+    // Over the inside of the bar, a leg each side of it.
+    const round = Array.from({ length: 13 }, (_, i) => {
+      const a = (i / 12) * Math.PI;
+      return vAdd(centre, vAdd(vScale(z, beside * Math.cos(a)), vScale(y, webbing * Math.sin(a))));
+    });
+    const leg = (s: 1 | -1, from: Vec3) =>
+      Array.from({ length: 28 }, (_, i) => {
+        const t = i / 27;
+        return vAdd(vLerp(from, vAdd(hip, vScale(z, 0.006 * s)), t), vScale(belly, sag * Math.sin(Math.PI * t)));
+      });
+    const points = [...leg(1, round[0]).reverse(), ...round.slice(1, -1), ...leg(-1, round[12])];
+    return { points, across: points.map(() => x) };
+  };
+  const taut = frameAt(vAdd(top, vSub(quatRotate(loaded, vSub(seat, knot.top)), quatRotate(loaded, hms))), loaded);
+  const lanyard = pathLength(slingTo(taut, 0).points);
+  // Let out far enough to clip, then drawn in at the harness as the climber sits back.
+  const letOut = Math.max(lanyard, pathLength(slingTo(frameAt(vAdd(vSub(atKnot(frameAt([0, 0, 0], slack), seat), quatRotate(slack, hms)), quatRotate(slack, [0.09, 0, 0])), slack), 0).points)) + 0.06;
+
+  const at = (progress: number): Moment => {
+    const on = phases(progress);
+    const m: Moment = { items: { binerA: null, binerB: null, locker: null }, strands: { armA: null, armB: null, join0: null, join1: null, knot0: null, knot1: null, knot2: null, knot3: null, lanyard: null }, grips: {}, ropeIn: null, ropeOut: null };
+    const swings = [on("cordA"), on("cordB")].map((t) => clamp((t - 0.6) / 0.4));
+    const biners = [biner(0, swings[0]), biner(1, swings[1])];
+    for (const [k, name] of (["placeA", "placeB"] as const).entries()) {
+      const { piece } = arms[k];
+      const [from, share] = k ? [0.14, on(name)] : [0, on(name)];
+      const p = piece.at(clamp((share - from) / (1 - from)), biners[k].now);
+      const up = k ? share / from : on("bring");
+      const off = bring(hip, p.grips.right?.position ?? piece.clip, clamp(up));
+      const part = moved({ items: p.items, strands: p.strands, grips: p.grips, ropeIn: null, ropeOut: null }, off);
+      const hidden = k > 0 && share <= 0;
+      for (const [key, v] of Object.entries(part.items)) m.items[key] = hidden ? null : v;
+      for (const [key, v] of Object.entries(part.strands)) m.strands[key] = hidden ? null : v;
+      if (!hidden && share < 1) m.grips = part.grips;
+    }
+    for (const k of [0, 1]) {
+      const t = on(k ? "hookB" : "hookA");
+      if (t <= 0) continue;
+      const { frame } = biners[k];
+      const { strand, gate } = hookOver("offset-d", clamp((t - 0.3) / 0.7));
+      const off = vAdd(bring(hip, frame.pose.position, t / 0.3), frame.turn(vSub(carabinerBar("offset-d", "narrow").centre, strand)));
+      const cord = intoBasket(on(k ? "cordB" : "cordA") * 1.6 - 0.6, R).gate;
+      m.items[k ? "binerB" : "binerA"] = { pose: { ...frame.pose, position: vAdd(frame.pose.position, off) }, params: [Math.max(gate, cord), 0] };
+      if (t < 1) m.grips = { right: { ...grip(vAdd(frame.point([-0.01, -0.02, 0.006]), off), [0, 0, -1], [0, 1, 0], "clip"), phase: "clip the piece" } };
+    }
+    if (on("cordA") <= 0) return m;
+
+    // The cord: held together where the knot will be, one loop over each carabiner.
+    const load = easeInOut(on("load"));
+    const turned = frameAt([0, 0, 0], quatSlerp(slack, loaded, load));
+    const tie = easeInOut(on("tie"));
+    const up = bring(hip, top, on("cordA") / 0.25);
+    const overs = biners.map(({ frame }, k) => {
+      const t = on(k ? "cordB" : "cordA") * 1.6 - 0.6;
+      const { strand } = intoBasket(clamp(t), R);
+      const there = frame.point(strand);
+      if (t >= 0) return there;
+      const start = vLerp(top, there, Math.min(0.5, 0.1 / vDist(top, there)));
+      const s = (t + 0.6) / 0.6;
+      return vAdd(vLerp(start, there, easeInOut(s)), [0, 0, 0.05 * Math.sin(Math.PI * clamp(s))]);
+    });
+    const paths = overs.map((over, k) => armPath(k, over, biners[k].frame.pose.orientation, turned));
+    // Whatever is not in the arms hangs in the two bights below the hand.
+    const over = (final[0] + final[1] - pathLength(paths[0]) - pathLength(paths[1])) / 4;
+    const reached = knot.strands.map((path) => pointsAt(path, [tie])[0]);
+    const ties = knot.strands.map((path, k) => {
+      const other = k ^ 1;
+      const left = ((1 - tie) * (inKnot[k] + inKnot[other])) / 2 + over;
+      const level = clamp((reached[k][1] - reached[other][1]) / 2, -left, left);
+      return partTied(path, tie, vLerp(reached[k], reached[other], 0.5), left + level).map((p) => atKnot(turned, p));
+    });
+    const cord = (points: readonly Vec3[]) => ({ points: points.map((p) => vAdd(p, up)) });
+    m.strands.armA = cord(paths[0]);
+    m.strands.armB = cord(paths[1]);
+    ties.forEach((p, k) => (m.strands[`knot${k}`] = cord(p)));
+    // A double fisherman's joins the loop, on the back strand of the longer arm.
+    const back = paths[0].slice(LEG + 12), reach = polylineLength(back);
+    const along = (d: number) => pointsAt(back, [Math.min(1, d / reach)])[0];
+    for (const k of [0, 1]) {
+      const a = 0.044 + k * 0.024, [from, to] = [along(a), along(a + 0.0225)], axis = direction(from, to), foot = k ? to : from;
+      const square = (v: Vec3) => vNorm(vSub(v, vScale(axis, vDot(v, axis))));
+      const wound = coilPath(from, to, 2.05 * R, 3);
+      // Turned so that its tail leaves on the side away from the other strand.
+      const out = square(vSub(foot, pointsAt(paths[0].slice(0, LEG + 1), [1 - Math.min(1, a / reach)])[0]));
+      const end = square(vSub(k ? wound[wound.length - 1] : wound[0], foot));
+      const turn = quatAxisAngle(axis, Math.atan2(vDot(vCross(end, out), axis), vDot(end, out)));
+      const coil = wound.map((p) => vAdd(from, quatRotate(turn, vSub(p, from))));
+      const tail = [0.3, 0.65, 1].map((t) => vAdd(k ? coil[coil.length - 1] : coil[0], vAdd(vScale(axis, (k ? 0.03 : -0.03) * t), vScale(out, 0.006 * t))));
+      m.strands[`join${k}`] = cord(k ? [...coil, ...tail] : [...tail.reverse(), ...coil]);
+    }
+    if (on("tie") < 1) {
+      const tip = on("cordB") >= 1 ? atKnot(turned, pointsAt(knot.middle, [tie])[0]) : overs[on("cordA") < 1 ? 0 : 1];
+      m.grips = movedGrips(
+        { left: { ...grip(top, vScale(OUT, -1), [0, 1, 0], "grip"), phase: "hold the cord" }, right: { ...grip(tip, vScale(OUT, -1), [0, on("cordB") >= 1 ? -1 : 1, 0], on("cordB") >= 1 ? "grip" : "clip"), phase: on("cordB") >= 1 ? "tie the master point" : "clip the cord" } },
+        up,
+      );
+      return m;
+    }
+
+    if (on("locker") <= 0) return m;
+    const { strand, gate } = hookOver("hms", clamp((on("locker") - 0.45) / 0.55));
+    const spot = atKnot(turned, seat);
+    const body = frameAt(vSub(spot, turned.turn(strand)), turned.pose.orientation);
+    const off = bring(hip, body.pose.position, on("locker") / 0.45);
+    const here = frameAt(vAdd(body.pose.position, off), turned.pose.orientation);
+    m.items.locker = { pose: here.pose, params: [gate, easeInOut(on("lock"))] };
+    const length = letOut + (lanyard - letOut) * load;
+    const sag = load >= 1 ? 0 : bisect((x) => pathLength(slingTo(here, x).points) - length, 0, length);
+    m.strands.lanyard = slingTo(here, sag);
+    if (on("lock") < 1) m.grips = { right: { ...grip(here.point([0.02, on("locker") < 1 ? -0.03 : 0, 0.008]), vScale(OUT, -1), [0, 1, 0], on("locker") < 1 ? "clip" : "grip"), phase: on("locker") < 1 ? "clip in" : "lock" } };
+    return m;
+  };
+
+  const cords = Object.fromEntries(["armA", "armB", "join0", "join1", "knot0", "knot1", "knot2", "knot3"].map((k) => [k, { look: "cord" } as const]));
+  const master = atKnot(inKnotFrame, seat);
+  return {
+    pieces,
+    master,
+    angle: between(top),
+    cord: loop + JOIN,
+    lanyard: lanyard / 2,
+    stop: finished({
+      id,
+      origin: vLerp(top, master, 0.5),
+      items: { ...pieces[0].items, ...pieces[1].items, binerA: { kind: "carabiner", biner: "offset-d", gate: "straight" }, binerB: { kind: "carabiner", biner: "offset-d", gate: "straight" }, locker: { kind: "carabiner", biner: "hms", gate: "screwgate" } },
+      strands: { ...pieces[0].strands, ...pieces[1].strands, ...cords, lanyard: { look: "dyneema" } },
+      at,
+    }),
+  };
+}

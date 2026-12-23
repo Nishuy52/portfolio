@@ -15,7 +15,7 @@ import {
 } from "@/lib/gear/carabiner";
 import { ANODISED, GEAR_COLORS, tubeGeometry } from "@/lib/gear/style";
 import { buildTube } from "@/lib/gear/tube";
-import { Part, Rod, type GroupProps } from "./Part";
+import { Part, Rod, bone, type GroupProps } from "./Part";
 
 export interface CarabinerProps extends GroupProps {
   kind?: CarabinerKind;
@@ -52,7 +52,7 @@ export function Carabiner({
         creases={false}
       />
       <Rod from={[hinge[0], hinge[1], -rodDepth * 1.12]} to={[hinge[0], hinge[1], rodDepth * 1.12]} radius={0.0017} color={GEAR_COLORS.steel} metal />
-      <group position={[...hinge]} rotation={[0, 0, angle]}>
+      <group position={[...hinge]} rotation={[0, 0, angle]} {...bone("gate")}>
         {gate === "wire" ? (
           <Part
             shape={`gate|${kind}|wire`}
@@ -80,6 +80,7 @@ export function Carabiner({
             />
             <Part
               shape="sleeve"
+              {...bone("sleeve")}
               build={sleeveGeometry}
               position={[0, -(sleeve.from + sleeve.to) / 2, 0]}
               rotation={[0, sleeve.rotation, 0]}

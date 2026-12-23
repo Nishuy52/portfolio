@@ -5,13 +5,14 @@ import { useFrame, useThree } from "@react-three/fiber";
 import { BufferAttribute, BufferGeometry, Group, Mesh, MeshBasicMaterial, type Object3D, PlaneGeometry, Sphere, Vector3 } from "three";
 import { getJourney } from "@/lib/scene/climbView";
 import type { Draftsman } from "@/lib/scene/draftsman";
-import { FACE_V, WALL_BREAK, wallRise, wallSetback } from "@/lib/scene/face";
-import { CHUNK_COUNT, CHUNK_HEIGHT } from "@/lib/scene/faceMesh";
-import { type LandmarkId, LANDMARKS, drawRopeTeam } from "@/lib/scene/landmarks";
+import { wallRise, wallSetback } from "@/lib/scene/face";
+import { drawRopeTeam } from "@/lib/scene/landmarks";
 import { snowHeightAt } from "@/lib/scene/glacier";
-import { type GroundSet, groundInView } from "@/lib/scene/inView";
+import { groundInView, shows } from "@/lib/scene/inView";
+import { type Job, PARTS, fileOf, jobOf, middleOfChunk, openingJobs, partName } from "@/lib/scene/jobs";
+import type { Journey } from "@/lib/scene/journey";
 import type { Surface } from "@/lib/scene/mountain";
-import type { SceneDetail } from "@/lib/scene/sceneMode";
+import { DETAIL, type SceneDetail } from "@/lib/scene/sceneMode";
 import { type StrokeArrays, StrokeBuilder } from "@/lib/scene/strokes";
 import { tilesOf } from "@/lib/scene/tiles";
 import {
@@ -24,15 +25,6 @@ import {
   createWashMaterial,
 } from "./materials";
 
-/** Chunks further than this from the eye (metres) are not drawn. */
-const VIEW_RANGE = 5.2;
-
-/** From across the glacier the upper wall is drawn from coarser chunks, until
- *  the eye is this near to it, metres. */
-const FAR_WALL = { from: 9, step: 0.1, hatch: 0.07, grain: 40 } as const;
-/** And the ridge, as a skyline, this much coarser. */
-const FAR_RIDGE = 2.4;
-
 /** The scenery is a ring kilometres across; it stays centred on the eye, so
  *  it can be drawn small. World units per metre. */
 export const SCENERY_SCALE = 0.15;
@@ -41,6 +33,10 @@ export const SCENERY_SCALE = 0.15;
  *  and ridge, then the wall. */
 const ORDER = { scenery: 7, ground: 11, wall: 14 } as const;
 
+
+/** The drawings that go in here. */
+const GROUND_KINDS: ReadonlySet<string> = new Set(PARTS.map((part) => jobOf(part, DETAIL.full).kind));
+type GroundJob = Extract<Job, { kind: "chunk" | "landmark" | "foot" | "scenery" | "glacier" | "massif" | "ridge" }>;
 
 /** Each way across the ground plan. */
 const TILES = 6;
@@ -58,23 +54,11 @@ function tiled(whole: BufferGeometry, made: { dispose(): void }[]): BufferGeomet
   });
 }
 
-const isLandmark = (kind: GroundSet): kind is LandmarkId => LANDMARKS.some((l) => l.id === kind);
-
-function showGround(root: Group, sets: Partial<Record<GroundSet, Object3D>>): void {
-  const j = getJourney();
-  const seen = groundInView(j);
-  const across = seen.upperWall && j.eye[2] + WALL_BREAK.setback > FAR_WALL.from;
-  for (const c of root.children) {
-    const v = c.userData.v as number;
-    c.visible = c.userData.far ? across : (v > seen.wallFrom && v < seen.wallTo && Math.abs(v + wallRise(v) - j.eye[1]) < VIEW_RANGE) || (seen.upperWall && !across && v > WALL_BREAK.v);
-  }
-  for (const [kind, set] of Object.entries(sets)) set.visible = seen[kind as GroundSet];
-}
 
 /**
  * Everything the first-person climber stands on or looks at, drawn piece by
  * piece in the drawing worker: the wall in chunks, the glacier, the ridge
- * and the scenery. `onReady` when nothing in view is missing.
+ * and the scenery. What `wanted` needs comes first, then what lies ahead.
  */
 export function FirstPersonGround({
   detail,
@@ -82,7 +66,8 @@ export function FirstPersonGround({
   uniforms,
   outlinePx,
   sceneryRef,
-  onReady,
+  parts,
+  wanted,
 }: {
   detail: SceneDetail;
   draftsman: Draftsman;
@@ -90,13 +75,15 @@ export function FirstPersonGround({
   outlinePx: number;
   /** A group centred on the camera, outside the stage. */
   sceneryRef: RefObject<Group | null>;
-  onReady: () => void;
+  /** What is there so far, by its name: filled in here. */
+  parts: Map<string, Object3D>;
+  /** Where the reader is, or will be once this is there. */
+  wanted: () => Readonly<Journey>;
 }) {
   const invalidate = useThree((s) => s.invalidate);
   const get = useThree((s) => s.get);
   const wall = useRef<Group>(null);
   const ground = useRef<Group>(null);
-  const sets = useRef<Partial<Record<GroundSet, Object3D>>>({});
   const materials = useMemo(() => {
     const kit = (subject: Subject, line: number) => ({
       wash: createWashMaterial(uniforms, subject),
@@ -112,12 +99,8 @@ export function FirstPersonGround({
     const groundRoot = ground.current!;
     const sceneryRoot = sceneryRef.current!;
     const made: { dispose(): void }[] = [];
-    const middle = (i: number) => FACE_V.from + (i + 0.5) * CHUNK_HEIGHT;
-    const chunks = Array.from({ length: CHUNK_COUNT }, (_, i) => i);
-    const farChunks = chunks.filter((i) => middle(i) > WALL_BREAK.v);
-    const others: GroundSet[] = ["foot", "scenery", ...LANDMARKS.map((l) => l.id), "glacier", "massif", "ridge-far", "ridge"];
+    const left = [...PARTS];
     let live = true;
-    let told = false;
 
     const build = (drawing: { surface: Surface; strokes: StrokeArrays }, kit: keyof typeof materials) => {
       const surface = createSurfaceGeometry(drawing.surface);
@@ -147,56 +130,49 @@ export function FirstPersonGround({
     };
 
     const drawNext = async (): Promise<void> => {
-      const { eye } = getJourney();
-      const v = eye[1] > WALL_BREAK.v + WALL_BREAK.rise / 2 ? eye[1] - WALL_BREAK.rise : eye[1];
-      chunks.sort((a, b) => Math.abs(middle(a) - v) - Math.abs(middle(b) - v));
-      const chunkIsNear = chunks.length > 0 && Math.abs(middle(chunks[0]) - v) < VIEW_RANGE;
-      if (!chunkIsNear && others.length) {
-        const kind = others.shift()!;
-        const coarse = detail.ground;
-        const drawing = isLandmark(kind)
-          ? draftsman.request("landmark", { id: kind, coarse })
-          : kind === "ridge-far"
-            ? draftsman.request("ridge", { coarse: Math.max(coarse, FAR_RIDGE) })
-            : draftsman.request(kind, { coarse });
-        const group = build(await drawing, kind === "scenery" ? "scenery" : "ground");
-        if (!(await ready(group))) return;
-        group.name = kind;
-        (kind === "scenery" ? sceneryRoot : groundRoot).add(group);
-        sets.current[kind] = group;
-      } else {
-        const far = !chunkIsNear && farChunks.length > 0;
-        const i = far ? farChunks.shift() : chunks.shift();
-        if (i === undefined) return;
-        const { step, hatch, grain } = detail.face;
-        const face = far ? { step: Math.max(step, FAR_WALL.step), hatch: Math.max(hatch, FAR_WALL.hatch), grain: Math.min(grain, FAR_WALL.grain) } : detail.face;
-        const group = build(await draftsman.request("chunk", { chunk: i, detail: face }), "wall");
-        if (!(await ready(group))) return;
-        group.userData.far = far;
-        group.userData.v = middle(i);
-        group.position.set(0, wallRise(middle(i)), -wallSetback(middle(i)));
+      if (!live || !left.length) return;
+      const j = wanted();
+      const needed = left.findIndex(shows(j, (name) => parts.has(name)));
+      // Nothing is missing here: go on from here, and round to the start.
+      const here = PARTS.findIndex(shows(j, () => true));
+      const ahead = left.findIndex((part) => PARTS.indexOf(part) > here);
+      const [part] = left.splice(needed >= 0 ? needed : Math.max(0, ahead), 1);
+      const { kind, ask } = jobOf(part, detail) as GroundJob;
+      const isScenery = kind === "scenery";
+      const group = build(await draftsman.request(kind, ask), "chunk" in part ? "wall" : isScenery ? "scenery" : "ground");
+      if (!(await ready(group))) return;
+      group.name = partName(part);
+      if ("chunk" in part) {
+        const v = middleOfChunk(part.chunk);
+        group.position.set(0, wallRise(v), -wallSetback(v));
         wallRoot.add(group);
-      }
-      showGround(wallRoot, sets.current);
-      if (!told && !others.length) {
-        told = true;
-        onReady();
-      }
+      } else (isScenery ? sceneryRoot : groundRoot).add(group);
+      parts.set(group.name, group);
+      performance.mark(`journey:${group.name}`);
       invalidate();
       return drawNext();
     };
-    void drawNext();
+    // Whatever can be downloaded, all at once.
+    for (const job of openingJobs(detail)) if (GROUND_KINDS.has(job.kind) && fileOf(job)) draftsman.prepare(job);
+    // Once the scene around this knows where the reader is.
+    void Promise.resolve().then(drawNext);
     return () => {
       live = false;
       wallRoot.clear();
       groundRoot.clear();
       sceneryRoot.clear();
-      sets.current = {};
+      parts.clear();
       made.forEach((g) => g.dispose());
     };
-  }, [detail, draftsman, materials, invalidate, get, sceneryRef, onReady]);
+  }, [detail, draftsman, materials, invalidate, get, sceneryRef, parts, wanted]);
 
-  useFrame(() => showGround(wall.current!, sets.current));
+  useFrame(() => {
+    const shown = shows(getJourney(), (name) => parts.has(name));
+    for (const part of PARTS) {
+      const there = parts.get(partName(part));
+      if (there) there.visible = shown(part);
+    }
+  });
 
   return (
     <>

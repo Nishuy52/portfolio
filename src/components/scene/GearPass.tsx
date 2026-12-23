@@ -23,10 +23,11 @@ export function GearPass({ stageRef, quality, hands }: { stageRef: RefObject<Gro
   const eye = useRef<Group>(null);
   const [near, setNear] = useState<readonly StopId[]>([]);
 
-  // Rigs load, and their shaders compile, before the climber gets there.
+  // Rigs load, and their shaders compile, before the climber gets there. One
+  // that does not load leaves its stop without gear.
   useEffect(() => {
     let live = true;
-    void Promise.all(near.map(loadRig))
+    void Promise.allSettled(near.map(loadRig))
       .then(() => gl.compileAsync(scene, camera))
       .then(() => live && invalidate());
     return () => {

@@ -1,14 +1,18 @@
 /**
- * Asks the drawing worker for geometry. If a worker cannot be started (or
+ * Asks the drawing worker for geometry: downloaded where it was drawn when
+ * the site was built (jobs.ts), or drawn there and then. If a worker cannot be started (or
  * its script fails to load) the same work runs on the main thread instead,
  * one request per idle moment: slower, but the scene still appears.
  */
 
+import { type Job, fileOf, nameOf } from "./jobs";
 import type { DrawJobs, DrawKind, DrawReply, DrawRequest } from "./drawing";
 
 export interface Draftsman {
   /** Never settles after dispose(). */
   request<K extends DrawKind>(kind: K, ask: DrawJobs[K]["ask"]): Promise<DrawJobs[K]["answer"]>;
+  /** Starts on something that will be asked for soon. */
+  prepare(job: Job): void;
   dispose(): void;
 }
 
@@ -54,14 +58,26 @@ export function createDraftsman(start: () => Worker | null = startWorker): Draft
     };
   }
 
+  const ask = (job: Job) =>
+    new Promise<never>((resolve) => {
+      const file = fileOf(job);
+      const request: DrawRequest = { id: nextId++, ...job, ...(file && { file: new URL(file, window.location.href).href }) };
+      waiting.set(request.id, { request, resolve });
+      if (worker) worker.postMessage(request);
+      else drawHere(request);
+    });
+  const prepared = new Map<string, Promise<never>>();
+
   return {
-    request: (kind, ask) =>
-      new Promise((resolve) => {
-        const request = { id: nextId++, kind, ask } as DrawRequest;
-        waiting.set(request.id, { request, resolve });
-        if (worker) worker.postMessage(request);
-        else drawHere(request);
-      }),
+    request: (kind, about) => {
+      const job = { kind, ask: about } as Job;
+      const name = nameOf(job);
+      const early = prepared.get(name);
+      // Its arrays belong to whoever asked: nobody else gets them.
+      prepared.delete(name);
+      return early ?? ask(job);
+    },
+    prepare: (job) => void prepared.set(nameOf(job), ask(job)),
     dispose: () => {
       disposed = true;
       worker?.terminate();

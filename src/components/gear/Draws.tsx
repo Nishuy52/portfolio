@@ -6,7 +6,7 @@ import { WEBBING } from "@/lib/gear/sling";
 import { ANODISED, GEAR_COLORS } from "@/lib/gear/style";
 import type { Vec3 } from "@/lib/gear/types";
 import { Carabiner } from "./Carabiner";
-import { Posed, SoftTube, type GroupProps } from "./Part";
+import { Posed, SoftTube, bone, type GroupProps } from "./Part";
 
 const ACROSS: Vec3 = [1, 0, 0];
 
@@ -22,10 +22,10 @@ export function SportDraw({ topOpen, bottomOpen, color = GEAR_COLORS.dogbone, ..
   const keeper = useMemo(() => d.sling.filter((p) => p[1] < d.lowerRod[1] + 0.012), [d]);
   return (
     <group {...group}>
-      <Posed pose={d.top}>
+      <Posed pose={d.top} {...bone("top")}>
         <Carabiner gate="straight" open={topOpen} />
       </Posed>
-      <Posed pose={d.bottom}>
+      <Posed pose={d.bottom} {...bone("bottom")}>
         <Carabiner gate="bent" open={bottomOpen} color={ANODISED.blue} gateColor={GEAR_COLORS.alloy} />
       </Posed>
       <SoftTube points={d.sling} closed section={WEBBING.dogbone} up={ACROSS} color={color} />
@@ -52,10 +52,10 @@ export function AlpineDraw({
   const d = layout ?? own;
   return (
     <group {...group}>
-      <Posed pose={d.top}>
+      <Posed pose={d.top} {...bone("top")}>
         <Carabiner gate="wire" open={topOpen} color={ANODISED.gold} />
       </Posed>
-      <Posed pose={d.bottom}>
+      <Posed pose={d.bottom} {...bone("bottom")}>
         <Carabiner gate="wire" open={bottomOpen} color={ANODISED.gold} />
       </Posed>
       <SoftTube points={d.sling} closed section={WEBBING.alpine} up={ACROSS} color={color} />
