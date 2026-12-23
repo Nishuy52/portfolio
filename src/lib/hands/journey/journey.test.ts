@@ -8,13 +8,14 @@ import type { Side } from "../skeleton";
 import { unpackPlan } from "./plan";
 import { PLAN } from "./planData";
 import { routeAt } from "./route";
-import { type JourneyHand, STOP_REACH, armNearEye, facingOf, handsAt } from "./sample";
+import { type JourneyHand, STOP_REACH, armNearEye, facingOf, handsAt, stopNear } from "./sample";
 import { forearmDepth, gloveDepth, shaftDepth } from "./surface";
 import { walkOf } from "./walk";
 
+const plan = unpackPlan(PLAN);
 const SIDES = ["left", "right"] as const;
 /** From the foot of the wall on; before it the camera is outside the head. */
-const START = 0.109;
+const START = 0.1;
 /** Pixels of the page between two looks. */
 const STEP = 6;
 /** A hand moves at most this far for a pixel of the page, metres, beside the
@@ -72,8 +73,9 @@ describe.each([{ width: 1440, height: 900 }, { width: 1280, height: 800 }])("at 
       const eye = new Vector3(...l.j.eye);
       for (const side of SIDES) {
         const h = l.hands[side];
-        // Where the gear is held is for the rigs to say.
-        if (h.on === "gear" || (l.stop && h.on === "moving")) continue;
+        // Where the gear is held is for the rigs to say, and the pretended one
+        // here knows nothing of the rock: nor on the way to it and back.
+        if (h.on === "gear" || (h.on === "moving" && stopNear(plan, l.s))) continue;
         const { palm, tips } = gloveDepth(h.placement.wrist.clone().add(eye), h.placement.hand, h.pose, side, false);
         // Fingertips are soft, and curl round an edge.
         if (palm > 0.026 || tips > 0.042 || forearmDepth(h.placement, l.j.eye) > 0.02) wrong.push(`${where(l, side)}: palm ${palm.toFixed(3)}, tips ${tips.toFixed(3)}`);
@@ -155,7 +157,6 @@ describe.each([{ width: 1440, height: 900 }, { width: 1280, height: 800 }])("at 
 });
 
 describe("the hands as a function of the journey", () => {
-  const plan = unpackPlan(PLAN);
   const view = { width: 1440, height: 900 };
   const at = (j: Journey, rig = none, turnYaw = turnFor(view, j.ground).yaw) => handsAt({ journey: j, turnYaw, progress: () => 0.5, rig }, plan);
   const w = walkOf(view);

@@ -136,7 +136,7 @@ function walking(side: Side, j: Moment["journey"], view: Quaternion): Held {
   // Level with the ground, not with the gaze.
   const yaw = about(Y, new Euler().setFromQuaternion(view, "YXZ").y);
   const tilt = about(X, ((-16 + 24 * u) * Math.PI) / 180);
-  const at = V(s * 0.29, -0.325 + 0.045 * lift, -0.58 + 0.15 * u);
+  const at = V(s * 0.29, -0.335 + 0.045 * lift, -0.58 + 0.15 * u);
   const thing = side === "right" ? "axe" : "pole";
   const inHand = side === "right" ? handFacing(V(-0.25, -0.95, -0.1), V(-0.45, -0.15, -0.88)) : handFacing(V(0.99, 0, -0.1), V(0, 0.34, -0.94));
   const tool = { position: at.applyQuaternion(yaw), quaternion: yaw.multiply(tilt) };
