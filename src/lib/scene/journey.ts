@@ -188,7 +188,7 @@ export function scheduleOf(layout: RouteLayout): Schedule {
   // long way out, and a last look before the page ends.
   const lastRead = leads[leads.length - 1][1];
   const arrives = Math.max(layout.cards["still-climbing"].top + 0.12 * sc, lastRead + 0.1 * sc);
-  const [e0, e1, u0] = split(lastRead, arrives, 0.24, 0.6, 0.62);
+  const [e0, e1, u0] = split(lastRead, arrives, 0.227, 0.621, 0.64);
   place("last-belay", e0, e1);
   const lookUp = [u0, arrives] as const;
   const left = Math.max(1 - arrives, 1e-4);
