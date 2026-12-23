@@ -23,6 +23,7 @@ import {
 import { groundInView, isCovered } from "@/lib/scene/inView";
 import { PARTS, mountainJob } from "@/lib/scene/jobs";
 import { DEFAULT_LAYOUT, segmentAt } from "@/lib/scene/route";
+import { belayHands } from "@/lib/scene/leaderRope";
 import { turnBy } from "@/lib/scene/math";
 import { SECOND_PATH, SECOND_WAY, getRidge } from "@/lib/scene/placements";
 import { NO_STOPS, stopsAt } from "@/lib/scene/stops";
@@ -87,6 +88,7 @@ function secondNow(): SecondView | null {
     path: SECOND_PATH,
     progress: (journey.second - from) / (to - from),
     ropeTo: ropeIn ? [...ropeIn] : getRidge().stance.masterPoint,
+    past: belayHands(journey).load,
     opacity: 1,
     still: false,
   };

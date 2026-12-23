@@ -8,7 +8,7 @@ import { CLIMBER_HEIGHT } from "@/lib/scene/climberModel";
 import { STAGE_SCALE } from "@/lib/scene/journey";
 import { smoothstep } from "@/lib/scene/math";
 import { FIGURE_LIMBS, climbPose, mixPose, standPose, walkPose } from "@/lib/scene/figure";
-import type { Trail } from "@/lib/scene/trail";
+import { type Trail, keyOf } from "@/lib/scene/trail";
 import { type SceneUniforms, createFigureMaterial } from "./materials";
 
 /** Height in world units: true to scale at any distance (SPEC §18.14), the
@@ -37,7 +37,7 @@ function poseFigure(material: ShaderMaterial, camera: Camera, trail: Trail, opac
   if (j.gait === "walk" && ahead.dot(right) < 0) u.uRight.value.negate();
 
   const covered = trail.distanceAt(j.trail);
-  const moving = j.gait === "walk" ? walkPose(covered / STRIDE) : climbPose(covered / REACH);
+  const moving = j.gait === "walk" ? walkPose(covered / STRIDE, j.trail < keyOf("ridge")) : climbPose(covered / REACH);
   // Standing still with their back to the camera while it comes.
   const pose = mixPose(moving, standPose(j.frame === "end"), j.frame === "end" ? 1 : smoothstep(0, 0.12, j.firstPerson));
   pose.forEach((l, i) => {

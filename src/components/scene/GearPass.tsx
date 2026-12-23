@@ -59,7 +59,7 @@ export function GearPass({ stageRef, quality, hands }: { stageRef: RefObject<Gro
 
   return createPortal(
     <group ref={root} name="gear" visible={false}>
-      <LeaderRope />
+      <LeaderRope lively={hands} />
       {near.map((id) => (
         <StopRig key={id} id={id} progress={() => getScene().stops.progress[id] ?? 0} quality={quality} />
       ))}
