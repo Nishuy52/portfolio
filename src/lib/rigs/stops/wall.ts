@@ -194,14 +194,15 @@ export function iceNear(u0: number, v0: number, reach: number, away: readonly Ic
   return best;
 }
 /** Turning it in takes most of the time: a crank goes round only so fast. */
-const { at: driving } = phasesOf<IceScrewPhase>([["approach", 1.2], ["start", 2.2], ["crank-open", 1.5], ["drive", 14], ["crank-fold", 0.8], ["release", 0.5]]);
-/** With less time for it, the hand still needs as long to go from the crank's knob to its hinge and away. */
-const { at: drivingSoon } = phasesOf<IceScrewPhase>([["approach", 1.6], ["start", 2.4], ["crank-open", 2.6], ["drive", 11], ["crank-fold", 1.6], ["release", 4]]);
+const { at: driving } = phasesOf<IceScrewPhase>([["approach", 1.2], ["start", 2.2], ["crank-open", 1.5], ["drive", 14], ["crank-fold", 1.2], ["release", 1.2]]);
+/** Bitten in already, there is only the crank. */
+const { at: cranking } = phasesOf<IceScrewPhase>([["approach", 0], ["start", 0], ["crank-open", 2], ["drive", 12.4], ["crank-fold", 1.3], ["release", 1.1]]);
 
 /** The longest screw with ice left behind it. */
 export const screwFor = ({ thickness }: IceSpot): string => [22, 19, 16, 13, 10].find((l) => l / 100 <= thickness - 0.015)?.toString() ?? "10";
 
-export function placeScrew(name: string, spot: IceSpot, soon = false): Placed {
+/** `bitten`: turns it is in the ice already when the hand comes to it. */
+export function placeScrew(name: string, spot: IceSpot, bitten?: number): Placed {
   const id = screwFor(spot), size = iceScrewSize(id);
   const z = spot.normal, x = vNorm(vCross([0, 1, 0], z)), y = vCross(z, x);
   // Turned down until the loop is on the ice, or on what stands proud of it.
@@ -213,7 +214,7 @@ export function placeScrew(name: string, spot: IceSpot, soon = false): Placed {
     items: { [name]: { kind: "ice-screw", size: id } },
     strands: {},
     at: (t) => {
-      const f = iceScrewPlacement(size, along(ICE_SCREW_PHASES, (soon ? drivingSoon : driving)(t)));
+      const f = iceScrewPlacement(size, along(ICE_SCREW_PHASES, (bitten === undefined ? driving : cranking)(t)), { steady: true, bitten });
       return { items: { [name]: { pose: frame.place(f.state), params: [f.state.crankOpen] } }, strands: {}, grips: frame.grips(f.grips) };
     },
     // The loop's bar lies across: a carabiner goes through it square to the ice.

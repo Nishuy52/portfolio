@@ -8,7 +8,7 @@ import type { CrackFeature } from "@/lib/scene/face";
 import { getFace } from "@/lib/scene/climbView";
 import { WALL_SITES, wallFeatures, type WallSiteId } from "@/lib/scene/placements";
 import type { Moment, Stop } from "../model";
-import { bring, finished, hipOf, moved, phasesOf } from "./common";
+import { bring, finished, hipOf, moved, movedGrips, phasesOf } from "./common";
 import { eyeAt } from "./eyes";
 import { MAIN, clipGate, clipLoad, clipRope, hangDraw, iceNear, placeCam, placeHex, placeNut, placeScrew, placeTricam, rockUnder, type DrawKind, type Placed } from "./wall";
 
@@ -29,6 +29,9 @@ function bestNut(v: number): { size: string; v: number } {
   const at = seatAt(v, big.maxWidth - 0.0008, 0.35);
   return { size: big.id, v: at };
 }
+
+/** The page is short there for a long screw: it is in by this many turns when the view comes to it. */
+const BITTEN = 8;
 
 export const PIECES: Partial<Record<WallSiteId, { piece: () => Placed; draw: DrawKind }>> = {
   "p1-protection": {
@@ -58,7 +61,7 @@ export const PIECES: Partial<Record<WallSiteId, { piece: () => Placed; draw: Dra
   "p5-protection": {
     piece: () => {
       const { u, v } = WALL_SITES["p5-protection"];
-      return placeScrew("screw", iceNear(u + 0.08, v, 0.2)!);
+      return placeScrew("screw", iceNear(u + 0.08, v, 0.2)!, BITTEN);
     },
     draw: "twisted",
   },
@@ -66,11 +69,15 @@ export const PIECES: Partial<Record<WallSiteId, { piece: () => Placed; draw: Dra
 
 const timed = (place: number) => phasesOf([["bring", 2.5], ["place", place], ["fetch", 2.3], ["hook", 2.2], ["rope", 7.6]]).at;
 
+/** Only the hand comes: the piece is there. */
+const carried = (m: Moment, off: Vec3): Moment => ({ ...m, grips: movedGrips(m.grips, off) });
+
 export function protection(id: WallSiteId): Stop {
   const { piece: make, draw } = PIECES[id]!;
   const piece = make();
-  // A screw takes the longest to go in.
-  const phases = timed(id === "p5-protection" ? 15.5 : 7);
+  // A screw takes the longest to go in, and is in the ice before the hand comes to it.
+  const screwed = id === "p5-protection";
+  const phases = timed(screwed ? 16.8 : 7);
   const { eye } = eyeAt(id);
   const upper = eye[2] < -20;
   const room = (p: Vec3) => p[2] - rockUnder(p, upper);
@@ -91,7 +98,7 @@ export function protection(id: WallSiteId): Stop {
     const m: Moment = { items: { ...p.items }, strands: { ...p.strands, rope: null }, grips: p.grips, ropeIn: null, ropeOut: null };
     for (const k in runner.items) m.items[k] = null;
     for (const k in runner.strands) m.strands[k] = null;
-    if (on("bring") < 1) return moved(m, bring(hip, p.grips.right?.position ?? piece.fit.at, on("bring")));
+    if (on("bring") < 1) return (screwed ? carried : moved)(m, bring(hip, p.grips.right?.position ?? piece.fit.at, on("bring")));
     if (on("fetch") <= 0) return m;
     const d = runner.at(on("hook"), clipGate(on("rope")), carry(on("fetch")), hang(progress));
     const rope = on("rope") > 0 ? clipRope(on("rope"), d.low, hip, out, room, { second: id === "p1-protection" ? BELAY.device : undefined }) : null;
@@ -106,5 +113,5 @@ export function protection(id: WallSiteId): Stop {
     }
     return m;
   };
-  return finished({ id, origin: seat, items: { ...piece.items, ...runner.items }, strands: { ...piece.strands, ...runner.strands, rope: { look: "rope" } }, at });
+  return finished({ id, origin: seat, items: { ...piece.items, ...runner.items }, strands: { ...piece.strands, ...runner.strands, rope: { look: "rope" } }, ...(screwed && { already: Object.keys(piece.items) }), at });
 }
