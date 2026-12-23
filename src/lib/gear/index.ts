@@ -12,6 +12,7 @@ export * from "./chockstone";
 export * from "./flake";
 export * from "./cinch";
 export * from "./cinchPulley";
+export * from "./hornRunner";
 export * from "./figureEight";
 export * from "./munter";
 export * from "./tricam";

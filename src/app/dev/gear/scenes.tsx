@@ -9,6 +9,7 @@ import { hangerSeat } from "@/lib/gear/bolt";
 import { CAM_SIZES, camDims, camLobeAngleForWidth, camSize, camWidthAtLobeAngle } from "@/lib/gear/cam";
 import { CHOCKSTONE, chockstonePlacement, chockstoneSections } from "@/lib/gear/chockstone";
 import { DEFAULT_FLAKE, flakeHorn, flakePlacement } from "@/lib/gear/flake";
+import { hornSeat } from "@/lib/gear/hornRunner";
 import { CINCH_BOULDER, cinchPulleyPlacement } from "@/lib/gear/cinchPulley";
 import { hitchTopology, munterBelay, munterPath, type MunterOrientation } from "@/lib/gear/munter";
 import type { CarabinerKind, GateKind } from "@/lib/gear/carabiner";
@@ -366,6 +367,9 @@ function HornView({ v }: { v: Values }) {
   const id = String(v.horn) as keyof typeof HORN_EXAMPLES;
   const horn = HORN_EXAMPLES[id];
   const f = hornPlacement(Number(v.progress), { horn });
+  const { fit } = f.state;
+  // The longer runner, for a rope that would otherwise lift the sling.
+  const extended = v.runner === "alpine" && f.progress >= 1 && fit.fits ? hornSeat(horn, fit.sling) : null;
   const wall = Math.min(...horn.outline.map((p) => p[1])) - horn.gap;
   // Small horns are shown larger.
   const scale = id === "spike" ? 1.9 : id === "flake" ? 1.05 : 0.62;
@@ -376,12 +380,16 @@ function HornView({ v }: { v: Values }) {
       {f.state.carabiner && (
         <>
           <Sling points={f.state.sling} across={f.state.slingAcross} />
-          <Posed pose={f.state.carabiner}>
-            <Carabiner />
-          </Posed>
+          {extended ? (
+            <AlpineDraw extend={1} position={[...extended]} />
+          ) : (
+            <Posed pose={f.state.carabiner}>
+              <Carabiner />
+            </Posed>
+          )}
         </>
       )}
-      <GripMarks grips={f.grips} />
+      {!extended && <GripMarks grips={f.grips} />}
     </group>
   );
 }
@@ -691,8 +699,8 @@ export const SCENES: Record<string, Scene> = {
     label: "Horn sling",
     camera: [0.9, 0.5, 2.5],
     target: [0, -0.4, 0],
-    views: { above: { camera: [0.35, 1.3, 0.9], target: [0, -0.05, 0] }, front: { camera: [0.05, 0.1, 1.5], target: [0, -0.15, 0] }, side: { camera: [1.4, 0.15, 0.35], target: [0, -0.15, 0] } },
-    controls: { progress, horn: pick(Object.keys(HORN_EXAMPLES)) },
+    views: { above: { camera: [0.35, 1.3, 0.9], target: [0, -0.05, 0] }, front: { camera: [0.05, 0.1, 1.5], target: [0, -0.15, 0] }, side: { camera: [1.4, 0.15, 0.35], target: [0, -0.15, 0] }, runner: { camera: [1.2, 0.2, 5.4], target: [0, -1.1, 0] } },
+    controls: { progress, horn: pick(Object.keys(HORN_EXAMPLES)), runner: pick(["carabiner", "alpine"]) },
     note: hornNote,
     View: HornView,
   },
