@@ -5,10 +5,11 @@ import { CREVASSES, GLACIER_WAY, clearOf } from "./glacier";
 import { groundInView } from "./inView";
 import { STAGE_SCALE, STEPS_LAYOUT, cameraPoseAt, clearForWork, figureAlpha, itemPlacementAt, journeyAt, lensShift, progressionAt, scheduleOf, standOf, stepOf } from "./journey";
 import { SCRAMBLE, wayHeightAt } from "./massif";
-import { ridgePlan } from "./placements";
+import { SECOND_PATH, SECOND_WAY, ridgePlan } from "./placements";
 import { SEGMENT_IDS } from "./route";
 import { createTerrain } from "./terrain";
 import { cardPage, walkPage } from "./testPage";
+import { createTestView } from "./testView";
 import { createTrail, keyOf } from "./trail";
 
 const terrain = createTerrain();
@@ -89,6 +90,19 @@ describe.each([800, 900, 1150, 2000])("the walk, in a window %i px high", (vh) =
       const [a, b] = [j((i - 1) / 4000).leaning, j(i / 4000).leaning];
       expect((Math.hypot(...a.map((v, k) => v - b[k])) * 4000) * layout.screen, `at ${i / 4000}`).toBeLessThan(8);
     }
+  });
+
+  it("keeps both climbers in the picture for about a screen on the way out", () => {
+    const seen = createTestView(layout, view, undefined, 120);
+    const n = 80;
+    const both = Array.from({ length: n + 1 }, (_, i) => s.pullOut[0] + ((s.pullOut[1] - s.pullOut[0]) * i) / n).filter((p) => {
+      const foot = SECOND_PATH.at(j(p).second! - SECOND_WAY.from).position;
+      const picture = seen.picture(p);
+      const [low, high] = [picture.project(...foot), picture.project(foot[0], foot[1] + 1.7, foot[2])];
+      return low[2] > 0 && low[0] > 0 && low[0] < picture.W && (low[1] - high[1]) / picture.H > 0.05;
+    });
+    // (A window taller than wide has less room beside the leader.)
+    expect((both.length * (s.pullOut[1] - s.pullOut[0])) / n / layout.screen).toBeGreaterThan(view.width > vh ? 0.9 : 0.35);
   });
 
   it("closes in and pulls out at an even pace, never rushing", () => {

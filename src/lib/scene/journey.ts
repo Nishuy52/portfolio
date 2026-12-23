@@ -438,6 +438,9 @@ export const plannedOf = (layout: RouteLayout): Schedule => planOf(layout).sched
  *  looks even: gently off, a little slower where the climber can be seen
  *  well, and gently in. */
 const PACE = createTrack([[0, 0], [0.12, 0.05], [0.42, 0.43], [0.56, 0.53], [0.88, 0.95], [1, 1]]);
+/** On the way out, how much of it is behind: slow for about a screen where the
+ *  leader and the second are both large in the picture, quicker beyond. */
+const PACE_OUT = createTrack([[0, 0], [0.11, 0.05], [0.4, 0.465], [0.49, 0.59], [0.74, 0.7], [0.94, 0.955], [1, 1]]);
 
 /** The climber is already on the way when the page opens. */
 const START = 0.5;
@@ -479,7 +482,7 @@ export function journeyAt(progress: number, layout: RouteLayout): Journey {
   const heading = round(p) + (onRidge ? RIDGE_WAY.turn(s2) : onSnow ? GLACIER_WAY.turn(-eyeZ) * smoothstep(3.45, 5.5, -eyeZ) : 0);
   const inwards = leaning(p, heading + (onRidge ? aside(p) : 0));
   return {
-    firstPerson: Math.min(PACE(progressIn(...s.flyIn, p)), PACE(1 - progressIn(...s.pullOut, p))),
+    firstPerson: Math.min(PACE(progressIn(...s.flyIn, p)), 1 - PACE_OUT(progressIn(...s.pullOut, p))),
     trail,
     gait: gaitAt(trail),
     frame: leaving ? "end" : "approach",
