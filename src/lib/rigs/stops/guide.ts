@@ -19,6 +19,8 @@ const FETCH = 0.45;
 const PULL = 0.2, PER_LAP = 2;
 /** Where the brake hand waits below the lip, and how much of the second's strand is drawn. */
 const HOLDS = 0.09, BELOW = 0.36;
+/** From the middle of the sling to the middle of a rope lying on it, and to one hanging beside it. */
+const OVER = R + 0.0045, BESIDE_IT = R + 0.011;
 /** Where on the sling the laps lie, from the carabiner down, and how far apart. */
 const LAPS = { from: 0.5, step: 0.1 };
 
@@ -69,8 +71,11 @@ export function guidePlate({ bar, out, room, hip, sling, pulls }: GuideSite) {
   const plate = frameAt(hung.point(plateAt), turn);
   const clear = (p: Vec3): Vec3 => vAdd(p, vScale([0, 0, 1], Math.max(0, R + 0.002 - room(p))));
   const laps = Math.ceil(pulls / PER_LAP);
+  /** Along the sling, and the side of it that is up. */
+  const run = vNorm(vSub(sling(1), sling(0)));
+  const front = vNorm(vSub([0, 1, 0], vScale(run, run[1])));
   /** The rope laid on the sling there. */
-  const over = (k: number) => vAdd(sling(LAPS.from + LAPS.step * k), [0, R + 0.0045, 0]);
+  const over = (k: number) => vAdd(sling(LAPS.from + LAPS.step * k), vScale(front, OVER));
 
   const rope = (locked: number, ahead: number, off: Vec3, held: number, taken: number): { points: Vec3[]; brake: Vec3; load: Vec3 } => {
     const through = plateRope(locked, ahead).points.map((p) => vAdd(plate.point(p), off));
@@ -96,7 +101,9 @@ export function guidePlate({ bar, out, room, hip, sling, pulls }: GuideSite) {
         lying.push(clear(p));
       }
     }
-    const last = over(laps), home = resample([last, vAdd(hip, [0, R + 0.0045, 0])], 6).slice(1);
+    const last = over(laps), away = vScale(vCross(run, front), BESIDE_IT);
+    // Off the sling to one side, and down to the tie-in beside it.
+    const home = resample([last, vAdd(vAdd(sling(LAPS.from + LAPS.step * laps + 0.05), away), vScale(front, OVER)), vAdd(sling(0.97), away)], 8).slice(1);
     const back = resample([lip, hand], 5).slice(1);
     return { points: [...home.reverse(), ...lying.reverse(), ...slack.reverse(), ...back.reverse(), ...through, ...down], brake: hand, load: vAdd(top, [0, -HOLDS, 0]) };
   };
