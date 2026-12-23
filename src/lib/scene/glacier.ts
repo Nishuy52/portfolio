@@ -318,9 +318,9 @@ export function drawGlacier(face: Face, detail: number): Drawing {
   // slope, tipped and split, with snow and rubble between them.
   for (let i = 0; i < 230; i++) {
     const r = (k: number) => hash01(i, k + 700, SEED + 12);
-    const big = i < 46 ? 1 : i < 110 ? 0.5 : 0.22;
+    const big = i < 46 ? 0.85 : i < 110 ? 0.5 : 0.22;
     const x = (r(1) - 0.5) * (6.4 + 1.6 * big);
-    const d = lerp(SCRAMBLE.from - 0.6, SCRAMBLE.to + (big === 1 ? 0 : 0.7), r(2) ** 0.85) + recede(x);
+    const d = lerp(SCRAMBLE.from - 0.6, SCRAMBLE.to + (big > 0.8 ? 0 : 0.7), r(2) ** 0.85) + recede(x);
     const w = big * (0.55 + 0.75 * r(3));
     const size: Vec3 = [w * (0.8 + 0.7 * r(4)), w * (0.7 + 0.6 * r(5)), w * (0.8 + 0.5 * r(6))];
     const s = boulder([0, 0, 0], size, 900 + i);
@@ -333,11 +333,11 @@ export function drawGlacier(face: Face, detail: number): Drawing {
       const [a1, c1] = [a * Math.cos(roll) - c * Math.sin(roll), a * Math.sin(roll) + c * Math.cos(roll)];
       const [c2, e2] = [c1 * Math.cos(tip) - e * Math.sin(tip), c1 * Math.sin(tip) + e * Math.cos(tip)];
       // Where the climber's feet go nothing stands high.
-      return [x + a1, y0 + Math.min(c2 + up * big * 1.6, 0.16 + 0.6 * smoothstep(0.5, 1.6, Math.abs(x - GLACIER_WAY.x(d)))), -d + e2];
+      return [x + a1, y0 + Math.min(c2 + up * big * 1.6, 0.1 + 0.6 * smoothstep(0.5, 1.6, Math.abs(x - GLACIER_WAY.x(d)))), -d + e2];
     };
     const rings = s.rings.map((ring) => ring.map(place));
     addSolid(rings, place(s.tip), mesh, r(11) > 0.8, true);
-    inkSolid(b, rings, `rock-${i}`, big === 1 ? 1.5 : 1);
+    inkSolid(b, rings, `rock-${i}`, big > 0.8 ? 1.5 : 1);
   }
   // Loose blocks to either side of the way up.
   for (let i = 0; i < 40; i++) {
@@ -419,16 +419,19 @@ export function drawGlacier(face: Face, detail: number): Drawing {
       b.add(pts, [0, 1, 0], { width: pts.map((_, k) => (side > 0 ? 0.026 : 0.017) * smoothstep(-0.3, 0.2, n1(k * 0.6, c.x + side))), alpha: 0.7 });
     }
   }
-  /* Long swells, broken contour lines that wander with the snow. */
+  /* Long swells, broken contour lines that wander with the snow, away from
+     where the climber walks: from close by they are only wires. */
   for (let i = 0; i < 20; i++) {
     const z = -6 - i * 2.4 - 1.5 * hash01(i, 15, SEED);
     const x0 = (hash01(i, 16, SEED) - 0.5) * 60;
+    const K = 120;
     const pts: Vec3[] = [];
-    for (let k = 0; k <= 24; k++) {
-      const x = x0 + (k - 12) * (0.6 + 0.035 * -z);
-      pts.push(lay(x, -(z + 2.6 * n2(x * 0.11, i * 1.7) + 0.5 * n1(x * 0.5, i))));
+    for (let k = 0; k <= K; k++) {
+      const x = x0 + (k / 5 - 12) * (0.6 + 0.035 * -z);
+      pts.push(lay(x, -(z + 2.6 * n2(x * 0.11, i * 1.7) + 0.5 * n1(x * 0.5, i) + 0.12 * n1(x * 1.7, i + 9))));
     }
-    b.add(pts, [0, 1, 0], { width: pts.map((p, k) => (isSnow(p) ? 0.026 : 0) * smoothstep(-0.25, 0.35, n1(p[0] * 0.3, i * 3.1)) * Math.sin((Math.PI * (k + 0.2)) / 24.4)), alpha: 0.45 });
+    const width = pts.map((p, k) => (isSnow(p) ? 0.026 : 0) * smoothstep(6, 11, Math.abs(p[0] - GLACIER_WAY.x(-p[2]))) * smoothstep(-0.05, 0.4, n1(p[0] * 0.3, i * 3.1)) * Math.sin((Math.PI * (k + 0.2)) / (K + 0.4)));
+    b.add(pts, [0, 1, 0], { width, alpha: 0.45 });
   }
   /* The banks to either side: long strokes down them. */
   for (let i = 0; i < 700 / detail; i++) {

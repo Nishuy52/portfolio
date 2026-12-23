@@ -281,7 +281,8 @@ export function drawMassif(detail: number): Drawing {
     }
     const long = ((1 + 4.2 * r(5) ** 1.6) * far) / tall;
     const slant = 0.5 * (r(6) - 0.35);
-    const pts = [0, 1, 2, 3, 4].map((k) => lift(x + slant * k * 0.25 + 0.12 * (r(20 + k) - 0.5), Math.max(0, h - long * (k / 4))));
+    const wander = (k: number) => 0.12 * (lerp(r(20 + Math.floor(k)), r(21 + Math.floor(k)), k % 1) - 0.5);
+    const pts = Array.from({ length: 13 }, (_, i) => i / 3).map((k) => lift(x + slant * k * 0.25 + wander(k), Math.max(0, h - long * (k / 4))));
     b.add(pts, n, { width: (0.035 + 0.05 * r(7)) * far, rank: 1.15 * r(8) - 0.28, alpha: 0.9 });
   }
   // The edges of its ribs: the bold lines of the drawing.

@@ -109,7 +109,7 @@ function addHorn(face: Face, form: HornForm, out: MeshLists): void {
   // notch up, wider on the side away from the light. The horn is nearer the
   // eye than the wall and hides part of it, a deep one more.
   const depth = Math.max(...rings[4].map((p) => p[2])) - Math.min(...rings[4].map((p) => p[2]));
-  const shade = Math.min(0.09, form.gap + 0.12 * depth);
+  const shade = Math.min(0.06, form.gap + 0.05 * depth);
   for (const [side, reach] of [[-1, 0.5], [1, 1]] as const) {
     const start = out.position.length / 3;
     const LEVELS = 12;
@@ -119,7 +119,7 @@ function addHorn(face: Face, form: HornForm, out: MeshLists): void {
       const edge = side < 0 ? Math.min(...ring.map((p) => p[0])) : Math.max(...ring.map((p) => p[0]));
       const v = mid(ring)[1] - 0.25 * form.gap;
       const open = reach * shade * smoothstep(0, 0.25, k / LEVELS) * (1 - 0.6 * smoothstep(0.7, 1, k / LEVELS));
-      for (const [u, dark] of [[edge - side * 0.03, 1], [edge + side * open * 0.5, 0.85], [edge + side * open, 0.1]]) {
+      for (const [u, dark] of [[edge - side * 0.03, 0.62], [edge + side * open * 0.5, 0.42], [edge + side * open, 0]]) {
         const w = Math.max(face.hullHeightAt(u, v), face.hullHeightAt(u, v + 0.02), face.hullHeightAt(u, v - 0.02));
         out.position.push(u, v, w + 0.01);
         out.normal.push(0, 0, 1);
@@ -349,7 +349,9 @@ function addFallLines(b: StrokeBuilder, face: Face, from: number, to: number): v
 function addFractures(b: StrokeBuilder, face: Face, q: Block): void {
   const edges = blockOutline(face, q);
   const id = (q.i + 64) * 389 + (q.j + 64) * 5051;
-  const n = Math.floor(3 * hash01(id, 1, SEED));
+  const span = (k: 0 | 1) => Math.max(...edges.map((e) => e.a[k])) - Math.min(...edges.map((e) => e.a[k]));
+  // A big face is split more.
+  const n = Math.floor(3 * hash01(id, 1, SEED) + (edges.length > 2 ? 5 * Math.min(1, span(0) * span(1)) : 0));
   for (let k = 0; k < n && edges.length > 2; k++) {
     const e = edges[Math.floor(edges.length * hash01(id, 2 + k, SEED))];
     const t = 0.2 + 0.6 * hash01(id, 12 + k, SEED);
@@ -794,7 +796,7 @@ function addGrain(b: StrokeBuilder, face: Face, from: number, to: number, perMet
 
 function drawInk(face: Face, from: number, to: number, detail: FaceDetail): StrokeArrays {
   // The two walls are two drawings: neither runs on over the other.
-  const b = new StrokeBuilder(([, v]) => (from < WALL_BREAK.v ? v <= TOP_OUT : v >= WALL_BREAK.v));
+  const b = new StrokeBuilder(([, v]) => (from < WALL_BREAK.v ? v >= FACE_V.from && v <= TOP_OUT : v >= WALL_BREAK.v && v <= FACE_V.to));
   const blocks = new Map<Block, true>();
   for (let v = from; v < to; v += 0.2) for (let u = -RIBS_HALF_WIDTH; u < RIBS_HALF_WIDTH; u += 0.15) blocks.set(face.blockAt(u, v), true);
   // A block belongs to the chunk its site is in.

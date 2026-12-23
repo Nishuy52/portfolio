@@ -473,7 +473,9 @@ export function createFace(seed: number = FACE_SEED): Face {
 
   const rockHeight = (u: number, v: number): number => {
     const [b1, b2, d1, d2] = nearest(u, v);
-    const t = clamp01(0.5 + ((d2 - d1) * CELL_U) / (2 * BEVEL));
+    // Off to the side, where the mesh is coarser, the steps are softer.
+    const bevel = BEVEL + 0.11 * smoothstep(0.5, 0.95, Math.abs(u));
+    const t = clamp01(0.5 + ((d2 - d1) * CELL_U) / (2 * bevel));
     const blocks = lerp(plane(b2, u, v), plane(b1, u, v), t);
     // Joints are shallow grooves.
     const groove = 0.012 * (1 - smoothstep(0, 0.05, d2 - d1));
@@ -527,7 +529,9 @@ export function createFace(seed: number = FACE_SEED): Face {
       onLedge = Math.max(onLedge, along * smoothstep(drift + 0.1, drift - 0.1, above) * smoothstep(-0.09, -0.01, above));
     }
     const patch = fbm(nSnow, u * 0.75 + v * 0.35, v * 1.25, 3);
-    const blank = Math.max(blankAt(u, v), 1.6 * clearAt(u, v), 1.2 * patchAt(u, v));
+    // The stance over the first ice pitch has been kicked clear.
+    const stance = smoothstep(0.75, 0.4, Math.hypot((u - 0.55) / 1.3, v - 24.95));
+    const blank = Math.max(blankAt(u, v), 1.6 * clearAt(u, v), 1.2 * patchAt(u, v), stance);
     const ragged = 0.22 * nSnow(u * 3.4 + v, v * 4.1);
     return clamp(-0.68 + 0.36 * amount + 1.5 * onLedge * amount + (1.05 * patch + ragged) * amount - blank, -1, 1);
   };

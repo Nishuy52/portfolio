@@ -209,6 +209,10 @@ const LINE_U = 0.25;
  *  past the edge of the wall. (Mirrored for a look to the right.) */
 const LEAN = { u: 0.9, z: -0.5 } as const;
 const DEG = Math.PI / 180;
+/** On foot the climber still steps on this far, either way, while a card is
+ *  read. The card itself holds still. */
+const READING_SWAY = 0.12;
+
 /** Looking up the wall; out over the valley; over the glacier to the
  *  mountain; up the scramble; along the crest; at the last belay, and from
  *  there at the summit. */
@@ -300,7 +304,7 @@ function plan(layout: RouteLayout) {
     [mid(lip1), 1],
     [lip1[1], start],
     [s.sunrise.leave, start - 0.15],
-    ...s.items.flatMap(([a, b], i): Knot[] => [[a, stand[i]], [b, stand[i]]]),
+    ...s.items.flatMap(([a, b], i): Knot[] => [[a, stand[i] + READING_SWAY], [b, stand[i] - READING_SWAY]]),
     [s.atScramble, far + 5.6],
     [s.midScramble, far + 3.5],
     [s.atUpperWall, far + UPPER_STANCE],
@@ -319,7 +323,7 @@ function plan(layout: RouteLayout) {
     [spot("simul-ridge").from, crest.capture.eyeAt],
     [spot("simul-ridge").to, crest.capture.eyeAt],
     ...s.leads.flatMap(([a, b], i): Knot[] => {
-      const sway = isStop(i) ? 0 : 0.12;
+      const sway = isStop(i) ? 0 : READING_SWAY;
       return [[a, crest.stands[i] - sway], [b, crest.stands[i] + sway]];
     }),
     [spot("last-belay").from, BELAY_AT],
@@ -785,7 +789,7 @@ export function itemPlacementAt(j: Journey, group: CardGroup, stand: CardStand, 
   const spot = readingSpot(group, side, view, width);
   const left = stand.along - j.along;
   // Still while it is read, though the reader sways a little.
-  const near = Math.sign(left - reading) * Math.max(0, Math.abs(left - reading) - 0.125);
+  const near = Math.sign(left - reading) * Math.max(0, Math.abs(left - reading) - READING_SWAY - 0.005);
   const seen = j.ground === group ? smoothstep(LOOKING_AWAY, 0, Math.abs(j.turn)) * smoothstep(LOOKING_AWAY, 0, Math.abs(j.aside)) : 0;
   const { from } = SIGHT[group];
   const ahead = left / reading;

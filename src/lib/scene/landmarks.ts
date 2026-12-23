@@ -80,7 +80,7 @@ function column(
 }
 
 /** Hatch strokes and long edges down a column. */
-function inkColumn(b: StrokeBuilder, point: (h: number, a: number) => Vec3, count: number, size: number, width: number, keep: (p: Vec3, n: Vec3) => boolean, plumb = false): void {
+function inkColumn(b: StrokeBuilder, point: (h: number, a: number) => Vec3, count: number, size: number, width: number, keep: (p: Vec3, n: Vec3) => boolean, plumb = false, stepAt = 0): void {
   for (let i = 0; i < count; i++) {
     const a = Math.PI * 2 * hash01(i, 1, SEED + count);
     const h = 0.03 + 0.94 * hash01(i, 2, SEED + count);
@@ -90,7 +90,7 @@ function inkColumn(b: StrokeBuilder, point: (h: number, a: number) => Vec3, coun
     const len = size * (0.5 + 1.4 * hash01(i, 3, SEED + count));
     const slant = plumb ? 0.02 : (hash01(i, 4, SEED + count) - 0.3) * 0.28;
     const pts = [0, 1, 2, 3].map((k) => {
-      const q = point(Math.max(0, h - len * (k / 3)), a + slant * (k / 3));
+      const q = point(Math.max(h > stepAt ? stepAt + 0.004 : 0, h - len * (k / 3)), a + slant * (k / 3));
       return q.map((v, c) => v + n[c] * width * 0.6) as Vec3;
     });
     b.add(pts, n, { width: width * (0.6 + 0.8 * hash01(i, 5, SEED + count)), rank: plumb ? -1 : 1.1 * hash01(i, 6, SEED + count) - 0.22, alpha: 0.9 });
@@ -249,7 +249,10 @@ function drawSerac(detail: number): Drawing {
     return [ice > 0.5 ? (h > 0.985 ? 0.6 : -1 + 1.7 * Math.max(0, n[1])) : flutes, ice, 0];
   };
   const point = column(mesh, at, Math.round(190 / detail), Math.round(52 / detail), radius, shift, coverOf);
-  inkColumn(b, point, Math.round(1700 / detail), 0.02, 0.055, (p, n) => coverOf(p, n, (p[1] - BELOW) / span)[0] <= 0);
+  inkColumn(b, point, Math.round(1700 / detail), 0.02, 0.055, (p, n) => {
+    const h = (p[1] - BELOW) / span;
+    return h > 0 && Math.abs(h - shelf) > 0.012 && coverOf(p, n, h)[0] <= 0;
+  }, false, shelf);
   // Layers of old snow in the serac, and the cracks that will let it go.
   for (let i = 0; i < 6; i++) {
     const h = shelf + (1 - shelf) * (0.1 + 0.13 * i + 0.05 * n1(i, 77));
@@ -261,7 +264,7 @@ function drawSerac(detail: number): Drawing {
   }
   for (let i = 0; i < 26; i++) {
     const a = 0.27 * i + 0.3 * n1(i, 5);
-    const pts = Array.from({ length: 10 }, (_, k) => point(shelf + (1 - shelf) * (0.05 + 0.09 * k * (0.5 + 0.5 * hash01(i, 41, SEED))), a + 0.07 * n2(k * 0.8, i)));
+    const pts = Array.from({ length: 28 }, (_, k) => point(shelf + (1 - shelf) * (0.07 + 0.03 * k * (0.5 + 0.5 * hash01(i, 41, SEED))), a + 0.07 * n2(k * 0.27, i)));
     b.add(pts, [0.6, 0.1, 0.8], { width: 0.06 + 0.07 * hash01(i, 42, SEED), alpha: 0.95 });
   }
 

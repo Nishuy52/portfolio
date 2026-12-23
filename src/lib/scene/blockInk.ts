@@ -34,6 +34,8 @@ export function addBlockInk(b: StrokeBuilder, o: BlockInk): void {
     const y = (j + 0.75 * r(1) + 0.4 * (i & 1)) * tall;
     return [(i + 0.8 * r(2)) * cell - o.shear * y, y];
   };
+  // Long ones bend with the rock.
+  const steps = cell > 2 ? 14 : 6;
   const line = (from: Point, to: Point, width: number, rank: number | undefined, wobble: number, id: number) => {
     let run: Vec3[] = [];
     const normal = o.normal((from[0] + to[0]) / 2, (from[1] + to[1]) / 2);
@@ -41,9 +43,9 @@ export function addBlockInk(b: StrokeBuilder, o: BlockInk): void {
       if (run.length > 1) b.add(run, normal, { width, rank, alpha: 0.9 });
       run = [];
     };
-    for (let k = 0; k <= 6; k++) {
-      const [x, y] = [lerp(from[0], to[0], k / 6), lerp(from[1], to[1], k / 6)];
-      const sway = k % 6 ? wobble * (hash01(id, k, seed) - 0.5) : 0;
+    for (let k = 0; k <= steps; k++) {
+      const [x, y] = [lerp(from[0], to[0], k / steps), lerp(from[1], to[1], k / steps)];
+      const sway = k % steps ? wobble * (hash01(id, k, seed) - 0.5) : 0;
       if (Math.abs(x) <= o.wide && y >= 0 && y <= o.high && o.keep(x, y)) run.push(o.at(x + sway, y + sway));
       else lift();
     }
