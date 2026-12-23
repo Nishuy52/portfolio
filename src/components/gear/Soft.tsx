@@ -2,10 +2,10 @@
 
 import { useMemo } from "react";
 import { vAdd } from "@/lib/gear/math";
-import { CORDELETTE_RADIUS, WEBBING, coilPath, gatheredLoop } from "@/lib/gear/sling";
+import { CORDELETTE_RADIUS, WEBBING, coilPath, gatheredLoop, sewnOverlap } from "@/lib/gear/sling";
 import { GEAR_COLORS } from "@/lib/gear/style";
 import type { Vec3 } from "@/lib/gear/types";
-import { SoftTube, type GroupProps } from "./Part";
+import { Rod, SoftTube, type GroupProps } from "./Part";
 
 const OUT: Vec3 = [0, 0, 1];
 
@@ -26,6 +26,20 @@ export function Sling({ points, across = OUT, color = GEAR_COLORS.dyneema, ...gr
   );
 }
 const TACK = { a: WEBBING.dyneema.a * 1.02, b: WEBBING.dyneema.b * 2, power: 5 };
+
+/** The same sling with its sewn overlap drawn as stitching, `sewn` metres along it from its first point. */
+export function StitchedSling({ points, across, sewn, color = GEAR_COLORS.dyneema, ...group }: GroupProps & { points: readonly Vec3[]; across: readonly Vec3[]; sewn: number; color?: string }) {
+  const { ply, across: up, rows } = useMemo(() => sewnOverlap(points, across, sewn), [points, across, sewn]);
+  return (
+    <group {...group}>
+      <SoftTube points={points} closed section={WEBBING.dyneema} up={across} color={color} />
+      <SoftTube points={ply} section={WEBBING.dyneema} up={up} color={color} />
+      {rows.map(([from, to], i) => (
+        <Rod key={i} from={from} to={to} radius={0.0004} color={GEAR_COLORS.dogbone} />
+      ))}
+    </group>
+  );
+}
 
 /**
  * Cordelette round several pins and gathered to a master point. `cord` is the

@@ -325,3 +325,39 @@ export function coilPath(from: Vec3, to: Vec3, radius: number, turns: number): V
     return vAdd(p, vAdd(vScale(u, radius * Math.cos(a)), vScale(v, radius * Math.sin(a))));
   });
 }
+
+export interface SewnOverlap {
+  /** The end sewn down on top of the sling: centreline and width. */
+  ply: Vec3[];
+  across: Vec3[];
+  /** Short rows of stitching across it. */
+  rows: [Vec3, Vec3][];
+}
+
+/** The overlap that closes a sewn sling, `at` metres along a closed centreline, on the side facing away from the loop's middle. */
+export function sewnOverlap(points: readonly Vec3[], across: readonly Vec3[], at: number, length = 0.056): SewnOverlap {
+  const s = [0];
+  for (let i = 1; i < points.length; i++) s.push(s[i - 1] + vDist(points[i - 1], points[i]));
+  const middle = vScale(points.reduce((m, p) => vAdd(m, p)), 1 / points.length);
+  const { a, b } = WEBBING.dyneema;
+  let k = 1;
+  const spot = (d: number) => {
+    while (k > 1 && s[k - 1] > d) k--;
+    while (k < points.length - 1 && s[k] < d) k++;
+    const t = clamp((d - s[k - 1]) / (s[k] - s[k - 1] || 1));
+    const mid = (u: Vec3, v: Vec3): Vec3 => [lerp(u[0], v[0], t), lerp(u[1], v[1], t), lerp(u[2], v[2], t)];
+    const p = mid(points[k - 1], points[k]), w = vNorm(mid(across[k - 1], across[k]));
+    const n = vNorm(vCross(w, vSub(points[k], points[k - 1])));
+    const away = vSub(p, middle);
+    return { p, w, n: n[0] * away[0] + n[1] * away[1] + n[2] * away[2] < 0 ? vScale(n, -1) : n };
+  };
+  const along = Array.from({ length: 21 }, (_, i) => spot(at + length * (i / 20 - 0.5)));
+  // Three rows near each end.
+  const rows = [-1, 1].flatMap((end) =>
+    [0.4, 0.29, 0.18].map((q) => {
+      const { p, w, n } = spot(at + end * q * length);
+      return [-0.72, 0.72].map((x) => vAdd(vAdd(p, vScale(n, 3 * b + 0.0002)), vScale(w, x * a))) as [Vec3, Vec3];
+    }),
+  );
+  return { ply: along.map(({ p, n }) => vAdd(p, vScale(n, 2 * b))), across: along.map(({ w }) => w), rows };
+}

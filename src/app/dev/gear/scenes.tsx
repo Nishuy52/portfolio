@@ -3,13 +3,14 @@
 import { useThree } from "@react-three/fiber";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { BoxGeometry, BufferAttribute, BufferGeometry, MeshBasicMaterial, PlaneGeometry } from "three";
-import { AlpineDraw, AnchorCord, Ball, BoltHanger, Cam, Carabiner, Cordelette, Hex, IceScrew, MunterBelay, Nut, Part, Posed, ProgressCapture, Sling, SoftTube, SportDraw, Tricam, hmsAt } from "@/components/gear";
+import { AlpineDraw, AnchorCord, Ball, BoltHanger, Cam, Carabiner, Cordelette, Hex, IceScrew, MunterBelay, Nut, Part, Posed, ProgressCapture, Sling, SoftTube, SportDraw, StitchedSling, Tricam, hmsAt } from "@/components/gear";
 import { Rope } from "@/components/rope/Rope";
 import { hangerSeat } from "@/lib/gear/bolt";
 import { CAM_SIZES, camDims, camLobeAngleForWidth, camSize, camWidthAtLobeAngle } from "@/lib/gear/cam";
 import { CHOCKSTONE, chockstonePlacement, chockstoneSections } from "@/lib/gear/chockstone";
 import { DEFAULT_FLAKE, flakeHorn, flakePlacement } from "@/lib/gear/flake";
 import { hornSeat } from "@/lib/gear/hornRunner";
+import { creepAngle } from "@/lib/gear/ridgeRope";
 import { CINCH_BOULDER, cinchPulleyPlacement } from "@/lib/gear/cinchPulley";
 import { hitchTopology, munterBelay, munterPath, type MunterOrientation } from "@/lib/gear/munter";
 import type { CarabinerKind, GateKind } from "@/lib/gear/carabiner";
@@ -333,12 +334,12 @@ function FlakeView({ v }: { v: Values }) {
 }
 
 function CinchPulleyView({ v }: { v: Values }) {
-  const f = cinchPulleyPlacement(Number(v.progress));
+  const f = cinchPulleyPlacement(Number(v.progress), { fall: Number(v.fall) });
   const { sling, pulley } = f.state;
   return (
     <>
       <HornShape horn={CINCH_BOULDER} id="boulder" />
-      <Sling points={sling.sling} across={sling.slingAcross} />
+      {sling.fit.fits && <StitchedSling points={sling.sling} across={sling.slingAcross} sewn={sling.sewn} />}
       {pulley && <ProgressCapture state={pulley} cutaway={v.plate === "cutaway"} />}
       <GripMarks grips={f.grips} />
     </>
@@ -742,21 +743,25 @@ export const SCENES: Record<string, Scene> = {
     View: FlakeView,
   },
   "pulley-cinched": {
-    label: "Capture, cinched",
-    camera: [-0.9, 0.15, 1.9],
-    target: [0, -0.05, 0],
+    label: "Capture, on the ridge",
+    camera: [-1.7, 0.75, 1.5],
+    target: [-0.2, 0, 0],
     views: {
-      front: { camera: [0.05, 0, 1.9], target: [0, -0.05, 0] },
-      side: { camera: [-2, -0.05, 0.3], target: [0, -0.05, 0.1] },
-      above: { camera: [0.5, 1.6, 1.1], target: [0, 0, 0] },
-      hitch: { camera: [-0.12, 0, 0.55], target: [0, -0.03, 0.15] },
-      close: { camera: [-0.36, -0.05, 0.62], target: [0, -0.2, 0.18] },
+      // From across the crest, the second's end on the left.
+      side: { camera: [-3.4, 0.15, 0.1], target: [0, 0.02, 0] },
+      above: { camera: [-0.3, 3.2, 0.5], target: [-0.3, 0, 0] },
+      // As the leader stands: on the crest beside it, looking on along the ridge.
+      eye: { camera: [-0.95, 0.95, 1.1], target: [-0.25, -0.08, -0.2] },
+      close: { camera: [-0.95, 0.12, 0.12], target: [-0.32, -0.02, -0.03] },
+      hitch: { camera: [-0.62, 0.1, 0.12], target: [-0.18, -0.01, 0] },
+      back: { camera: [0.75, 0.06, 0.1], target: [0.15, 0, 0] },
     },
-    controls: { progress, plate: pick(["whole", "cutaway"]) },
+    controls: { progress, fall: range(0, 1, 0), plate: pick(["whole", "cutaway"]) },
     note: (v) => {
-      const f = cinchPulleyPlacement(Number(v.progress));
-      const { fit, slack } = f.state.sling;
-      return `phase ${f.phase} · ${(slack * 1000).toFixed(0)} mm of slack${fit.fits ? ` · ${fit.sling * 100} cm sling` : ""}\neasiest way off is ${(fit.hold.margin * 100).toFixed(0)}% longer than the loop`;
+      const f = cinchPulleyPlacement(Number(v.progress), { fall: Number(v.fall) });
+      const { sling, aslant } = f.state;
+      const { fit, slack } = sling;
+      return `phase ${f.phase} · ${(slack * 1000).toFixed(0)} mm of slack${fit.fits ? ` · ${fit.sling * 100} cm sling` : ""}\neasiest way off is ${(fit.hold.margin * 100).toFixed(0)}% longer than the loop${aslant === null ? "" : `\npull ${Math.round(aslant / DEG)}° off straight out; creeps past ${Math.round(creepAngle() / DEG)}°`}`;
     },
     View: CinchPulleyView,
   },
