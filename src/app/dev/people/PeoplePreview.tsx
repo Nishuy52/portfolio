@@ -19,7 +19,9 @@ import {
 } from "@/components/scene/materials";
 import { type Draftsman, createDraftsman } from "@/lib/scene/draftsman";
 import { headlampStrength } from "@/lib/scene/headlamp";
+import type { ClimberPose } from "@/lib/scene/climberModel";
 import type { CameraPose } from "@/lib/scene/journey";
+import { LANDMARKS, drawRopeTeam } from "@/lib/scene/landmarks";
 import type { Vec3 } from "@/lib/scene/math";
 import type { Surface } from "@/lib/scene/mountain";
 import { scenePaletteAt } from "@/lib/scene/scenePalette";
@@ -27,13 +29,18 @@ import type { StrokeArrays } from "@/lib/scene/strokes";
 import { VALLEY_SUNRISE, sunAt } from "@/lib/scene/sun";
 import { skyColorAt } from "@/lib/timeOfDay";
 
+const [aiguille] = LANDMARKS;
+const AIGUILLE_AT: Vec3 = [(aiguille.min[0] + aiguille.max[0]) / 2, 12, (aiguille.min[2] + aiguille.max[2]) / 2 + 1.5];
+
 /** What each view looks at, its distance, and what is drawn. */
 const FIGURES = {
   foot: { at: [-0.3, 0.95, 0.8], distance: 4.2, wall: true, pose: "reach" },
   leader: { at: [0.25, 0.95, 0.85], distance: 2.9, wall: true, pose: "reach" },
   belayer: { at: [-0.8, 0.9, 0.9], distance: 2.7, wall: true, pose: "reach" },
   belay: { at: [0, -0.7, 0], distance: 2.9, wall: false, pose: "belay" },
-} as const satisfies Record<string, { at: Vec3; distance: number; wall: boolean; pose: "reach" | "belay" }>;
+  // Azimuth 270 is the way P2 looks at it.
+  aiguille: { at: AIGUILLE_AT, distance: 11, wall: false, pose: "aiguille" },
+} as const satisfies Record<string, { at: Vec3; distance: number; wall: boolean; pose: ClimberPose | "aiguille" }>;
 type FigureName = keyof typeof FIGURES;
 
 const WALL = { step: 0.033, hatch: 0.03 };
@@ -94,7 +101,10 @@ function Stage({ view }: { view: View }) {
   const sky = useMemo(() => ({ geometry: new SphereGeometry(500, 32, 16), material: createSkyMaterial(uniforms) }), [uniforms]);
   const [draftsman] = useState<Draftsman>(() => createDraftsman());
   const { pose } = FIGURES[view.figure];
-  const people = useCallback(() => draftsman.request("climber", { pose }), [draftsman, pose]);
+  const people = useCallback(
+    async () => (pose === "aiguille" ? { ...(await draftsman.request("landmark", { id: "aiguille", coarse: 1 })), strokes: drawRopeTeam() } : draftsman.request("climber", { pose })),
+    [draftsman, pose],
+  );
   const low = useCallback(() => draftsman.request("chunk", { chunk: 0, detail: WALL }), [draftsman]);
   const high = useCallback(() => draftsman.request("chunk", { chunk: 1, detail: WALL }), [draftsman]);
   const drawnPeople = useDrawing(people, invalidate);
@@ -124,7 +134,7 @@ function Stage({ view }: { view: View }) {
         <Inked drawn={drawnHigh} subject="wall" uniforms={uniforms} order={14} />
         <HeadlampGlow draftsman={draftsman} uniforms={uniforms} strength={() => headlampStrength(latest.current.tod)} />
       </group>
-      <Inked drawn={drawnPeople} subject="climber" uniforms={uniforms} order={17} />
+      <Inked drawn={drawnPeople} subject={pose === "aiguille" ? "ground" : "climber"} uniforms={uniforms} order={17} />
       {drawnPeople && (!view.wall || (drawnLow && drawnHigh)) && <group name="ready" onUpdate={() => document.body.setAttribute("data-people-ready", pose)} />}
     </>
   );
@@ -163,7 +173,7 @@ export function PeoplePreview({ initial }: { initial: Record<string, string> }) 
             {Object.keys(FIGURES).map((f) => <option key={f}>{f}</option>)}
           </select>
         </label>
-        {slider("azimuth", -180, 180, 1)}
+        {slider("azimuth", -180, 360, 1)}
         {slider("elevation", -40, 80, 1)}
         {slider("distance", 0.4, 12, 0.1)}
         {slider("tod", 0, 1, 0.01)}

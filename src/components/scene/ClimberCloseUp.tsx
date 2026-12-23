@@ -87,16 +87,16 @@ export function ClimberCloseUp({ ref, draftsman, uniforms, outlinePx }: { ref: R
 
   return (
     <>
-    <HeadlampGlow draftsman={draftsman} uniforms={uniforms} strength={lampStrength} />
-    <group ref={group} name="climber-close-up" visible={false}>
-      {drawn.map(({ pose, surface, ink, inside }) => (
-        <group key={pose} name={pose} userData={inside}>
-          <mesh geometry={surface} material={materials.wash} renderOrder={ORDER} frustumCulled={false} />
-          <mesh geometry={surface} material={materials.outline} renderOrder={ORDER + 1} frustumCulled={false} />
-          <mesh geometry={ink} material={materials.strokes} renderOrder={ORDER + 2} frustumCulled={false} />
-        </group>
-      ))}
-    </group>
+      <HeadlampGlow draftsman={draftsman} uniforms={uniforms} strength={lampStrength} />
+      <group ref={group} name="climber-close-up" visible={false}>
+        {drawn.map(({ pose, surface, ink, inside }) => (
+          <group key={pose} name={pose} userData={inside}>
+            <mesh geometry={surface} material={materials.wash} renderOrder={ORDER} frustumCulled={false} />
+            <mesh geometry={surface} material={materials.outline} renderOrder={ORDER + 1} frustumCulled={false} />
+            <mesh geometry={ink} material={materials.strokes} renderOrder={ORDER + 2} frustumCulled={false} />
+          </group>
+        ))}
+      </group>
     </>
   );
 }
