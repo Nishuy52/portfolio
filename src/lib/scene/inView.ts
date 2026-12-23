@@ -1,7 +1,8 @@
 /** Which parts of the first-person ground can be seen from where the climber
  *  is. The mesh of a part and its pen work always come and go together. */
 
-import { FACE_V, WALL_BREAK, WALL_TOP } from "./face";
+import { FACE_V, WALL_BREAK, WALL_TOP, wallRise } from "./face";
+import { type Part, middleOfChunk, partName } from "./jobs";
 import type { Journey } from "./journey";
 import type { LandmarkId } from "./landmarks";
 
@@ -40,4 +41,38 @@ export function groundInView({ ground, eye, turn }: Readonly<Journey>) {
     wallFrom: ground === "lower-wall" ? FACE_V.from : onWall ? WALL_BREAK.v : Infinity,
     wallTo: ground === "lower-wall" ? WALL_BREAK.v : FACE_V.to,
   };
+}
+
+/** Chunks further than this from the eye (metres) are not drawn. */
+const VIEW_RANGE = 5.2;
+/** From across the glacier the upper wall is drawn from coarser chunks, until
+ *  the eye is this near to it, metres. */
+const FAR_WALL_FROM = 9;
+
+/** Which parts to show for this journey, of those that are there. A coarser
+ *  piece of the wall stands in for a finer one until it comes. */
+export function shows(j: Readonly<Journey>, has: (name: string) => boolean): (part: Part) => boolean {
+  const seen = groundInView(j);
+  const across = seen.upperWall && j.eye[2] + WALL_BREAK.setback > FAR_WALL_FROM;
+  const inReach = (chunk: number) => {
+    const v = middleOfChunk(chunk);
+    return (v > seen.wallFrom && v < seen.wallTo && Math.abs(v + wallRise(v) - j.eye[1]) < VIEW_RANGE) || (seen.upperWall && v > WALL_BREAK.v);
+  };
+  return (part) => {
+    if ("set" in part) return seen[part.set];
+    if (!inReach(part.chunk)) return false;
+    return part.far ? across || !has(partName({ ...part, far: false })) : !across;
+  };
+}
+
+/** Nothing is missing but what the picture can do without for a moment. */
+const CAN_WAIT: readonly GroundSet[] = ["aiguille", "ice-dagger", "serac", "ridge-far"];
+export function isCovered(j: Readonly<Journey>, parts: readonly Part[], has: (name: string) => boolean): boolean {
+  if (j.firstPerson <= 0) return true;
+  const shown = shows(j, has);
+  return parts.every((part) => {
+    if (!shown(part) || has(partName(part))) return true;
+    // Either piece of the wall will do.
+    return "set" in part ? CAN_WAIT.includes(part.set) : has(partName({ ...part, far: !part.far }));
+  });
 }

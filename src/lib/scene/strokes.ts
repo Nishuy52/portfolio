@@ -44,7 +44,11 @@ export class StrokeBuilder {
   count = 0;
 
   /** `within`: the pen lifts where this is false. */
-  constructor(private readonly within?: (p: Vec3) => boolean) {}
+  private readonly within?: (p: Vec3) => boolean;
+
+  constructor(within?: (p: Vec3) => boolean) {
+    this.within = within;
+  }
 
   /** Add a stroke through `points`; `normal` is the surface it lies on
    *  (used for its shading), one for all points or one per point. */

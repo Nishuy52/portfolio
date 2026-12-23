@@ -51,7 +51,7 @@ export interface SceneDetail {
   ground: number;
 }
 
-const DETAIL: Record<"full" | "lite", SceneDetail> = {
+export const DETAIL: Record<"full" | "lite", SceneDetail> = {
   full: {
     terrainStep: 1.7,
     mountain: { hatchSpacing: 2.3, ridgeThreshold: 4.6 },

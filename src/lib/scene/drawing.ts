@@ -36,7 +36,7 @@ export interface DrawJobs {
   landmark: { ask: { id: LandmarkId; coarse: number }; answer: Drawing };
 }
 export type DrawKind = keyof DrawJobs;
-export type DrawRequest = { [K in DrawKind]: { id: number; kind: K; ask: DrawJobs[K]["ask"] } }[DrawKind];
+export type DrawRequest = { [K in DrawKind]: { id: number; kind: K; ask: DrawJobs[K]["ask"]; /** Where it can be downloaded. */ file?: string } }[DrawKind];
 export interface DrawReply {
   id: number;
   answer: DrawJobs[DrawKind]["answer"];
