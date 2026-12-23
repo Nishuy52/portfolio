@@ -20,7 +20,7 @@
  * together and with weight.
  */
 
-import { CLIMBER_EYE } from "./climberModel";
+import { CLIMBER_EYE, LEADER_AT_FOOT } from "./climberModel";
 import { ARETE_U, FACE_V, WALL_BREAK } from "./face";
 import { EYE_HEIGHT, READING_DISTANCE, cardStand, snowHeightAt } from "./glacier";
 import { type Vec3, clamp, clamp01, lerp, lerp3, normalize3, progressIn, smoothstep } from "./math";
@@ -176,7 +176,7 @@ export function scheduleOf(layout: RouteLayout): Schedule {
 export const EYE_DISTANCE = 1.4;
 /** And while climbing and placing gear: the wall is within arm's reach. */
 export const WORK_DISTANCE = 0.75;
-/** At the start, standing at the foot with both gloves on the rock. */
+/** At the foot of the upper wall. */
 const WALL_STANCE = 1.12;
 /** The eye's place across the wall. */
 const LINE_U = 0.25;
@@ -248,7 +248,7 @@ function plan(layout: RouteLayout) {
     [lip2[1], ridgeEyeY(CREST_START)],
   ]);
   const z = createTrack([
-    [s.flyIn[1], WALL_STANCE],
+    [s.flyIn[1], LEADER_AT_FOOT[2]],
     ...work("p1-protection"),
     ...card(c.p1),
     ...work("p1-belay"),
@@ -565,7 +565,7 @@ export function turnFor(view: Viewport, ground: Ground): { yaw: number; shift: n
 /** Where the climber stands while the camera comes and goes: their eye, at
  *  the foot of the wall and at the last belay. */
 function standAt(end: boolean): Vec3 {
-  return end ? [crestX(BELAY_STAND), ridgeEyeY(BELAY_STAND), RIDGE_START.z - BELAY_STAND] : [LINE_U, CLIMBER_EYE, WALL_STANCE];
+  return end ? [crestX(BELAY_STAND), ridgeEyeY(BELAY_STAND), RIDGE_START.z - BELAY_STAND] : LEADER_AT_FOOT;
 }
 
 /** From the last belay, the way to the summit: radians, left +. */
