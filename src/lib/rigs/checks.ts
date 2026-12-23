@@ -1,12 +1,9 @@
+/** What every rig must hold to. Its tests are in three files, so that they run side by side. */
+
 import { beforeAll, describe, expect, it } from "vitest";
-import { analyseAnchor } from "@/lib/anchors";
-import { DEFAULT_RACK } from "@/lib/anchors/face";
-import { makeCam, makeIceScrew, makeNut } from "@/lib/anchors/pieces";
-import { tieRig } from "@/lib/anchors/rigging";
-import type { Piece } from "@/lib/anchors/types";
 import { carabinerFramePath, carabinerPoints } from "@/lib/gear/carabiner";
 import { pathLength } from "@/lib/gear/figureEight";
-import { quatAxisAngle, quatRotate, vDist, vLerp, vNorm, vSub } from "@/lib/gear/math";
+import { vAdd, vDist, vDot, vNorm, vScale, vSub } from "@/lib/gear/math";
 import type { Vec3 } from "@/lib/gear/types";
 import { getFace } from "@/lib/scene/climbView";
 import { wallRise, wallSetback } from "@/lib/scene/face";
@@ -14,14 +11,12 @@ import { getRidge } from "@/lib/scene/placements";
 import type { StopId } from "./contract";
 import { frameAt, type Stop } from "./model";
 import { loadRig, sampleRig } from "./sample";
-import { BELAYS, belayRig, type BelayId } from "./stops/belay";
 import { STOPS } from "./stops";
 
-const ids = Object.keys(STOPS) as StopId[];
 const made = new Map<StopId, Stop>();
-const stopOf = (id: StopId) => made.get(id) ?? made.set(id, STOPS[id]!()).get(id)!;
+export const stopOf = (id: StopId) => made.get(id) ?? made.set(id, STOPS[id]!()).get(id)!;
 const onRidge = (id: StopId) => id === "last-belay" || id === "simul-ridge" || id.startsWith("ridge");
-const steps = (n: number) => Array.from({ length: n + 1 }, (_, i) => i / n);
+export const steps = (n: number) => Array.from({ length: n + 1 }, (_, i) => i / n);
 const RADIUS: Record<string, number> = { rope: 0.00475, cord: 0.0035 };
 
 /** How deep a line of this radius is into the rock at `p`, less than 0 when clear. */
@@ -35,6 +30,13 @@ function inRidge([x, y, z]: Vec3, slack: number): boolean {
   return y + slack < getRidge().topAt(x, z) && [0, 1, 2, 3, 4, 5, 6, 7].every((k) => y + slack < top((k * Math.PI) / 4));
 }
 
+/** How far a run of points stands off the straight line between its ends. */
+export function bowOf(points: readonly Vec3[]): number {
+  const [a, b] = [points[0], points[points.length - 1]], way = vNorm(vSub(b, a));
+  return Math.max(...points.map((p) => vDist(p, vAdd(a, vScale(way, vDot(vSub(p, a), way))))));
+}
+
+export function checkRigs(ids: readonly StopId[]) {
 describe.each(ids)("rig at %s", (id) => {
   beforeAll(() => loadRig(id));
 
@@ -134,38 +136,4 @@ describe.each(ids)("rig at %s", (id) => {
     expect(sampleRig(id, 0)).toEqual({ grips: {}, ropeIn: null, ropeOut: null });
   });
 });
-
-describe.each(Object.keys(BELAYS) as BelayId[])("anchor at %s", (id) => {
-  it("is good by the anchor library, on the strength rule for two pieces", () => {
-    const { pieces, master, angle } = belayRig(id);
-    // In the frame of the crack: straight down is along it.
-    const lean = Math.max(...pieces.map((p) => Math.atan2(p.holds.along[2], -p.holds.along[1])));
-    const vec = (p: Vec3) => {
-      const [x, y, z] = quatRotate(quatAxisAngle([1, 0, 0], lean), p);
-      return { x, y, z };
-    };
-    const list = pieces.map(({ fit }, i): Piece | null => {
-      const common = { id: `piece-${i}`, featureId: `at-${i}`, position: vec(pieces[i].clip) };
-      const rock = { widthMm: fit.width * 1000, crackQuality: "good", crackDepthMm: 240 } as const;
-      if (fit.size.startsWith("cam")) return makeCam({ ...common, ...rock, cam: DEFAULT_RACK.cams.find((c) => c.id === fit.size)!, crackOrientation: "vertical" });
-      if (fit.size.startsWith("nut")) return makeNut({ ...common, ...rock, nut: DEFAULT_RACK.nuts.find((n) => n.id === fit.size)!, setDirection: "down" });
-      return makeIceScrew({ ...common, lengthCm: Number(fit.size), iceThicknessCm: fit.width * 100, iceQuality: "good" });
-    });
-    expect(list).not.toContain(null);
-    const anchor = tieRig({
-      pieces: list as Piece[],
-      kind: "cordelette",
-      material: { kind: "cordelette", lengthM: 6, cord: "7mm" },
-      loadDirection: vec(vNorm(vSub(master, vLerp(pieces[0].clip, pieces[1].clip, 0.5)))),
-      masterPoint: { carabiners: [{ locking: true, hms: true }], gatesOpposed: false },
-      targetAngleDeg: (angle * 180) / Math.PI,
-    })!;
-    const found = analyseAnchor(anchor);
-    expect(found.findings.filter((f) => f.severity === "fail").map((f) => f.message)).toEqual([]);
-    expect(found.strength.rule).toBe("two-strong");
-    expect(found.strength.totalKn).toBeGreaterThanOrEqual(20);
-    for (const p of found.strength.pieces) expect(p.creditedKn).toBeGreaterThanOrEqual(10);
-    expect((angle * 180) / Math.PI).toBeLessThanOrEqual(60);
-    expect(vDist(pieces[0].fit.at, pieces[1].fit.at)).toBeGreaterThan(id === "p4-belay" ? 0.3 : 0.15);
-  });
-});
+}

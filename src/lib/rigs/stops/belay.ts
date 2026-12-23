@@ -45,7 +45,12 @@ const SIDE = WIDE.depth + R + 0.0002, OVER = WIDE.half + R;
 const WIDEST = (50 * Math.PI) / 180;
 /** Points on each leg of an arm. */
 const LEG = 20;
+/** How far the master point is held up while it is tied, and how much higher it hangs before it is loaded, metres. */
+const HELD = 0.015, HUNG = 0.008;
 const DOWN: Vec3 = [0, -1, 0], OUT: Vec3 = [0, 0, 1];
+
+/** 0 to 1 the way something hanging does when it is pulled: a little past, and back. */
+const settle = (t: number): number => (t <= 0 ? 0 : t >= 1 ? 1 : 1 - Math.exp(-5 * t) * Math.cos(8 * t) * (1 - t * t));
 
 const direction = (from: Vec3, to: Vec3) => vNorm(vSub(to, from));
 /** Hanging along `pull`, with its Z as near `through` as that lets it be. */
@@ -102,7 +107,7 @@ export function belayRig(id: BelayId): BelayRig {
   });
   const biner = (k: number, swing: number) => {
     const { piece, way, rest, through } = arms[k];
-    const now = vNorm(vLerp(rest, way, easeInOut(swing)));
+    const now = vNorm(vLerp(rest, way, settle(swing)));
     const orientation = hanging(now, through);
     const clip = piece.clipWhen?.(now) ?? piece.clip;
     // It hangs from the middle of the strand.
@@ -110,15 +115,16 @@ export function belayRig(id: BelayId): BelayRig {
   };
 
   const inKnotFrame = frameAt([0, 0, 0], loaded);
-  const atKnot = (turned: ReturnType<typeof frameAt>, p: Vec3) => vAdd(top, turned.turn(vSub(p, knot.top)));
+  /** `lift`: how far it is held up from where the load draws it. */
+  const atKnot = (turned: ReturnType<typeof frameAt>, p: Vec3, lift = 0) => vAdd(vAdd(top, vScale(pull, -lift)), turned.turn(vSub(p, knot.top)));
   // Each piece has one strand of the front bight and one of the back: the loop runs through both.
   const right = vDot(vSub(arms[0].piece.clip, arms[1].piece.clip), inKnotFrame.turn([1, 0, 0])) > 0 ? 0 : 1;
   const rightStrands = knot.strands[0][0][0] > knot.strands[1][0][0] ? [0, 2] : [1, 3];
   const strandsOf = (k: number) => (k === right ? rightStrands : [rightStrands[0] ^ 1, rightStrands[1] ^ 1]);
 
   /** One arm of cord, from the knot over the strand's middle `over` and back. */
-  const armPath = (k: number, over: Vec3, orientation: Quat, turned: ReturnType<typeof frameAt>): Vec3[] => {
-    const [front, back] = strandsOf(k).map((s) => atKnot(turned, knot.strands[s][0]));
+  const armPath = (k: number, over: Vec3, orientation: Quat, turned: ReturnType<typeof frameAt>, lift = 0, cord?: (straight: number) => number): Vec3[] => {
+    const [front, back] = strandsOf(k).map((s) => atKnot(turned, knot.strands[s][0], lift));
     const y = quatRotate(orientation, [0, 1, 0]);
     let z = quatRotate(orientation, [0, 0, 1]);
     if (vDot(z, vSub(front, back)) < 0) z = vScale(z, -1);
@@ -127,14 +133,28 @@ export function belayRig(id: BelayId): BelayRig {
       const a = (i / 12) * Math.PI;
       return vAdd(centre, vAdd(vScale(z, SIDE * Math.cos(a)), vScale(y, OVER * Math.sin(a))));
     });
-    const leg = (a: Vec3, b: Vec3) => Array.from({ length: LEG }, (_, i) => vLerp(a, b, i / LEG));
-    const far = vDist(back, round[12]);
+    const far = vDist(back, round[12]), near = vDist(front, round[0]), bar = pathLength(round);
+    // Slack in it is in both legs, in the round bends of cord; none, and they are straight.
+    const slack = cord ? Math.max(1, (cord(near + far + bar) - bar) / (near + far)) : 1;
+    // As steep as they are, they stand apart sideways and out from the rock, lowest where they are heaviest.
+    const x = quatRotate(orientation, [1, 0, 0]);
+    const leg = (a: Vec3, b: Vec3, s: 1 | -1) => {
+      const line = (size: number) =>
+        Array.from({ length: LEG + 1 }, (_, i): Vec3 => {
+          const t = i / LEG, bow = size * Math.sin(Math.PI * t ** 0.8) ** 1.5;
+          const p = vAdd(vAdd(vLerp(a, b, t), vScale(x, 0.9 * s * bow)), vScale(OUT, (0.45 + 0.25 * s) * bow));
+          return size ? [p[0], p[1], p[2] + Math.max(0, R + 0.0015 - room(p))] : p;
+        });
+      if (slack < 1.00002) return line(0).slice(0, -1);
+      const long = vDist(a, b) * slack;
+      return line(bisect((size) => pathLength(line(size)) - long, 0, 0.6 * long, 26)).slice(0, -1);
+    };
     // The joining knot holds the two strands apart.
-    const eased = leg(back, round[12]).map((p, i) => {
+    const eased = leg(back, round[12], -1).map((p, i) => {
       const s = far * (1 - i / LEG);
       return k || s > 0.14 ? p : vAdd(p, vScale(z, -0.0035 * Math.sin((Math.PI * s) / 0.14)));
     });
-    return [...leg(front, round[0]), ...round, ...eased.reverse()];
+    return [...leg(front, round[0], 1), ...round, ...eased.reverse()];
   };
   const basket = intoBasket(1, R).strand;
   const final = arms.map((_, k) => {
@@ -154,10 +174,11 @@ export function belayRig(id: BelayId): BelayRig {
       const a = (i / 12) * Math.PI;
       return vAdd(centre, vAdd(vScale(z, beside * Math.cos(a)), vScale(y, webbing * Math.sin(a))));
     });
+    // Thin and limp: its two legs hang apart, each in its own way.
     const leg = (s: 1 | -1, from: Vec3) =>
       Array.from({ length: 28 }, (_, i) => {
-        const t = i / 27;
-        return vAdd(vLerp(from, vAdd(hip, vScale(z, 0.006 * s)), t), vScale(belly, sag * Math.sin(Math.PI * t)));
+        const t = i / 27, bow = sag * Math.sin(Math.PI * t);
+        return vAdd(vAdd(vLerp(from, vAdd(hip, vScale(z, 0.006 * s)), t), vScale(belly, bow * (1 + 0.18 * s))), vScale(x, 0.22 * s * bow * Math.sin(2.2 * Math.PI * t)));
       });
     const points = [...leg(1, round[0]).reverse(), ...round.slice(1, -1), ...leg(-1, round[12])];
     return { points, across: points.map(() => x) };
@@ -165,7 +186,7 @@ export function belayRig(id: BelayId): BelayRig {
   const taut = frameAt(vAdd(top, vSub(quatRotate(loaded, vSub(seat, knot.top)), quatRotate(loaded, hms))), loaded);
   const lanyard = pathLength(slingTo(taut, 0).points);
   // Let out far enough to clip, then drawn in at the harness as the climber sits back.
-  const letOut = Math.max(lanyard, pathLength(slingTo(frameAt(vAdd(vSub(atKnot(frameAt([0, 0, 0], slack), seat), quatRotate(slack, hms)), quatRotate(slack, [0.09, 0, 0])), slack), 0).points)) + 0.06;
+  const letOut = Math.max(lanyard, pathLength(slingTo(frameAt(vAdd(vSub(atKnot(frameAt([0, 0, 0], slack), seat, HELD), quatRotate(slack, hms)), quatRotate(slack, [0.09, 0, 0])), slack), 0).points)) + 0.06;
 
   const at = (progress: number): Moment => {
     const on = phases(progress);
@@ -201,6 +222,8 @@ export function belayRig(id: BelayId): BelayRig {
     const turned = frameAt([0, 0, 0], quatSlerp(slack, loaded, load));
     const tie = easeInOut(on("tie"));
     const up = bring(hip, top, on("cordA") / 0.25);
+    // Held up in the hand while it is tied; then it hangs by itself; then the climber draws it down.
+    const lift = (HELD + (HUNG - HELD) * easeInOut(on("locker") / 0.4)) * (1 - load);
     const overs = biners.map(({ frame }, k) => {
       const t = on(k ? "cordB" : "cordA") * 1.6 - 0.6;
       const { strand } = intoBasket(clamp(t), R);
@@ -210,7 +233,10 @@ export function belayRig(id: BelayId): BelayRig {
       const s = (t + 0.6) / 0.6;
       return vAdd(vLerp(start, there, easeInOut(s)), [0, 0, 0.05 * Math.sin(Math.PI * clamp(s))]);
     });
-    const paths = overs.map((over, k) => armPath(k, over, biners[k].frame.pose.orientation, turned));
+    const paths = overs.map((over, k) => armPath(k, over, biners[k].frame.pose.orientation, turned, lift, (straight) => {
+      const t = easeInOut((on(k ? "cordB" : "cordA") - 0.3) / 0.7);
+      return Math.min(final[k], straight * 1.02) * (1 - t) + final[k] * t;
+    }));
     // Whatever is not in the arms hangs in the two bights below the hand.
     const over = (final[0] + final[1] - pathLength(paths[0]) - pathLength(paths[1])) / 4;
     const reached = knot.strands.map((path) => pointsAt(path, [tie])[0]);
@@ -218,7 +244,7 @@ export function belayRig(id: BelayId): BelayRig {
       const other = k ^ 1;
       const left = ((1 - tie) * (inKnot[k] + inKnot[other])) / 2 + over;
       const level = clamp((reached[k][1] - reached[other][1]) / 2, -left, left);
-      return partTied(path, tie, vLerp(reached[k], reached[other], 0.5), left + level).map((p) => atKnot(turned, p));
+      return partTied(path, tie, vLerp(reached[k], reached[other], 0.5), left + level).map((p) => atKnot(turned, p, lift));
     });
     const cord = (points: readonly Vec3[]) => ({ points: points.map((p) => vAdd(p, up)) });
     m.strands.armA = cord(paths[0]);
@@ -240,9 +266,9 @@ export function belayRig(id: BelayId): BelayRig {
       m.strands[`join${k}`] = cord(k ? [...coil, ...tail] : [...tail.reverse(), ...coil]);
     }
     if (on("tie") < 1) {
-      const tip = on("cordB") >= 1 ? atKnot(turned, pointsAt(knot.middle, [tie])[0]) : overs[on("cordA") < 1 ? 0 : 1];
+      const tip = on("cordB") >= 1 ? atKnot(turned, pointsAt(knot.middle, [tie])[0], lift) : overs[on("cordA") < 1 ? 0 : 1];
       m.grips = movedGrips(
-        { left: { ...grip(top, vScale(OUT, -1), [0, 1, 0], "grip"), phase: "hold the cord" }, right: { ...grip(tip, vScale(OUT, -1), [0, on("cordB") >= 1 ? -1 : 1, 0], on("cordB") >= 1 ? "grip" : "clip"), phase: on("cordB") >= 1 ? "tie the master point" : "clip the cord" } },
+        { left: { ...grip(vAdd(top, vScale(pull, -lift)), vScale(OUT, -1), [0, 1, 0], "grip"), phase: "hold the cord" }, right: { ...grip(tip, vScale(OUT, -1), [0, on("cordB") >= 1 ? -1 : 1, 0], on("cordB") >= 1 ? "grip" : "clip"), phase: on("cordB") >= 1 ? "tie the master point" : "clip the cord" } },
         up,
       );
       return m;
@@ -250,7 +276,7 @@ export function belayRig(id: BelayId): BelayRig {
 
     if (on("locker") <= 0) return m;
     const { strand, gate } = hookOver("hms", clamp((on("locker") - 0.45) / 0.55));
-    const spot = atKnot(turned, seat);
+    const spot = atKnot(turned, seat, lift);
     const body = frameAt(vSub(spot, turned.turn(strand)), turned.pose.orientation);
     const off = bring(hip, body.pose.position, on("locker") / 0.45);
     const here = frameAt(vAdd(body.pose.position, off), turned.pose.orientation);

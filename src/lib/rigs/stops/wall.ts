@@ -4,7 +4,7 @@ import { camSize, camDims } from "@/lib/gear/cam";
 import { ROPE_RADIUS, alpineDraw, sportDraw } from "@/lib/gear/draw";
 import { HEX_CORD, hexSize } from "@/lib/gear/hex";
 import { ICE_SCREW, iceScrewPoints, iceScrewSize } from "@/lib/gear/iceScrew";
-import { DEG, easeInOut, lerp, quatAxisAngle, quatFromBasis, quatMul, quatRotate, smoothstep, vAdd, vCross, vDot, vLerp, vNorm, vScale, vSub } from "@/lib/gear/math";
+import { DEG, clamp, easeInOut, lerp, quatAxisAngle, quatFromBasis, quatMul, quatRotate, smoothstep, vAdd, vCross, vDot, vLerp, vNorm, vScale, vSub } from "@/lib/gear/math";
 import { nutPoints, nutSize } from "@/lib/gear/nut";
 import { CLIP_PHASES, camPlacement, iceScrewPlacement, nutPlacement, ropeClip } from "@/lib/gear/placements";
 import { hexPlacement } from "@/lib/gear/hex";
@@ -17,6 +17,7 @@ import { getFace } from "@/lib/scene/climbView";
 import { onStage, wallRise, wallSetback } from "@/lib/scene/face";
 import { frameAt, type Frame, type ItemSpec, type ItemState, type StrandSpec, type StrandState } from "../model";
 import { resample } from "./common";
+import { type Hang, type Webbing, about, hangs, limp, swung } from "./soft";
 
 /** The crack that the pitches follow. */
 export const MAIN = 1;
@@ -231,12 +232,23 @@ export type DrawKind = "sport" | "alpine" | "twisted";
 export interface Runner {
   items: Record<string, ItemSpec>;
   strands: Record<string, StrandSpec>;
-  /** `t` 0 to 1: its top carabiner goes onto the piece. `ropeGate`: of the other one. */
-  at(t: number, ropeGate: number, off: Vec3): { items: Record<string, ItemState>; strands: Record<string, StrandState>; grips: Grips };
-  /** The rope-end carabiner once it hangs: its frame, and the rope's seat in it. */
+  /** `t` 0 to 1: its top carabiner goes onto the piece. `ropeGate`: of the other one. `low`: that one's frame, and the rope's seat in it. */
+  at(t: number, ropeGate: number, off: Vec3, hang: Hang): { items: Record<string, ItemState>; strands: Record<string, StrandState>; grips: Grips; low: Low };
+  /** How it hangs all through a stop: see soft.ts. */
+  hangs(drive: (progress: number) => { t: number; off: Vec3; push: number; slack: number }): (progress: number) => Hang;
+  /** The rope-end carabiner once it hangs. */
   biner: Frame;
   seat: Vec3;
 }
+export interface Low {
+  biner: Frame;
+  seat: Vec3;
+}
+
+/** The dogbone is stiff, and sewn together between its ends: it bends a little, as one. */
+const DOGBONE: Webbing = { give: 0.0007, bow: [[1, 0.25, 1], [1, 0.25, 1]], twist: 0 };
+/** Thin tape has no stiffness to speak of: one strand holds the carabiner up and the rest stand apart. */
+const LIMP: Webbing = { give: 0.0045, bow: [[1.25, 0.6, 0.8], [0.9, -0.95, 0.3], [0.5, 0.3, 0.95], [1.05, 0.85, 0.5], [0.12, -0.5, 0.6], [0.8, -0.7, 0.7]], twist: 0.5 };
 
 /**
  * A draw hanging from a piece: plumb, or as far off plumb as the rock under it
@@ -270,27 +282,50 @@ export function hangDraw(name: string, kind: DrawKind, piece: Pick<Placed, "clip
   const top: Pose = { position: quatRotate(quatAxisAngle([0, 1, 0], twist), d.top.position), orientation: quatMul(quatAxisAngle([0, 1, 0], twist), d.top.orientation) };
   const flip = top.orientation;
   const turned = (p: Vec3): Quat => quatAxisAngle([0, 1, 0], twist * smoothstep(d.lowerRod[1] + 0.015, d.upperRod[1] - 0.015, p[1]));
-  const sling = twist ? resample([...d.sling, d.sling[0]], 97).slice(0, -1) : [];
-  const keeper = twist ? resample(d.sling.filter((p) => p[1] < d.lowerRod[1] + 0.012), 24) : [];
+  const loop = resample([...d.sling, d.sling[0]], kind === "alpine" ? 193 : 97).slice(0, -1);
+  const keeper = kind === "alpine" ? [] : resample(d.sling.filter((p) => p[1] < d.lowerRod[1] + 0.012), 24);
   const biner = frameAt(...Object.values(all.place(d.bottom)) as [Vec3, Quat]);
   const seated = quatRotate(flip, intoBasket(1, piece.radius).strand);
+  const side = vCross([0, 1, 0], out), soft = kind === "alpine" ? LIMP : DOGBONE;
+  const web: Webbing = { ...soft, bow: soft.bow.map(([a, x, z]) => [a, x, gate < 0 ? -z : z]) };
+  const upper: Vec3 = quatRotate(quatAxisAngle([0, 1, 0], twist), d.upperRod);
+  // The piece stays: the draw moves the other way.
+  const from = (t: number, off: Vec3): Vec3 => vAdd(vAdd(origin, off), all.turn(vSub(seated, quatRotate(flip, intoBasket(t, piece.radius).strand))));
+  const ends = kind === "alpine" ? { gate: "wire", color: "#D8A52E" } as const : null;
   return {
-    items: twist
-      ? { [`${name}Top`]: { kind: "carabiner", biner: "offset-d", gate: "straight" }, [`${name}Bottom`]: { kind: "carabiner", biner: "offset-d", gate: "bent", color: "#2E6CB5", gateColor: "#B8BCC1" } }
-      : { [name]: kind === "alpine" ? { kind: "alpine-draw", extend: 0 } : { kind: "sport-draw" } },
-    strands: twist ? { [`${name}Sling`]: { look: "dogbone", closed: true }, [`${name}Keeper`]: { look: "keeper" } } : {},
-    at(t, ropeGate, off) {
-      const { strand, gate: open } = intoBasket(t, piece.radius);
-      // The piece stays: the draw moves the other way.
-      const shift = vAdd(off, all.turn(vSub(seated, quatRotate(flip, strand))));
-      const f = frameAt(vAdd(origin, shift), turn);
-      const flat = (points: readonly Vec3[]) => ({ points: points.map((p) => f.point(quatRotate(turned(p), p))), across: points.map((p) => f.turn(quatRotate(turned(p), [1, 0, 0]))) });
+    items: {
+      [`${name}Top`]: { kind: "carabiner", biner: "offset-d", ...(ends ?? { gate: "straight" }) },
+      [`${name}Bottom`]: { kind: "carabiner", biner: "offset-d", ...(ends ?? { gate: "bent", color: "#2E6CB5", gateColor: "#B8BCC1" }) },
+    },
+    strands: { [`${name}Sling`]: { look: kind === "alpine" ? "alpine" : "dogbone", closed: true }, ...(keeper.length && { [`${name}Keeper`]: { look: "keeper" as const } }) },
+    hangs: (drive) =>
+      hangs((p) => {
+        const { t, off, push, slack } = drive(p);
+        return { from: from(t, off), push: [push, 0], slack };
+      }, { length: -low, side, out }),
+    at(t, ropeGate, off, hang) {
+      const open = intoBasket(t, piece.radius).gate;
+      const at = from(t, off), f = frameAt(at, turn);
+      // The hand holds the top one: only once it is let go does that swing too.
+      const free = smoothstep(0.75, 1, t);
+      const held = swung([hang.swing[0] * free, hang.swing[1] * free], side, out), all = swung(hang.swing, side, out);
+      const pivot = about(f.point(upper), at, held);
+      const g = frameAt(pivot, quatMul(all, turn));
+      const point = (p: Vec3) => g.point(vSub(p, upper));
+      const topAt = f.place(top);
+      const { points, turned: twisted } = limp(loop, d.upperRod[1], d.lowerRod[1], web, hang.slack);
+      const flat = (points: readonly Vec3[], by?: readonly number[]) => ({
+        points: points.map((p) => point(quatRotate(turned(p), p))),
+        across: points.map((p, i) => g.turn(quatRotate(turned(p), [Math.cos(by?.[i] ?? 0), 0, -Math.sin(by?.[i] ?? 0)]))),
+      });
+      // The lower one hangs from the end of the sling, by its own weight.
+      const up: Vec3 = [0, web.give * hang.slack, 0], bar = point(vAdd(d.lowerRod, up)), tip = swung(hang.tip, side, out);
+      const b = frameAt(about(point(vAdd(d.bottom.position, up)), bar, tip), quatMul(tip, quatMul(g.pose.orientation, d.bottom.orientation)));
       return {
-        items: twist
-          ? { [`${name}Top`]: { pose: f.place(top), params: [open, 0] }, [`${name}Bottom`]: { pose: f.place(d.bottom), params: [ropeGate, 0] } }
-          : { [name]: { pose: f.pose, params: [open, ropeGate] } },
-        strands: twist ? { [`${name}Sling`]: flat(sling), [`${name}Keeper`]: flat(keeper) } : {},
+        items: { [`${name}Top`]: { pose: { position: about(topAt.position, at, held), orientation: quatMul(held, topAt.orientation) }, params: [open, 0] }, [`${name}Bottom`]: { pose: b.pose, params: [ropeGate, 0] } },
+        strands: { [`${name}Sling`]: flat(points, twisted), ...(keeper.length && { [`${name}Keeper`]: flat(keeper.map((p) => vAdd(p, up))) }) },
         grips: t >= 1 ? {} : { right: { ...grip(vAdd(f.point(vAdd(top.position, [0, -0.02, 0])), vScale(out, 0.012)), vScale(out, -1), [0, 1, 0], "clip"), phase: "clip the draw" } },
+        low: { biner: b, seat: b.point(intoBasket(1, ROPE_RADIUS).strand) },
       };
     },
     biner,
@@ -298,28 +333,46 @@ export function hangDraw(name: string, kind: DrawKind, piece: Pick<Placed, "clip
   };
 }
 
+/** The moments of clipping the rope: the hand comes up with it, in through the gate, and it is let go. */
+const CLIP = { up: 0.45, in: 0.35 } as const;
+export const clipGate = (t: number): number => (t > 0 ? intoBasket(clamp((t - CLIP.up) / CLIP.in), ROPE_RADIUS).gate : 0);
+/** How the rope works on what it is clipped into: how far the hand pushes it over, against the gate, and how slack that leaves it. */
+export function clipLoad(t: number): { push: number; slack: number } {
+  const k = (t - CLIP.up) / CLIP.in;
+  const press = smoothstep(0, 0.35, k) * smoothstep(0.75, 0.5, k);
+  return { push: 0.16 * press, slack: (1 + 0.6 * press) * smoothstep(0.92, 0.8, t) };
+}
+
 /**
  * The rope being clipped, `t` 0 to 1: up from the harness, in through the
  * gate, over the basket. Its lower side comes from behind the carabiner, from
  * the wall and the second; the leader's side leaves in front. `ends`: three
  * points of each side as it comes to lie, where that is not down the wall.
+ * `second`: where it comes from, where that is not from straight below.
  */
-export function clipRope(t: number, { biner, seat }: Pick<Runner, "biner" | "seat">, hip: Vec3, out: Vec3, room: (p: Vec3) => number, ends?: { back: readonly Vec3[]; front: readonly Vec3[] }): { points: Vec3[]; gate: number; grips: Grips; ropeIn: Vec3; ropeOut: Vec3 } {
-  const lift = easeInOut(t / 0.45), k = (t - 0.45) / 0.35;
-  const { strand, gate } = intoBasket(Math.min(1, Math.max(0, k)), ROPE_RADIUS);
+export function clipRope(t: number, { biner, seat }: Low, hip: Vec3, out: Vec3, room: (p: Vec3) => number, { ends, second }: { ends?: { back: readonly Vec3[]; front: readonly Vec3[] }; second?: Vec3 } = {}): { points: Vec3[]; gate: number; grips: Grips; ropeIn: Vec3; ropeOut: Vec3 } {
+  const lift = easeInOut(t / CLIP.up), k = (t - CLIP.up) / CLIP.in;
+  const { strand, gate } = intoBasket(clamp(k), ROPE_RADIUS);
   const there = biner.point(strand);
   const s = k < 0 ? vAdd(vLerp(hip, there, lift), vScale(out, 0.05 * Math.sin(Math.PI * lift))) : there;
   const settle = easeInOut((t - 0.8) / 0.2);
-  // Down the rock from the carabiner: against it where it bulges.
-  const down = (y: number, z: number): Vec3 => {
-    const p = vAdd(seat, vAdd([0, y, 0], vScale(out, z)));
+  // The second's side: down the rock from the carabiner, against it where it bulges.
+  const from = second ? vNorm(vAdd(vNorm(vSub(second, seat)), [0, -0.25, 0])) : ([0, -1, 0] as Vec3);
+  const down = (far: number, z: number): Vec3 => {
+    const p = vAdd(vAdd(seat, vScale(from, far)), vScale(out, z));
     return vAdd(p, vScale(out, Math.max(0, ROPE_RADIUS + 0.002 - room(p))));
   };
-  const behind = ends ? [...ends.back] : [down(-0.17, -0.02), down(-0.085, -0.016), down(-0.014, -0.0125)];
-  const front = ends ? [...ends.front] : [vAdd(seat, vAdd([0, -0.001, 0], vScale(out, 0.0125))), vAdd(seat, vAdd([0, -0.016, 0], vScale(out, 0.03))), vAdd(seat, vAdd([0, -0.045, 0], vScale(out, 0.05)))];
+  const behind = ends ? [...ends.back] : [down(0.13, -0.02), down(0.07, -0.016), vAdd(seat, vAdd([0, -0.014, 0], vScale(out, -0.0125)))];
+  // The leader's side leaves in front, then falls away to the harness.
+  const leaves = (p: Vec3, near: number): Vec3[] => {
+    const way = vNorm(vAdd(vNorm(vSub(hip, p)), [0, -0.35, 0]));
+    const off = vAdd(p, vScale(out, 0.0135));
+    return [vAdd(off, [0, -0.012 * near, 0]), vAdd(vAdd(off, vScale(out, 0.007)), vScale(way, 0.045)), vAdd(vAdd(off, vScale(out, 0.007)), vScale(way, 0.095))];
+  };
+  const front = ends ? [...ends.front] : leaves(seat, 0.1);
   // While it is in the hand it hangs from it, a bight.
   const loose = (x: number, y: number, z: number): Vec3 => vAdd(s, vAdd([x, y, 0], vScale(out, z)));
-  const held = [loose(0, -0.17, -0.03), loose(0, -0.09, -0.024), loose(0, -0.014, -0.0135), s, loose(0, -0.012, 0.0135), loose(0, -0.05, 0.03), loose(0, -0.1, 0.045)];
+  const held = [loose(0, -0.17, -0.03), loose(0, -0.09, -0.024), loose(0, -0.014, -0.0135), s, ...leaves(s, 1)];
   const ended = [...behind, seat, ...front];
   const points = catmullRom(held.map((p, i) => vLerp(p, ended[i], settle)), 49);
   const letting = t >= 0.92;

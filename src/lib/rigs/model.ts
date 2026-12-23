@@ -25,7 +25,7 @@ export type ItemSpec =
   | { kind: "stitch"; length: number };
 
 /** What a strand is made of: section and colour are the renderer's. */
-export type StrandLook = "rope" | "cord" | "dyneema" | "dogbone" | "keeper" | "hex-cord" | "hex-tack" | "tricam-strap" | "tricam-eye";
+export type StrandLook = "rope" | "cord" | "dyneema" | "alpine" | "dogbone" | "keeper" | "hex-cord" | "hex-tack" | "tricam-strap" | "tricam-eye";
 export interface StrandSpec {
   look: StrandLook;
   closed?: boolean;
