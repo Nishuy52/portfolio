@@ -11,12 +11,13 @@
  */
 
 import { Euler, Quaternion, Vector3 } from "three";
+import type { GripPoint } from "@/lib/gear";
 import type { SampleRig, StopId } from "@/lib/rigs/contract";
 import type { Journey } from "@/lib/scene/journey";
 import { type ToolHold, arriveOnHold, leaveHold, mixPose, toolOnHold } from "../climb";
 import { ELBOW_AT } from "../geometry";
 import { fromGripPoint, handFacing } from "../grips";
-import { type ArmSpec, DEFAULT_ARM, type HandPlacement, placeHand } from "../ik";
+import { type ArmSpec, DEFAULT_ARM, type GripTarget, type HandPlacement, placeHand } from "../ik";
 import { type PoseSample, blendPoses, easeInOut, getPose } from "../poses";
 import type { Side } from "../skeleton";
 import { type RigidPose, handOnTool } from "../tool";
@@ -284,10 +285,26 @@ export function spansOf(rig: SampleRig, id: StopId): Spans | null {
   return spans;
 }
 
-function gripAt(rig: SampleRig, id: StopId, side: Side, p: number, eye: Vector3): Pick<Held, "position" | "quaternion" | "pose"> | null {
+/** On the Munter each hand comes from its own side, thumb up, with the
+ *  fingertips on its strand and the palm outside: never between the eye and
+ *  the hitch. In the frame of the shoulders, right hand. While it ties, the
+ *  right hand turns as the rig has it. */
+const ON_STRAND = handFacing(V(-0.8, 0, 0.6), V(-0.6, 0.18, -0.78));
+const ON_SLEEVE = handFacing(V(-0.75, 0.1, -0.65), V(-0.45, 0.85, -0.3));
+const TYING = ["clip", "reach", "loop", "turn", "clipLoop"];
+const MUNTER = [...TYING, "dress", "lock", "flip", "flipBack", "ready", "takeIn"];
+
+function heldAt(id: StopId, grip: GripPoint, side: Side, body: Quaternion): GripTarget {
+  const target = fromGripPoint(grip, { side });
+  if (id !== "last-belay" || !MUNTER.includes(grip.phase) || (side === "right" && TYING.includes(grip.phase))) return target;
+  const locks = side === "right" && grip.phase === "lock";
+  return { ...target, quaternion: body.clone().multiply(mirrored(locks ? ON_SLEEVE : ON_STRAND, side)), pose: locks ? "sleeveTwist" : "slingPinch" };
+}
+
+function gripAt(rig: SampleRig, id: StopId, side: Side, p: number, { eye, body }: Now): Pick<Held, "position" | "quaternion" | "pose"> | null {
   const grip = rig(id, p).grips[side];
   if (!grip) return null;
-  const target = fromGripPoint(grip, { side });
+  const target = heldAt(id, grip, side, body);
   // The rig names a pose for each phase, and turns the hand quickly: the
   // fingers and the wrist go from one to the next over a little of the stop.
   let pose = getPose(target.pose);
@@ -296,7 +313,7 @@ function gripAt(rig: SampleRig, id: StopId, side: Side, p: number, eye: Vector3)
     for (const q of [p - k * FINGERS, p + k * FINGERS]) {
       const near = rig(id, clamp01(q)).grips[side];
       if (!near) continue;
-      const next = fromGripPoint(near, { side });
+      const next = heldAt(id, near, side, body);
       const share = q < p ? 1 / (2 * k) : 1 / (2 * k + 1);
       pose = blendPoses(pose, getPose(next.pose), share);
       quaternion.slerp(next.quaternion, share);
@@ -316,7 +333,7 @@ export function progressAt(j: Moment["journey"], stop: StopId | null, stopProgre
 
 /** The hand at the gear, with how much of the way there it is. */
 function atGear(m: Moment, plan: HandsPlan, s: number, now: Now): { grip: Pick<Held, "position" | "quaternion" | "pose">; share: number } | null {
-  const { side, eye } = now;
+  const { side } = now;
   const stop = stopNear(plan, s);
   if (!stop) return null;
   const spans = spansOf(m.rig, stop.id)?.[side];
@@ -339,7 +356,7 @@ function atGear(m: Moment, plan: HandsPlan, s: number, now: Now): { grip: Pick<H
     const next = spans[i + 1];
     if (p > b && next && p < next[0] && next[0] - b < 2 * HAND_OVER) {
       // Straight on to the next thing it holds.
-      const [g, h] = [gripAt(m.rig, stop.id, side, b, eye), gripAt(m.rig, stop.id, side, next[0], eye)];
+      const [g, h] = [gripAt(m.rig, stop.id, side, b, now), gripAt(m.rig, stop.id, side, next[0], now)];
       if (!g || !h) return null;
       const u = ease(p, b, next[0]);
       return { grip: { position: g.position.lerp(h.position, u), quaternion: g.quaternion.slerp(h.quaternion, u), pose: blendPoses(g.pose, h.pose, u) }, share: 1 };
@@ -348,7 +365,7 @@ function atGear(m: Moment, plan: HandsPlan, s: number, now: Now): { grip: Pick<H
     else if (p > b && p < b + HAND_OVER) [from, share] = [b, ease(p, b + HAND_OVER, b)];
     if (share > 0) break;
   }
-  const grip = gripAt(m.rig, stop.id, side, from, eye);
+  const grip = gripAt(m.rig, stop.id, side, from, now);
   return grip && share > 0 ? { grip, share: share * before * after * easeInOut(m.ready?.(stop.id) ?? 1) } : null;
 }
 
