@@ -145,12 +145,13 @@ function heapBy({ eye, heading, leaning }: Pick<Journey, "eye" | "heading" | "le
   return piled;
 }
 
-/** From the knot to the heap, and the heap itself as far as it has grown. */
-function slackAtBelay(journey: Pick<Journey, "eye" | "heading" | "leaning" | "second">): Vec3[] {
+/** From the knot to the heap, and the heap itself as far as it has grown:
+ *  by `pulled` metres while the anchor is built, and as the second comes. */
+function slackAtBelay(journey: Pick<Journey, "eye" | "heading" | "leaning" | "second">, pulled: number): Vec3[] {
   const { line, long } = heapBy(journey);
   const { from, to } = SECOND_WAY;
   const taken = journey.second === null ? 0 : takenIn((journey.second - from) / (to - from), to - from);
-  const lying = partOf(line, Math.min(long, HEAP.before + taken), 150);
+  const lying = partOf(line, Math.min(long, HEAP.before + pulled + taken), 150);
   return [...onLedge(tieInOf(journey), lying[0], 0.12, 18).slice(0, -1), ...lying];
 }
 const onLedge = (a: Vec3, b: Vec3, slack: number, n: number) => ropeAcross(a, b, n, slack, (x, z) => getRidge().topAt(x, z) + 0.004);
@@ -167,9 +168,10 @@ export function belayHands({ eye, heading }: Pick<Journey, "eye" | "heading">): 
  * The rope between the rigs, one run of points for each stretch, each from
  * the leader's side on. `rigs`: the stops the leader has reached on the
  * ground they are on (on the glacier, the bolt below it), the newest first.
- * `belaying`: the newest is the last belay.
+ * `belaying`: the newest is the last belay, where `pulled` metres have gone
+ * through the hitch so far.
  */
-export function leaderRope(journey: Pick<Journey, "eye" | "heading" | "leaning" | "ground" | "along" | "second">, rigs: readonly Through[], belaying = false, seen: Seen = EVERYTHING): Vec3[][] {
+export function leaderRope(journey: Pick<Journey, "eye" | "heading" | "leaning" | "ground" | "along" | "second">, rigs: readonly Through[], belaying = false, seen: Seen = EVERYTHING, pulled = 0): Vec3[][] {
   const knot = tieInOf(journey);
   const upright = tieInOf(journey, 0);
   // Older ones are out of sight.
@@ -209,13 +211,19 @@ export function leaderRope(journey: Pick<Journey, "eye" | "heading" | "leaning" 
       if (journey.second !== null) {
         // The second's own rope takes over at the hitch (second.ts).
         if (!ropeOut) return [];
-        const own = slackAtBelay(journey);
+        const own = slackAtBelay(journey, pulled);
         const { brake } = belayHands(journey);
         return [[...own, ...onLedge(own[own.length - 1], brake, 0.1, 16).slice(1), ...hangRope(brake, [...ropeOut], distance(brake, [...ropeOut]) + 0.05, { points: 14 }).slice(1)]];
       }
-      const own = slackAtBelay(journey);
+      const own = slackAtBelay(journey, pulled);
       const top = own[own.length - 1];
-      if (ropeOut && ropeIn) return [[...own, ...onLedge(top, [...ropeOut], 0.14, 29).slice(1)], ...down([...ropeIn], near.slice(1), start, seen, (a, b) => crest(a, b, false))];
+      if (ropeOut && ropeIn) {
+        // The strand to the second goes back past the leader's side.
+        const [hip] = belayHands({ ...journey, eye: journey.eye.map((v, i) => v - journey.leaning[i]) as Vec3 }).load;
+        const [back, ...rest] = down(hip, near.slice(1), start, EVERYTHING, (a, b) => crest(a, b, false));
+        const load = [...hangRope([...ropeIn], hip, distance([...ropeIn], hip) + 0.03, { points: 14 }), ...back.slice(1)];
+        return [[...own, ...onLedge(top, [...ropeOut], 0.14, 29).slice(1)], load, ...rest];
+      }
       // Before the hitch is tied it runs on from the heap to the last piece.
       const [first, ...rest] = down(top, near.slice(1), start, EVERYTHING, (a, b) => crest(a, b, false));
       return [[...own, ...first.slice(1)], ...rest];

@@ -166,6 +166,8 @@ export function scheduleOf(layout: RouteLayout): Schedule {
   /** The first piece of a pitch, the climb on, and the anchor at its top; the
    *  view turns out to the card when that is done. */
   const PITCH = [0.5, 0.3, 1.05];
+  /** The first belay takes its time: every step of it can be followed. */
+  const FIRST_PITCH = [0.5, 0.3, 1.5];
   /** On ice the swings of the tools have to be seen. */
   const ICE_PITCH = [0.5, 0.9, 1.05];
   const pitchTo = (piece: WallSiteId, belay: WallSiteId, from: number, [p1, b0, b1]: number[]) => {
@@ -174,7 +176,7 @@ export function scheduleOf(layout: RouteLayout): Schedule {
   };
 
   const inStart = Math.max(layout.cards.base.bottom, 0.02 * sc);
-  const [inEnd, p1, ...firstPitch] = steps(inStart, cards.p1.out, 2.94, 0.08, ...PITCH);
+  const [inEnd, p1, ...firstPitch] = steps(inStart, cards.p1.out, 2.94, 0.08, ...FIRST_PITCH);
   const flyIn = [inStart, Math.max(inStart + 0.05 * sc, inEnd)] as const;
   pitchTo("p1-protection", "p1-belay", p1, firstPitch);
   const [p2, ...secondPitch] = steps(cards.p1.back, cards.p2.out, 0.06, ...PITCH);
@@ -714,9 +716,23 @@ function stageOrigin(end: boolean, trail: Trail): Vec3 {
  *  shrinks evenly in log space down to about `soft`, then the camera glides
  *  in. At `swap` the back of the helmet covers the frame. */
 const THROUGH = { soft: 0.11, swap: 0.25, near: 0.022 } as const;
-/** The climber, and the ground around them, come in as full drawings over
- *  these distances, metres. */
-const CLOSE_UP = { climber: [52, 34], ground: [46, 13] } as const;
+/** Where the full drawings come in and go, by distance in metres. On the way
+ *  in the wall is all there before the people are; on the way out they stay
+ *  until they are quite small, and the rock they stand on with them. */
+const CLOSE_UP: Record<"in" | "out", { climber: readonly [number, number]; ground: readonly [number, number] }> = {
+  in: { climber: [26, 20], ground: [70, 28] },
+  out: { climber: [92, 78], ground: [104, 88] },
+};
+/** Beyond that the climber is an icon, and larger than life so that it can
+ *  still be seen: it grows by this power of the distance. */
+const ICON = { in: 0.55, out: 0.85 } as const;
+
+/** Size of the icon for its true size, from this far away. It is 1 where the
+ *  drawn climber takes over. */
+export function iconScale(metres: number, end: boolean): number {
+  const way = end ? "out" : "in";
+  return Math.max(1, metres / CLOSE_UP[way].climber[0]) ** ICON[way];
+}
 
 /** Distance from the climber's eye, metres, at `t` of the move in. */
 export function closingIn(t: number, from: number): number {
@@ -736,6 +752,7 @@ export function cameraPoseAt(j: Journey, trail: Trail, view: Viewport): CameraPo
   };
 
   const end = j.frame === "end";
+  const takeover = CLOSE_UP[end ? "out" : "in"];
   const stage = stageOrigin(end, trail);
   const turned = turnFor(view, j.ground);
   const yaw = turned.yaw * j.turn + j.aside + j.heading;
@@ -756,7 +773,7 @@ export function cameraPoseAt(j: Journey, trail: Trail, view: Viewport): CameraPo
   const position = target.map((v, i) => v + dir[i] * distance) as Vec3;
   const patch = end
     ? { centre: [eye[0], eye[1] - 1.2 * STAGE_SCALE, eye[2]] as Vec3, size: Array(3).fill(STAGE_SCALE * lerp(8, 45, smoothstep(7, 0.6, metres))) as Vec3 }
-    : { centre: [eye[0], stage[1] + 2.3 * STAGE_SCALE, stage[2]] as Vec3, size: [1, 1, 1.3].map((v) => v * STAGE_SCALE * lerp(5, 19, smoothstep(34, 7, metres))) as Vec3 };
+    : { centre: [eye[0], stage[1] + 2.3 * STAGE_SCALE, stage[2]] as Vec3, size: [1, 1, 1.3].map((v) => v * STAGE_SCALE * lerp(5, 19, smoothstep(64, 24, metres))) as Vec3 };
   return {
     position,
     target: position.map((v, i) => v - dir[i] * 10) as Vec3,
@@ -766,10 +783,10 @@ export function cameraPoseAt(j: Journey, trail: Trail, view: Viewport): CameraPo
     distance,
     stage,
     wide: !inside,
-    stageAlpha: j.frame === "progression" ? 0 : inside ? 1 : smoothstep(...CLOSE_UP.ground, metres),
+    stageAlpha: j.frame === "progression" ? 0 : inside ? 1 : smoothstep(...takeover.ground, metres),
     patch: inside ? null : patch,
     // Their arms are the last to go: the reader's own hands take over.
-    climber: j.frame === "progression" || t <= 0 || t >= 1 ? 0 : smoothstep(...CLOSE_UP.climber, metres) * smoothstep(0.004, 0.06, metres),
+    climber: j.frame === "progression" || t <= 0 || t >= 1 ? 0 : smoothstep(...takeover.climber, metres) * smoothstep(0.004, 0.06, metres),
     climberAt: standAt(end),
     climberFacing: end ? RIDGE_HEADING : 0,
     yaw,

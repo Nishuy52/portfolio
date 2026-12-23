@@ -5,11 +5,11 @@ import { useFrame, useThree } from "@react-three/fiber";
 import { type BufferAttribute, type BufferGeometry, type Group, Vector3 } from "three";
 import { CLIMBER_HEIGHT } from "@/lib/scene/climberModel";
 import type { Draftsman } from "@/lib/scene/draftsman";
-import { type Vec3, lerp, smoothstep } from "@/lib/scene/math";
+import type { Vec3 } from "@/lib/scene/math";
 import type { Drawing } from "@/lib/scene/scenery";
 import type { ScramblePath } from "@/lib/scene/placements";
 import { type SecondRig, posable, poseSecond, secondAt } from "@/lib/scene/second";
-import { type SceneUniforms, createOutlineMaterial, createStrokeGeometry, createStrokeMaterial, createSurfaceGeometry, createWashMaterial } from "./materials";
+import { type SceneUniforms, outlineShare, createOutlineMaterial, createStrokeGeometry, createStrokeMaterial, createSurfaceGeometry, createWashMaterial } from "./materials";
 
 const at = new Vector3();
 const scale = new Vector3();
@@ -78,7 +78,7 @@ export function SecondClimber({ draftsman, uniforms, outlinePx, view, order = 17
     const { position } = now.path.at(now.progress * now.path.length);
     const away = group.current!.localToWorld(at.set(...position)).distanceTo(camera.position);
     const tall = (CLIMBER_HEIGHT * group.current!.getWorldScale(scale).y * camera.projectionMatrix.elements[5] * size.height) / (2 * away);
-    live.current.uDpr.value = gl.getPixelRatio() * lerp(0.3, 1, smoothstep(15, 130, tall));
+    live.current.uDpr.value = gl.getPixelRatio() * outlineShare(tall);
     const key = [now.progress.toFixed(5), now.still, ...[...now.ropeTo, ...(now.past ?? []).flat()].map((v) => v.toFixed(3))].join();
     if (key === posed.current) return;
     posed.current = key;

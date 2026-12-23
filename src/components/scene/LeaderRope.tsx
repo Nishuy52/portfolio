@@ -10,7 +10,7 @@ import { distance } from "@/lib/scene/figureKit";
 import { ROPE_RADIUS, type Seen, leaderRope, tieInOf } from "@/lib/scene/leaderRope";
 import type { Vec3 } from "@/lib/scene/math";
 import { longOf } from "@/lib/scene/tautRope";
-import { sampleRig } from "./mounts";
+import { ropeTaken, sampleRig } from "./mounts";
 
 /** The most stretches there are at once (leaderRope). */
 const RUNS = 5;
@@ -90,7 +90,7 @@ export function LeaderRope({ lively }: { lively: boolean }) {
     frustum.setFromProjectionMatrix(stage);
     const seen: Seen = (line, stray) => line.some((p) => frustum.intersectsSphere(ball.set(ball.center.set(...p), stray)));
     const belaying = stops.passed[0] === "last-belay";
-    const drawn = leaderRope(journey, rigs, belaying, seen);
+    const drawn = leaderRope(journey, rigs, belaying, seen, belaying ? ropeTaken("last-belay", stops.progress["last-belay"] ?? 0) : 0);
 
     const swaying = lively && inside && !belaying && !!drawn[0]?.length && swing(tieInOf(journey), seconds);
     if (swaying) {

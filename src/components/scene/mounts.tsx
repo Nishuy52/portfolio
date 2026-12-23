@@ -10,6 +10,9 @@ import type { Journey } from "@/lib/scene/journey";
 /** No gear, so no rope through it. */
 export const sampleRig: SampleRig = () => ({ grips: {}, ropeOut: null, ropeIn: null });
 
+/** Metres of rope taken in through its hitch so far. */
+export const ropeTaken: (id: StopId, progress: number) => number = () => 0;
+
 export const loadRig: (id: StopId) => Promise<void> = async () => {};
 
 export const StopRig: (props: StopRigProps) => null = () => null;
