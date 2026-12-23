@@ -6,7 +6,7 @@ import { easeInOut, quatAxisAngle, quatMul, smoothstep, vAdd, vDot, vNorm, vScal
 import { WEBBING } from "@/lib/gear/sling";
 import type { Vec3 } from "@/lib/gear/types";
 import type { CrackFeature } from "@/lib/scene/face";
-import { getRidge, ridgePlan } from "@/lib/scene/placements";
+import { captureBoulder, getRidge, ridgePlan } from "@/lib/scene/placements";
 import type { RidgeHornFeature } from "@/lib/scene/ridge";
 import { frameAt, type Frame, type Moment, type Stop } from "../model";
 import { along, bring, finished, hipOf, moved, phasesOf } from "./common";
@@ -73,10 +73,11 @@ export function slungHorn(): Stop {
     const through = vScale(body.turn([0, 0, 1]), side > 0 ? -1 : 1);
     // Up onto what it lies on; not onto the top of the block it hangs beside.
     const ground = (p: Vec3): Vec3 => [p[0], Math.max(p[1], getRidge().heightAt(p[0], p[2]) + ROPE_RADIUS + 0.002), p[2]];
-    const out = rock.turn([0, 0, 1]), right = rock.turn([side, 0, 0]);
-    const from = (r: number, y: number, z: number) => ground(vAdd(seat, vAdd(vScale(right, r), vAdd([0, y, 0], vScale(out, z)))));
-    // From the second it lies on the ground, round to the carabiner's far side.
-    const rope = clipRope(on("rope"), { biner: body, seat }, hip, out, () => 1, { ends: { back: [from(-0.06, -0.08, 0.15), from(-0.055, -0.05, 0.05), vAdd(seat, vScale(through, -0.0125))], front: toHarness(seat, through, hip).map(ground) } });
+    const out = rock.turn([0, 0, 1]);
+    // From the second, by way of the boulder behind: along the ground, up to the carabiner's far side.
+    const back = vSub(captureBoulder().position, seat), way = vNorm([back[0], 0, back[2]]), far = vAdd(seat, vScale(through, -0.0125));
+    const from = (d: number) => ground(vAdd(far, vAdd(vScale(way, d), [0, -0.35 * d, 0])));
+    const rope = clipRope(on("rope"), { biner: body, seat }, hip, out, () => 1, { ends: { back: [from(0.2), from(0.09), vAdd(far, [0, -0.002, 0])], front: toHarness(seat, through, hip).map(ground) }, second: captureBoulder().position });
     m.strands.rope = { points: rope.points.map(ground) };
     m.items.biner = { pose: body.pose, params: [rope.gate, 0] };
     m.grips = rope.grips;
@@ -112,6 +113,7 @@ export function ridgeCam(): Stop {
     return { back: [at3(-0.03, -0.17), at3(-0.024, -0.085), at3(-0.0125, -0.014)], front: toHarness(seat, through, hip) };
   };
   const { at: phases } = phasesOf([["bring", 0.8], ["place", 7], ["fetch", 1], ["hook", 1.8], ["rope", 4.2]]);
+  const second = feature("ridge-placement-1").position as Vec3;
   const hang = runner.hangs((p) => {
     const on = phases(p), { push, slack } = clipLoad(on("rope"));
     return { t: on("hook"), off: bring(hip, cam.clip, on("fetch")), push: side * push, slack };
@@ -123,7 +125,7 @@ export function ridgeCam(): Stop {
     if (on("bring") < 1) return moved(m, bring(hip, p.grips.right?.position ?? cam.clip, on("bring")));
     if (on("fetch") <= 0) return m;
     const d = runner.at(on("hook"), clipGate(on("rope")), bring(hip, cam.clip, on("fetch")), hang(progress));
-    const rope = on("rope") > 0 ? clipRope(on("rope"), d.low, hip, through, () => 1, { ends: ends(d.low.seat) }) : null;
+    const rope = on("rope") > 0 ? clipRope(on("rope"), d.low, hip, through, () => 1, { ends: ends(d.low.seat), second }) : null;
     Object.assign(m.items, d.items);
     Object.assign(m.strands, d.strands);
     m.grips = d.grips;

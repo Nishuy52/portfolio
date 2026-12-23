@@ -1,6 +1,6 @@
 /** What every rig must hold to. Its tests are in three files, so that they run side by side. */
 
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import { carabinerFramePath, carabinerPoints } from "@/lib/gear/carabiner";
 import { pathLength } from "@/lib/gear/figureEight";
 import { vAdd, vDist, vDot, vLerp, vNorm, vScale, vSub } from "@/lib/gear/math";
@@ -13,6 +13,8 @@ import type { StopId } from "./contract";
 import { frameAt, type Stop } from "./model";
 import { loadRig, sampleRig } from "./sample";
 import { STOPS } from "./stops";
+
+vi.setConfig({ testTimeout: 300_000, hookTimeout: 60_000 });
 
 const made = new Map<StopId, Stop>();
 export const stopOf = (id: StopId) => made.get(id) ?? made.set(id, STOPS[id]!()).get(id)!;

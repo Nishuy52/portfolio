@@ -1,6 +1,6 @@
 /** What the stops share: phases, bringing things up from the harness, easing the hands from hold to hold, and lengths of rope. */
 
-import { easeInOut, lerp, phaseProgress, quatSlerp, smoothstep, spans, vAdd, vDist, vLerp, vScale, vSub } from "@/lib/gear/math";
+import { easeInOut, lerp, phaseProgress, quatAxisAngle, quatRotate, quatSlerp, smoothstep, spans, vAdd, vCross, vDist, vDot, vLen, vLerp, vNorm, vScale, vSub } from "@/lib/gear/math";
 import { lengths, pointsAt } from "@/lib/gear/taut";
 import type { GripPoint, Grips, PhaseSpan, Vec3 } from "@/lib/gear/types";
 import type { ItemState, Moment, Stop, StrandState } from "../model";

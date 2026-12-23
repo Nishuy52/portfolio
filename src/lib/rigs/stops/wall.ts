@@ -16,7 +16,7 @@ import type { Grips, Pose, Quat, Vec3 } from "@/lib/gear/types";
 import { getFace } from "@/lib/scene/climbView";
 import { onStage, wallRise, wallSetback } from "@/lib/scene/face";
 import { frameAt, type Frame, type ItemSpec, type ItemState, type StrandSpec, type StrandState } from "../model";
-import { resample } from "./common";
+import { fallingAway, resample } from "./common";
 import { type Hang, type Webbing, about, hangs, limp, swung } from "./soft";
 
 /** The crack that the pitches follow. */
@@ -392,7 +392,10 @@ export function clipRope(t: number, { biner, seat }: Low, hip: Vec3, out: Vec3, 
   const loose = (x: number, y: number, z: number): Vec3 => vAdd(s, vAdd([x, y, 0], vScale(out, z)));
   const held = [loose(0, -0.17, -0.03), loose(0, -0.09, -0.024), loose(0, -0.014, -0.0135), s, ...leaves(s, 1)];
   const ended = [...behind, seat, ...front];
-  const points = catmullRom(held.map((p, i) => vLerp(p, ended[i], settle)), 49).map((p) => vAdd(p, vScale(out, Math.max(0, ROPE_RADIUS + 0.001 - room(p)))));
+  const line = catmullRom(held.map((p, i) => vLerp(p, ended[i], settle)), 49);
+  // Its end turns to where it comes from.
+  const turned = second ? fallingAway(line.toReversed(), 0.11, second, 0.04).reverse() : line;
+  const points = turned.map((p) => vAdd(p, vScale(out, Math.max(0, ROPE_RADIUS + 0.001 - room(p)))));
   const letting = t >= 0.92;
   return {
     points,
