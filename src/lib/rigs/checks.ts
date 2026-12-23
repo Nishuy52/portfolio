@@ -49,6 +49,9 @@ export function inRidge(p: Vec3): number {
   return deep;
 }
 
+/** The same for any stop's rock. */
+export const inRock = (id: StopId, p: Vec3): number => (onRidge(id) ? inRidge(p) : inWall(p, 0));
+
 /** How far a run of points stands off the straight line between its ends. */
 export function bowOf(points: readonly Vec3[]): number {
   const [a, b] = [points[0], points[points.length - 1]], way = vNorm(vSub(b, a));
