@@ -1,0 +1,457 @@
+/**
+ * Works out what the hands hold on the way, from the real rock and ice: run
+ * by the bake (plan.test.ts), never by the page.
+ *
+ * It walks the journey and keeps two hands on holds that stay within reach.
+ * The one that will have to let go first moves next, to the hold that will
+ * serve longest; the other stays put. Nothing moves near a stop, where the
+ * hands go to the gear, and the hand on the card's side is off the rock
+ * while the view is turned to it.
+ */
+
+import { Quaternion, Vector3 } from "three";
+import { WALL_BREAK, onStage } from "@/lib/scene/face";
+import { type Journey, journeyAt, scheduleOf, turnFor } from "@/lib/scene/journey";
+import { clamp } from "@/lib/scene/math";
+import { rockAt } from "@/lib/scene/massif";
+import { walkPage } from "@/lib/scene/testPage";
+import { toolOnHold } from "../climb";
+import { handFacing } from "../grips";
+import { MAX_WRIST_BEND, wristForGrip } from "../ik";
+import { type PoseName, getPose } from "../poses";
+import type { Side } from "../skeleton";
+import { handOnTool } from "../tool";
+import type { HandsPlan, Stay } from "./plan";
+import { ON_RIDGE, routeAt, upperRoute } from "./route";
+import { JOURNEY_ARM, STOP_REACH, armFor, armNearEye, facingOf, moving, staying } from "./sample";
+import { crestAt, face, forearmDepth, gloveDepth, groundAt, shaftDepth } from "./surface";
+
+const V = (x: number, y: number, z: number) => new Vector3(x, y, z);
+const signOf = (side: Side) => (side === "right" ? 1 : -1);
+const other = (side: Side): Side => (side === "right" ? "left" : "right");
+
+/** The page it is planned on. The way of the eye hardly hangs on it. */
+const VIEW = { width: 1440, height: 900 };
+const LAYOUT = walkPage(VIEW.height).layout;
+/** Step of the walk through the journey, route metres. */
+const STEP = 0.02;
+
+interface Hold {
+  kind: "hand" | "hook" | "stick";
+  position: Vector3;
+  quaternion: Quaternion;
+  normal: Vector3;
+  lean: number;
+  pose: PoseName;
+  /** How good it is to have, in metres of reach. */
+  worth: number;
+}
+
+/* ---------- the way of the eye ---------- */
+
+/** The journey at even steps of the route. */
+function wayOf(): (s: number) => Journey {
+  const list: { s: number; j: Journey }[] = [];
+  const n = 60000;
+  for (let i = 0; i <= n; i++) {
+    const j = journeyAt(i / n, LAYOUT);
+    const s = routeAt(j);
+    if (!list.length || s >= list[list.length - 1].s + STEP / 2) list.push({ s, j });
+  }
+  return (s) => {
+    let lo = 0, hi = list.length - 1;
+    while (hi - lo > 1) {
+      const mid = (lo + hi) >> 1;
+      if (list[mid].s <= s) lo = mid;
+      else hi = mid;
+    }
+    return (s - list[lo].s < list[hi].s - s ? list[lo] : list[hi]).j;
+  };
+}
+
+/* ---------- what there is to hold ---------- */
+
+/** Rock deeper than this in a glove, or a glove in rock, is a bad hold. */
+const TOUCH = { palm: 0.006, tips: 0.016 } as const;
+
+/** A glove on a hold, eased out until it lies on the rock and not in it. */
+function seat(side: Side, at: Vector3, quaternion: Quaternion, normal: Vector3, pose: PoseName, worth: number): Hold | null {
+  const sample = getPose(pose);
+  for (let out = 0; out <= 0.036; out += 0.004) {
+    const position = at.clone().addScaledVector(normal, out);
+    const { palm, tips } = gloveDepth(wristForGrip({ position, quaternion }, sample, side), quaternion, sample, side);
+    if (palm <= TOUCH.palm && tips <= TOUCH.tips) return { kind: "hand", position, quaternion, normal, lean: 0, pose, worth: worth - out * 6 };
+  }
+  return null;
+}
+
+/** A flat hand, tipped back as far as the curl of its fingers asks. */
+function flat(side: Side, at: Vector3, quaternion: Quaternion, normal: Vector3, worth: number): Hold | null {
+  let best: Hold | null = null;
+  for (const tip of [0, 10, 20, 30]) {
+    const h = seat(side, at, quaternion.clone().multiply(new Quaternion().setFromAxisAngle(V(1, 0, 0), (tip * Math.PI) / 180)), normal, "press", worth);
+    if (h && (!best || h.worth > best.worth)) best = h;
+  }
+  return best;
+}
+
+/** Holds do not hang on who asks: each place is looked at once. */
+const memo = new Map<string, readonly Hold[]>();
+function once(key: string, make: () => (Hold | null)[]): readonly Hold[] {
+  let hit = memo.get(key);
+  if (!hit) memo.set(key, (hit = make().filter((h) => h !== null)));
+  return hit;
+}
+/** Even places from `a` to `b`, the same ones whoever asks. */
+function* grid(a: number, b: number, step: number): Generator<number> {
+  for (let i = Math.ceil(a / step); i * step <= b; i++) yield i * step;
+}
+
+const NEAR = { across: 0.62, down: 0.55, up: 0.62 } as const;
+
+/** Edges, cracks and plain rock on a wall, for a gloved hand. */
+function wallHolds(side: Side, eye: Vector3): Hold[] {
+  const lower = eye.z > -8;
+  const [rise, back] = lower ? [0, 0] : [WALL_BREAK.rise, WALL_BREAK.setback];
+  const v0 = eye.y - rise;
+  const s = signOf(side);
+  const stage = (u: number, v: number, w: number) => V(u, v + rise, w - back);
+  const upright = handFacing(V(0, 0, -1), V(s * 0.12, 1, 0));
+  const lip = (u: number, v: number, w: number, worth: number) =>
+    (["crimp", "jug"] as const).map((pose) => seat(side, stage(u, v + 0.004, w - (pose === "crimp" ? 0.006 : -0.012)), upright, V(0, 0.25, 1).normalize(), pose, worth));
+  const holds: Hold[] = [];
+  for (const e of face.edges) {
+    if (e.kind !== "hold" || Math.abs(e.position[0] - eye.x) > NEAR.across || Math.abs(e.position[1] - v0) > 0.7) continue;
+    holds.push(...once(`${side} ${e.id}`, () => lip(...e.position, 0.5)));
+  }
+  const [u0, u1] = side === "right" ? [eye.x - 0.1, eye.x + NEAR.across] : [eye.x - NEAR.across, eye.x + 0.1];
+  for (const v of grid(v0 - NEAR.down, Math.min(v0 + NEAR.up, lower ? 17.35 : 32.9), 0.05))
+    for (const u of grid(u0, u1, 0.06))
+      holds.push(
+        ...once(`${side} ${lower} ${u.toFixed(2)} ${v.toFixed(2)}`, () => {
+          if (face.iceThicknessAt(u, v) > 0.01 || face.snowAt(u, v) > 0) return [];
+          // Steps between the blocks of the wall are edges too.
+          const [below, above] = [face.hullHeightAt(u, v - 0.025), face.hullHeightAt(u, v + 0.02)];
+          if (below - above > 0.022) return lip(u, v, below, 0.25);
+          if (Math.round(v / 0.05) % 2 || Math.abs(below - above) > 0.012) return [];
+          const n = V(...face.normalAt(u, v));
+          return [flat(side, stage(u, v, face.hullHeightAt(u, v)).addScaledVector(n, 0.004), handFacing(n.clone().negate(), V(s * 0.12, 1, 0)), n, -0.3)];
+        }),
+      );
+  // The crack: a hand goes in thumb up where it is wide enough.
+  for (const v of grid(v0 - NEAR.down, v0 + NEAR.up, 0.1))
+    holds.push(
+      ...once(`${side} jam ${v.toFixed(1)}`, () => {
+        const c = face.crackAt(1, v);
+        if (c.width < 0.046 || c.width > 0.09) return [];
+        const quaternion = handFacing(V(-s, 0, 0), V(0, 0.4, -1));
+        const position = stage(c.u, v, face.hullHeightAt(c.u, v) - 0.012);
+        const sample = getPose("handJam");
+        const { palm, tips } = gloveDepth(wristForGrip({ position, quaternion }, sample, side), quaternion, sample, side, false);
+        // The rock presses on both sides of it: that is how it holds.
+        return palm < 0.03 && tips < 0.03 ? [{ kind: "hand", position, quaternion, normal: V(0, 0, 1), lean: 0, pose: "handJam", worth: 0.4 }] : [];
+      }),
+    );
+  return holds;
+}
+
+/** Rock to put a palm on: on the scramble, over an edge, along the crest. */
+function topHolds(side: Side, eye: Vector3, heading: number, zone: "ground" | "crest"): Hold[] {
+  const s = signOf(side);
+  const height = zone === "ground" ? groundAt : crestAt;
+  const turned = Math.round(heading / 0.2) * 0.2;
+  const ahead = V(-Math.sin(turned), 0, -Math.cos(turned)), right = V(Math.cos(turned), 0, -Math.sin(turned));
+  const holds: Hold[] = [];
+  for (const x of grid(eye.x - 1, eye.x + 1, 0.07))
+    for (const z of grid(eye.z - 1, eye.z + 1, 0.07)) {
+      const off = V(x - eye.x, 0, z - eye.z);
+      const [f, k] = [off.dot(ahead), s * off.dot(right)];
+      if (f < 0.05 || f > 1 || k < 0 || k > 0.56) continue;
+      const y = height(x, z);
+      if (y < eye.y - 1.05 || y > eye.y + 0.25) continue;
+      holds.push(
+        ...once(`${side} ${zone} ${turned.toFixed(1)} ${x.toFixed(2)} ${z.toFixed(2)}`, () => {
+          if (zone === "ground" && z < -10 && rockAt(x, z) < 0.5) return [];
+          const d = 0.05;
+          const n = V(-(height(x + d, z) - height(x - d, z)) / (2 * d), 1, -(height(x, z + d) - height(x, z - d)) / (2 * d)).normalize();
+          if (n.y < 0.4) return [];
+          const fingers = ahead.clone().addScaledVector(right, -s * 0.25);
+          return [flat(side, V(x, y, z).addScaledVector(n, 0.004), handFacing(n.clone().negate(), fingers), n, n.y * 0.2)];
+        }),
+      );
+    }
+  return holds;
+}
+
+/** Edges for a pick, and ice. */
+function toolHolds(side: Side, eye: Vector3): Hold[] {
+  const s = signOf(side);
+  const v0 = eye.y - WALL_BREAK.rise;
+  const place = (kind: "hook" | "stick", u: number, v: number, w: number, n: Vector3, worth: number): (Hold | null)[] => {
+    const position = V(...onStage([u, v, w]));
+    for (const lean of [s * -0.06, 0.12, -0.12, 0.2, -0.2]) {
+      const h = { kind, position, normal: n, lean };
+      const tool = toolOnHold(h);
+      const hand = handOnTool(tool, side), pose = getPose("toolGrip");
+      const depth = gloveDepth(wristForGrip(hand, pose, side), hand.quaternion, pose, side);
+      if (shaftDepth(tool) > 0 || Math.max(depth.palm, depth.tips) > 0) continue;
+      return [{ ...h, quaternion: new Quaternion(), pose: "toolGrip", worth }];
+    }
+    return [];
+  };
+  const level = (n: Vector3) => V(clamp(n.x, -0.4, 0.4), 0, Math.max(n.z, 0.5)).normalize();
+  const holds: Hold[] = [];
+  for (const e of face.edges)
+    if (e.kind === "hook" && Math.abs(e.position[0] - eye.x) < 0.7 && Math.abs(e.position[1] - v0) < 0.9)
+      holds.push(...once(`${side} ${e.id}`, () => place("hook", e.position[0], e.position[1] + 0.006, e.position[2], V(0, 0, 1), 0.45)));
+  const [u0, u1] = side === "right" ? [eye.x - 0.08, eye.x + 0.62] : [eye.x - 0.62, eye.x + 0.08];
+  for (const v of grid(v0 - 0.8, Math.min(v0 + 0.8, 32.75), 0.05))
+    for (const u of grid(u0, u1, 0.06))
+      holds.push(
+        ...once(`${side} tool ${u.toFixed(2)} ${v.toFixed(2)}`, () => {
+          const w = face.hullHeightAt(u, v);
+          if (face.iceThicknessAt(u, v) > 0.045) return place("stick", u, v, w, level(V(...face.normalAt(u, v))), 0.3);
+          const below = face.hullHeightAt(u, v - 0.02);
+          return below - face.hullHeightAt(u, v + 0.02) > 0.016 ? place("hook", u, v + 0.006, below, V(0, 0, 1), 0.1) : [];
+        }),
+      );
+  return holds;
+}
+
+/* ---------- which, and when ---------- */
+
+const MOVE = { long: 0.6, short: 0.1 } as const;
+/** Standing at the foot of the wall. */
+const FOOT = 1.6;
+/** An arm nearer the eye than this hides the climb. */
+const IN_THE_WAY = 0.3;
+/** Turned out this far, the hand on the card's side is off the rock. */
+const TURNED = 0.12;
+
+export function planHands(): HandsPlan {
+  const at = wayOf();
+  const schedule = scheduleOf(LAYOUT);
+  const stops = schedule.placements.map(({ id, from, to }) => ({ id, at: routeAt(journeyAt((from + to) / 2, LAYOUT)) }));
+  const turnYaw = (j: Journey) => turnFor(VIEW, j.ground).yaw;
+
+  /** Why this hand cannot hold on there from here, or null if it can. */
+  const against = (side: Side, h: Hold, s: number): string | null => {
+    const j = at(s);
+    if (j.turn * signOf(side) < -TURNED) return "card";
+    const eye = V(...j.eye);
+    const { view, body } = facingOf(j, turnYaw(j));
+    const grip = h.kind === "hand" ? { position: h.position.clone(), quaternion: h.quaternion } : handOnTool(toolOnHold(h as Hold & { kind: "hook" }), side);
+    const position = grip.position.sub(eye);
+    const pose = getPose(h.pose);
+    const p = armFor({ position, quaternion: grip.quaternion, pose, loose: 0 }, side, view, body);
+    if (!p.arm.reached) return "far";
+    // Near its longest the arm is no use for climbing; nor folded up.
+    const home = JOURNEY_ARM.shoulder.clone().setX(signOf(side) * JOURNEY_ARM.shoulder.x).applyQuaternion(body);
+    const far = home.distanceTo(p.wrist);
+    if (far > JOURNEY_ARM.upperArm + JOURNEY_ARM.forearm + JOURNEY_ARM.lean - 0.05) return "far";
+    if (far < 0.24) return "folded";
+    // Arms do not cross, nor hang on to what is behind.
+    const inBody = position.clone().applyQuaternion(body.clone().invert());
+    if (inBody.x * signOf(side) < -0.06) return "crossed";
+    if (inBody.z > 0.05) return "behind";
+    if (h.kind === "hand" && V(0, 1, 0).applyQuaternion(p.hand).angleTo(p.arm.wrist.clone().sub(p.arm.elbow)) > MAX_WRIST_BEND) return "wrist";
+    if (armNearEye(p, view) < IN_THE_WAY) return "in the way";
+    if (forearmDepth(p, j.eye) > 0.012) return "forearm in rock";
+    // Once in a while, how it lies as the arm turns it: the costly part.
+    if (Math.round(s / STEP) % 9 > 2) return null;
+    const deep = gloveDepth(p.wrist.clone().add(eye), p.hand, pose, side);
+    if (h.pose !== "handJam" && Math.max(deep.palm - TOUCH.palm, deep.tips - TOUCH.tips) >= 0.008) return "hand in rock";
+    return null;
+  };
+  const holds = (side: Side, h: Hold, s: number) => against(side, h, s) === null;
+
+  /** Up to where it serves, from `s`. */
+  const lasts = (side: Side, h: Hold, s: number, end: number): number => {
+    let q = s;
+    while (q < end && q < s + 1.6 && holds(side, h, q)) q += 0.12;
+    if (q >= end || q >= s + 1.6) return Math.min(q, end);
+    for (q -= 0.12; holds(side, h, q + 0.03); ) q += 0.03;
+    return q;
+  };
+
+  const blocks = stops.map((q) => [q.at - STOP_REACH - 0.02, q.at + STOP_REACH + 0.02] as const);
+  const stay = (kind: Stay["kind"], from: number): Stay => ({ kind, from, to: from, position: V(0, 0, 0), quaternion: new Quaternion(), normal: V(0, 0, 1), lean: 0, pose: "rest", arc: 0 });
+
+  /** Hands on holds from `from` to `to`. What they do before must end by
+   *  `from`; both are left on their last. */
+  function climb(from: number, to: number, plan: Record<Side, Stay[]>, find: (side: Side, j: Journey) => Hold[], idle: "free" | "ready" = "free") {
+    /** Up to where each hand's last stay serves. */
+    const until: Record<Side, number> = { left: Math.max(from, plan.left[plan.left.length - 1].to), right: Math.max(from, plan.right[plan.right.length - 1].to) };
+    let clock = from;
+    const latest = (e: number) => {
+      const b = blocks.find(([a, z]) => e > a - 0.13 && e < z - 0.021);
+      return b ? b[0] - 0.13 : e;
+    };
+    const letGo = (side: Side, start: number, end: number) => {
+      const list = plan[side], last = list[list.length - 1], next = stay(idle, end);
+      last.to = start;
+      next.arc = arcFor(side, last, next, at).arc;
+      list.push(next);
+    };
+    for (let guard = 0; guard < 400; guard++) {
+      const dueOf = (q: Side) => (plan[q][plan[q].length - 1].kind === idle ? until[q] : latest(until[q]));
+      const due = { left: dueOf("left"), right: dueOf("right") };
+      const side: Side = due.left <= due.right ? "left" : "right";
+      const off = other(side);
+      const list = plan[side], last = list[list.length - 1], away = plan[off][plan[off].length - 1];
+      // A hand on a hold sets off early if the other will soon want its turn.
+      let start = Math.max(clock, last.from, last.kind === idle ? due[side] : Math.min(due[side], due[off] - 0.4));
+      let end = Math.min(start + MOVE.long, Math.max(start + 0.16, due[off] - 0.1));
+      const block = blocks.find(([a, z]) => end > a && start < z);
+      if (block) {
+        if (block[0] - start >= MOVE.short) end = block[0];
+        else if (last.kind !== idle && until[side] < block[1]) {
+          // No time for another hold before the stop, and this one is running out.
+          letGo(side, Math.max(last.from, Math.min(start, block[0] - MOVE.short)), block[0]);
+          until[side] = block[1];
+          clock = Math.max(clock, block[0]);
+          continue;
+        } else [start, end] = [Math.max(start, block[1]), Math.max(start, block[1]) + 0.18];
+      }
+      if (end >= to) break;
+      const j = at(end);
+      const theirs = away.kind === idle || away.kind === "hip" ? null : away.position;
+      const able: { h: Hold; end: number; score: number }[] = [];
+      const ranked = find(side, j)
+        .filter((h) => !theirs || Math.hypot(h.position.x - theirs.x, h.position.y - theirs.y, h.position.z - theirs.z) > 0.2)
+        .map((h) => ({ h, end: lasts(side, h, end, to) }));
+      for (const { h, end: e } of ranked) {
+        const serves = latest(e) - end;
+        if (serves < 0.1) continue;
+        const score = Math.min(serves, 1) + h.worth - (last.kind !== idle && last.position.distanceTo(h.position) < 0.12 ? 1 : 0);
+        able.push({ h, end: e, score });
+      }
+      // The best there is a clear way to.
+      const before = last.to;
+      last.to = start;
+      let best: { next: Stay; end: number; deep: number } | null = null;
+      for (const { h, end: e } of able.sort((a, b) => b.score - a.score).slice(0, 14)) {
+        const next: Stay = { ...stay(h.kind, end), position: h.position, quaternion: h.quaternion, normal: h.normal, lean: h.lean, pose: h.pose };
+        const { arc, deep } = arcFor(side, last, next, at);
+        next.arc = arc;
+        if (!best || deep < best.deep) best = { next, end: e, deep };
+        if (deep < 0.012) break;
+      }
+      if (best && best.deep > 0.03) best = null;
+      if (!best) last.to = before;
+      if (best) {
+        list.push(best.next);
+        until[side] = best.end;
+        clock = end;
+        continue;
+      }
+      // Nothing in reach: off the rock until there is.
+      let again = end;
+      while (again < to) {
+        again += 0.1;
+        const later = at(again + 0.2);
+        if (blocks.some(([a, z]) => again + 0.2 > a && again < z)) continue;
+        if (find(side, later).some((h) => holds(side, h, again + 0.3) && latest(lasts(side, h, again + 0.2, to)) > again + 0.45)) break;
+      }
+      if (last.kind !== idle) {
+        letGo(side, start, end);
+        clock = end;
+      }
+      until[side] = Math.min(again, to);
+      if (again >= to && until[off] >= to - 0.01) break;
+    }
+    for (const side of ["left", "right"] as const) plan[side][plan[side].length - 1].to = Math.max(plan[side][plan[side].length - 1].from, Math.min(until[side], to));
+  }
+
+  /** From what it has to something else by way of the harness, done by `to`. */
+  function swap(list: Stay[], from: number, to: number, next: Stay["kind"]) {
+    const last = list[list.length - 1];
+    // A hold that is out of reach by then is let go of sooner.
+    const holding = last.kind !== "free" && last.kind !== "ready" && last.kind !== "axe" && last.kind !== "pole";
+    last.to = holding ? Math.max(last.from, Math.min(from, last.to)) : from;
+    const hip = stay("hip", from + (to - from) * 0.5);
+    hip.to = hip.from + 0.02;
+    list.push(hip, stay(next, to));
+  }
+
+  const plan: Record<Side, Stay[]> = { left: [stay("free", 0)], right: [stay("free", 0)] };
+  const gloves = (side: Side, j: Journey) => {
+    const eye = V(...j.eye);
+    const zone = eye.y > 17.2 && eye.z > -3 ? topHolds(side, eye, 0, "ground") : [];
+    return [...wallHolds(side, eye), ...zone];
+  };
+  // From the ground: both hands are on already.
+  for (const side of ["left", "right"] as const) {
+    const [best] = gloves(side, at(FOOT))
+      .map((h) => ({ h, end: lasts(side, h, FOOT, 9) }))
+      .sort((a, b) => b.end + 0.3 * b.h.worth - a.end - 0.3 * a.h.worth);
+    plan[side] = [{ ...stay("hand", 0), ...best.h, to: best.end }];
+  }
+  // The first two pitches and the third, to the lip.
+  climb(FOOT, 18.75, plan, gloves);
+  /* the glacier: the axe, then the pole; put away again at the scramble */
+  swap(plan.right, 19.2, 20.9, "axe");
+  swap(plan.left, 21, 22.8, "pole");
+  swap(plan.left, 74.4, 76.4, "free");
+  swap(plan.right, 76.6, 78.6, "free");
+  climb(79, 85.35, plan, (side, j) => topHolds(side, V(...j.eye), j.heading, "ground"));
+  swap(plan.right, 85.4, 86.6, "ready");
+  swap(plan.left, 86.7, 87.9, "ready");
+  climb(87, upperRoute(50.45), plan, (side, j) => toolHolds(side, V(...j.eye)), "ready");
+  swap(plan.right, upperRoute(50.5), upperRoute(51.5), "free");
+  swap(plan.left, upperRoute(51.55), ON_RIDGE + 0.6, "free");
+  climb(ON_RIDGE + 0.7, ON_RIDGE + 23, plan, (side, j) => topHolds(side, V(...j.eye), j.heading + j.aside, "crest"));
+  for (const side of ["left", "right"] as const) plan[side][plan[side].length - 1].to = 999;
+  // An empty hand hangs back from rock that is close, and swings accordingly.
+  for (const side of ["left", "right"] as const) {
+    const list = plan[side];
+    list.forEach((s, i) => {
+      if (s.kind !== "free" || !i) return;
+      const depth = () => {
+        let deep = 0;
+        for (let q = s.from; q <= Math.min(s.to, stops[stops.length - 1].at); q += 0.04) {
+          const j = at(q), eye = V(...j.eye), { view, body } = facingOf(j, turnYaw(j));
+          const h = staying(s, { side, j, eye, view, body }), p = armFor(h, side, view, body);
+          const { palm, tips } = gloveDepth(p.wrist.clone().add(eye), p.hand, h.pose, side);
+          deep = Math.max(deep, palm, tips, forearmDepth(p, j.eye));
+        }
+        return deep;
+      };
+      let best = { lean: 0, deep: Infinity };
+      for (const lean of [0, 0.08, 0.16, 0.24, 0.32]) {
+        s.lean = lean;
+        const deep = depth();
+        if (deep < best.deep - 0.002) best = { lean, deep };
+        if (deep < 0.005) break;
+      }
+      s.lean = best.lean;
+      if (!best.lean) return;
+      s.arc = arcFor(side, list[i - 1], s, at).arc;
+      if (list[i + 1]) list[i + 1].arc = arcFor(side, s, list[i + 1], at).arc;
+    });
+  }
+  return { ...plan, stops };
+
+}
+
+/** How far out a hand has to swing to clear what lies on its way. */
+function arcFor(side: Side, from: Stay, to: Stay, at: (s: number) => Journey): { arc: number; deep: number } {
+  let [best, least] = [0.07, Infinity];
+  for (const arc of [0.07, 0.11, 0.15, 0.2, 0.26, 0.34]) {
+    let deep = 0;
+    for (let t = 0.04; t < 0.98; t += 0.04) {
+      const j = at(from.to + (to.from - from.to) * t);
+      const eye = V(...j.eye);
+      const { view, body } = facingOf(j, turnFor(VIEW, j.ground).yaw);
+      const h = moving(from, { ...to, arc }, t, { side, j, eye, view, body });
+      const p = armFor(h, side, view, body);
+      const { palm, tips } = gloveDepth(p.wrist.clone().add(eye), p.hand, h.pose, side);
+      deep = Math.max(deep, palm, tips - 0.008, forearmDepth(p, j.eye), h.tool && h.thing === "tool" ? shaftDepth(h.tool, j.eye) : 0);
+    }
+    if (deep < least - 0.002) [best, least] = [arc, deep];
+    if (deep < 0.004) break;
+    // A tool has its own way there and back.
+    if (from.kind === "hook" || from.kind === "stick" || to.kind === "hook" || to.kind === "stick") break;
+  }
+  return { arc: best, deep: least };
+}
