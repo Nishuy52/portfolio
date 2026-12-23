@@ -139,7 +139,7 @@ const tipOf = (h: ToolHold) => {
   return h.position.clone().addScaledVector(n, -(h.depth ?? (h.kind === "stick" ? STICK_DEPTH : HOOK_DEPTH)));
 };
 
-const mixPose = (a: RigidPose, b: RigidPose, t: number): RigidPose => ({
+export const mixPose = (a: RigidPose, b: RigidPose, t: number): RigidPose => ({
   position: a.position.clone().lerp(b.position, t),
   quaternion: a.quaternion.clone().slerp(b.quaternion, t),
 });
@@ -154,6 +154,65 @@ const DEFAULT_HARNESS: Record<Side, RigidPose> = {
 const GEAR_WORK = [0.16, 0.84] as const;
 
 const settle = (t: number) => Math.exp(-7 * t) * Math.cos(26 * t);
+
+/** A tool leaving its hold: 0 still on it, 1 clear of the wall. */
+export function leaveHold(h: ToolHold, t: number): RigidPose {
+  const n = (h.normal ?? Z).clone().normalize();
+  const tip = tipOf(h);
+  const base = toolOnHold(h);
+  if (h.kind === "hook") {
+    // Lift straight up off the edge, then away.
+    const up = easeInOut(span(t, 0, 0.55));
+    const out = easeInOut(span(t, 0.4, 1));
+    tip.addScaledVector(Y, 0.03 * up).addScaledVector(n, 0.07 * out);
+    return pitched(base, tip, -6 * up);
+  }
+  // Rock the handle up and down to loosen the pick, then draw it out.
+  const rock = Math.sin(span(t, 0, 0.6) * Math.PI * 3) * (1 - span(t, 0.5, 0.75));
+  const out = easeInOut(span(t, 0.5, 1));
+  tip.addScaledVector(n, 0.09 * out).addScaledVector(Y, 0.012 * out);
+  return pitched(base, tip, -7 * rock);
+}
+
+/** Shares of a swing by which the tool is drawn back, and is in. */
+export const SWING = [0.4, 0.72] as const;
+/** The tool points this far back over the shoulder before it, degrees. */
+const COCKED = 105;
+
+/** Bring a tool from `from` onto its hold. t 0..1. A swing starts from beside
+ *  the head, over `shoulder`. */
+export function arriveOnHold(h: ToolHold, from: RigidPose, t: number, shoulder: Vector3): { tool: RigidPose; phase: ClimbPhase; impact: number; load: number } {
+  const n = (h.normal ?? Z).clone().normalize();
+  const base = toolOnHold(h);
+  const tip = tipOf(h);
+  if (h.kind === "hook") {
+    // Come in above the edge, set the pick down, then load it slowly.
+    const over = pitched(base, tip.clone().addScaledVector(Y, 0.035).addScaledVector(n, 0.03), -4);
+    if (t < 0.5) return { tool: mixPose(from, over, easeInOut(t / 0.5)), phase: "reach", impact: 0, load: 0 };
+    const down = easeInOut(span(t, 0.5, 0.72));
+    const pull = easeInOut(span(t, 0.74, 1));
+    const lift = 0.035 * (1 - down) + 0.004 * (1 - pull) * down;
+    const tool = pitched(base, tip.clone().addScaledVector(Y, lift).addScaledVector(n, 0.03 * (1 - down)), -4 * (1 - down) + 5 * down * (1 - pull));
+    return { tool, phase: down < 1 ? "place" : "pull", impact: 0, load: pull };
+  }
+  // The swing: the hand drawn back beside the head with the elbow up, the
+  // tool behind the shoulder; the forearm comes over, the wrist flicks last
+  // and the pick goes in nearly level. All in one plane, square to the ice.
+  const [DRAWN, IN] = SWING;
+  const cocked: RigidPose = { position: shoulder.clone().add(new Vector3(0, 0.27, 0)).addScaledVector(n, 0.16), quaternion: base.quaternion.clone().multiply(axis(X, COCKED)) };
+  if (t < DRAWN) return { tool: mixPose(from, cocked, easeInOut(t / DRAWN)), phase: "draw", impact: 0, load: 0 };
+  if (t < IN) {
+    const u = span(t, DRAWN, IN) ** 1.7; // speeds up all the way in
+    const via = base.position.clone().addScaledVector(n, 0.24).addScaledVector(Y, 0.02);
+    const position = cocked.position.clone().multiplyScalar((1 - u) ** 2).addScaledVector(via, 2 * u * (1 - u)).addScaledVector(base.position, u * u);
+    // The hand leads, the head follows.
+    return { tool: { position, quaternion: base.quaternion.clone().multiply(axis(X, COCKED * (1 - u ** 2.2))) }, phase: "swing", impact: 0, load: 0 };
+  }
+  // Dead stop with a shiver, a pull to try it, and weight.
+  const s = span(t, IN, 1);
+  const pull = Math.sin(Math.PI * span(s, 0.35, 0.7)) ** 2;
+  return { tool: pitched(base, tip, 1.3 * settle(s) * (1 - s) + 2 * pull), phase: "stick", impact: Math.exp(-9 * s) * (1 - s), load: Math.max(0.5 * pull, easeInOut(span(s, 0.65, 1))) };
+}
 
 export function planClimb(steps: readonly ClimbStep[], opts: ClimbOptions): ClimbPlan {
   const arc = opts.arc ?? 0.08;
@@ -210,53 +269,6 @@ export function planClimb(steps: readonly ClimbStep[], opts: ClimbOptions): Clim
     holding: true,
   });
 
-  /** Leave a hold: 0 still on it, 1 clear of the wall. */
-  const leave = (h: ToolHold, t: number): RigidPose => {
-    const n = (h.normal ?? Z).clone().normalize();
-    const tip = tipOf(h);
-    const base = toolOnHold(h);
-    if (h.kind === "hook") {
-      // Lift straight up off the edge, then away.
-      const up = easeInOut(span(t, 0, 0.55));
-      const out = easeInOut(span(t, 0.4, 1));
-      tip.addScaledVector(Y, 0.03 * up).addScaledVector(n, 0.07 * out);
-      return pitched(base, tip, -6 * up);
-    }
-    // Rock the handle up and down to loosen the pick, then draw it out.
-    const rock = Math.sin(span(t, 0, 0.6) * Math.PI * 3) * (1 - span(t, 0.5, 0.75));
-    const out = easeInOut(span(t, 0.5, 1));
-    tip.addScaledVector(n, 0.09 * out).addScaledVector(Y, 0.012 * out);
-    return pitched(base, tip, -7 * rock);
-  };
-
-  /** Bring a tool from `from` onto its hold. t 0..1. */
-  const arrive = (h: ToolHold, from: RigidPose, t: number): { tool: RigidPose; phase: ClimbPhase; impact: number; load: number } => {
-    const n = (h.normal ?? Z).clone().normalize();
-    const base = toolOnHold(h);
-    const tip = tipOf(h);
-    if (h.kind === "hook") {
-      // Come in above the edge, set the pick down, then load it slowly.
-      const over = pitched(base, tip.clone().addScaledVector(Y, 0.035).addScaledVector(n, 0.03), -4);
-      if (t < 0.5) return { tool: mixPose(from, over, easeInOut(t / 0.5)), phase: "reach", impact: 0, load: 0 };
-      const down = easeInOut(span(t, 0.5, 0.72));
-      const pull = easeInOut(span(t, 0.74, 1));
-      const lift = 0.035 * (1 - down) + 0.004 * (1 - pull) * down;
-      const tool = pitched(base, tip.clone().addScaledVector(Y, lift).addScaledVector(n, 0.03 * (1 - down)), -4 * (1 - down) + 5 * down * (1 - pull));
-      return { tool, phase: down < 1 ? "place" : "pull", impact: 0, load: pull };
-    }
-    // Swing: the hand stays near the shoulder's line; the head arcs back over
-    // and flicks forward, the pick arriving square.
-    const cocked = swung(base, 58, 0.1);
-    if (t < 0.52) return { tool: mixPose(from, cocked, easeInOut(t / 0.52)), phase: "draw", impact: 0, load: 0 };
-    if (t < 0.7) {
-      const u = span(t, 0.52, 0.7) ** 2; // speeds up all the way in
-      return { tool: swung(base, 58 * (1 - u), 0.1 * (1 - u)), phase: "swing", impact: 0, load: 0 };
-    }
-    const s = span(t, 0.7, 1);
-    const ring = settle(s) * (1 - s);
-    return { tool: pitched(base, tip, 1.6 * ring + 1.5 * (1 - easeInOut(s))), phase: "stick", impact: Math.exp(-9 * s) * (1 - s), load: easeInOut(s) };
-  };
-
   /** The harness, as far up as the body has come by the start of a move. */
   const beltAt = (m: Move): RigidPose => {
     const h = harness[m.hand];
@@ -265,7 +277,7 @@ export function planClimb(steps: readonly ClimbStep[], opts: ClimbOptions): Clim
   /** Off its hold and down to the harness (0..1), and the way back. */
   const holster = (h: ToolHold, belt: RigidPose, t: number): RigidPose => {
     const off = 0.45;
-    return t < off ? leave(h, t / off) : mixPose(leave(h, 1), belt, easeInOut(span(t, off, 1)));
+    return t < off ? leaveHold(h, t / off) : mixPose(leaveHold(h, 1), belt, easeInOut(span(t, off, 1)));
   };
 
   function stepState(m: Move, k: number): { moving: ClimbHandState; impact: number; load: number; lift: number } {
@@ -279,7 +291,7 @@ export function planClimb(steps: readonly ClimbStep[], opts: ClimbOptions): Clim
       const LEAVE = isTool(from) ? 0.24 : 0.36;
       if (k < LEAVE) {
         const u = k / LEAVE;
-        if (isTool(from)) return { moving: holdingTool(leave(from, u), hand, "loosen"), impact: 0, load: 0, lift };
+        if (isTool(from)) return { moving: holdingTool(leaveHold(from, u), hand, "loosen"), impact: 0, load: 0, lift };
         // Off a hand hold, down to the harness for the tool.
         const at = handOnTool(beltAt(m), hand);
         const e = easeInOut(u);
@@ -287,8 +299,8 @@ export function planClimb(steps: readonly ClimbStep[], opts: ClimbOptions): Clim
         const pose = blendPoses(blendPoses(getPose(from.pose), getPose("reach"), easeInOut(span(u, 0, 0.4))), getPose("toolGrip"), easeInOut(span(u, 0.7, 1)));
         return { moving: { target, pose, phase: "take", tool: beltAt(m), holding: false }, impact: 0, load: 0, lift };
       }
-      const start = isTool(from) ? leave(from, 1) : beltAt(m);
-      const a = arrive(step, start, span(k, LEAVE, 0.8));
+      const start = isTool(from) ? leaveHold(from, 1) : beltAt(m);
+      const a = arriveOnHold(step, start, span(k, LEAVE, 0.8), middle(m.before).sub(origin).add(new Vector3(hand === "right" ? 0.19 : -0.19, -0.24, 0.1)));
       const state = k >= 0.8 ? settled(step, hand) : holdingTool(a.tool, hand, a.phase);
       return { moving: state, impact: k >= 0.8 ? 0 : a.impact, load: k >= 0.8 ? 1 : a.load, lift };
     }
@@ -389,14 +401,4 @@ export function planClimb(steps: readonly ClimbStep[], opts: ClimbOptions): Clim
     return moves.flatMap((m, step) => (m.step.kind === "gear" ? [{ step, work: span((at - m.from) / (m.to - m.from), ...GEAR_WORK) }] : []));
   };
   return { steps, sample, gear };
-}
-
-/** The tool swung back from its placement about a point behind the hand:
- *  `deg` of rotation, and `back` metres drawn away from the wall. */
-function swung(base: RigidPose, deg: number, back: number): RigidPose {
-  // The pivot is a flexed wrist and elbow below and behind the handle.
-  const pivot = new Vector3(0, -0.16, 0.2).applyQuaternion(base.quaternion).add(base.position);
-  const turn = new Quaternion().setFromAxisAngle(X.clone().applyQuaternion(base.quaternion), deg * DEG);
-  const position = base.position.clone().sub(pivot).applyQuaternion(turn).add(pivot).addScaledVector(Z.clone().applyQuaternion(base.quaternion), back);
-  return { position, quaternion: turn.multiply(base.quaternion) };
 }

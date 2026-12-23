@@ -89,15 +89,16 @@ void main() {
 }
 `;
 
-const toonFragment = /* glsl */ `
-uniform vec3 uColor;
+/** With the look as uniforms, or as varyings where many parts are drawn as one (components/rigs). */
+export const toonFragment = (look: "uniform" | "varying") => /* glsl */ `
 uniform vec3 uInk;
 uniform vec3 uPaper;
 uniform vec3 uLightDir;
-uniform float uMetal;
-uniform float uHatch;
-uniform float uWeave;
-uniform vec3 uWeaveColor;
+${look} vec3 uColor;
+${look} float uMetal;
+${look} float uHatch;
+${look} float uWeave;
+${look} vec3 uWeaveColor;
 varying vec3 vNormal;
 varying vec3 vView;
 varying vec2 vUv;
@@ -160,7 +161,7 @@ void main() {
 }
 `;
 
-const outlineFragment = /* glsl */ `
+export const outlineFragment = /* glsl */ `
 uniform vec3 uInk;
 void main() {
   gl_FragColor = vec4(uInk, 1.0);
@@ -179,7 +180,7 @@ export function toonMaterial(color: string, opts: ToonOptions = {}): ShaderMater
   if (hit) return hit;
   const m = new ShaderMaterial({
     vertexShader: toonVertex,
-    fragmentShader: toonFragment,
+    fragmentShader: toonFragment("uniform"),
     side: opts.doubleSide ? DoubleSide : FrontSide,
     // Pushed back a little so crease lines sit on top.
     polygonOffset: true,

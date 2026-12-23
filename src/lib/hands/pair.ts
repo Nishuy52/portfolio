@@ -12,6 +12,7 @@ import { type HandRig, createHandRig } from "./rig";
 import type { Side } from "./skeleton";
 import { type HandMaterials, createHandMaterials, disposeHandMaterials } from "./style";
 import { iceToolGeometry, toolInHand } from "./tool";
+import { type CarriedThing, walkingGeometry } from "./walking";
 
 export const SIDES: readonly Side[] = ["left", "right"];
 export type HandsInput = Partial<Record<Side, HandInput | null>>;
@@ -49,6 +50,7 @@ interface Live {
   wrist: Vector3;
   forearm: Quaternion;
   hand: Quaternion;
+  shoulder: Vector3;
   pose: PoseSample;
   shown: boolean;
 }
@@ -60,11 +62,23 @@ export function createHandPair(quality: HandQuality = "full"): HandPair {
     const rig = createHandRig(side, quality, materials);
     const tool = new Group();
     tool.name = `${side}-tool`;
-    const geometry = iceToolGeometry();
-    tool.add(new Mesh(geometry, materials.prop), new Mesh(geometry, materials.propOutline));
+    const things = new Map<CarriedThing, Group>();
+    /** Show one thing in the tool's place, built when first wanted. */
+    const carry = (thing: CarriedThing) => {
+      if (!things.has(thing)) {
+        const geometry = thing === "tool" ? iceToolGeometry() : walkingGeometry(thing);
+        const g = new Group();
+        g.name = `${side}-tool`;
+        g.add(new Mesh(geometry, materials.prop), new Mesh(geometry, materials.propOutline));
+        things.set(thing, g);
+        tool.add(g);
+      }
+      for (const [k, g] of things) g.visible = k === thing;
+    };
+    carry("tool");
     object.add(rig.object, tool);
-    const live: Live = { wrist: new Vector3(), forearm: new Quaternion(), hand: new Quaternion(), pose: clonePose(getPose("rest")), shown: false };
-    return { rig, tool, live };
+    const live: Live = { wrist: new Vector3(), forearm: new Quaternion(), hand: new Quaternion(), shoulder: new Vector3(), pose: clonePose(getPose("rest")), shown: false };
+    return { rig, tool, carry, live };
   };
   const hands = { left: make("left"), right: make("right") };
 
@@ -81,8 +95,8 @@ export function createHandPair(quality: HandQuality = "full"): HandPair {
         const h = input[side];
         if (h === null) continue;
         const pose = (poses[side] = resolvePose(h?.pose ?? h?.target?.pose ?? "rest"));
-        const want = (placed[side] = h?.target ? placeHand(h.target, pose, side, arm) : defaultPlacement(side, arm));
-        if (clear) slides[side] = slideClear(want, clear.edge, clear.tanHalfAcross, clear.shift, clear.toView);
+        const want = (placed[side] = h?.placed ?? (h?.target ? placeHand(h.target, pose, side, arm) : defaultPlacement(side, arm)));
+        if (clear && !h?.placed) slides[side] = slideClear(want, clear.edge, clear.tanHalfAcross, clear.shift, clear.toView);
         // An idle hand in the way drops out of the frame rather than push the busy one along.
         if (slides[side] > 0 && !h?.target) {
           slides[side] = 0;
@@ -96,7 +110,7 @@ export function createHandPair(quality: HandQuality = "full"): HandPair {
         for (const side of SIDES) if (placed[side] && input[side]?.target) slideBy(placed[side], right, slid - slides[side]);
       }
       for (const side of SIDES) {
-        const { rig, tool, live } = hands[side];
+        const { rig, tool, carry, live } = hands[side];
         const h = input[side];
         rig.object.visible = h !== null;
         tool.visible = false;
@@ -113,11 +127,13 @@ export function createHandPair(quality: HandQuality = "full"): HandPair {
           live.wrist.copy(want.wrist);
           live.forearm.copy(want.forearm);
           live.hand.copy(want.hand);
+          live.shoulder.copy(want.body);
           blendPoses(pose, pose, 0, live.pose);
         } else {
           live.wrist.lerp(want.wrist, k);
           live.forearm.slerp(want.forearm, k);
           live.hand.slerp(want.hand, k);
+          live.shoulder.lerp(want.body, k);
           blendPoses(live.pose, pose, k, live.pose);
           const off = live.wrist.distanceTo(want.wrist) + live.hand.angleTo(want.hand) * 0.1 + live.pose.rotations.indexPip.angleTo(pose.rotations.indexPip) * 0.01 + live.pose.rotations.middleMcp.angleTo(pose.rotations.middleMcp) * 0.01;
           moving ||= off > 2e-4;
@@ -127,6 +143,7 @@ export function createHandPair(quality: HandQuality = "full"): HandPair {
 
         if (h?.tool) {
           tool.visible = true;
+          carry(h.thing ?? "tool");
           // A held tool goes where the hand actually got to.
           const at =
             h.tool === "held" || slid > 0

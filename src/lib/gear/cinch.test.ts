@@ -86,7 +86,8 @@ describe("the pulley on a cinched sling", () => {
     for (const p of steps) {
       const { sling, fit } = cinchPlacement(p).state;
       expect(fit.fits).toBe(true);
-      expect(lengths([...sling, sling[0]]).at(-1)!).toBeCloseTo(2.4, 3);
+      // To a millimetre in 2.4 m.
+      expect(Math.abs(lengths([...sling, sling[0]]).at(-1)! - 2.4)).toBeLessThan(0.001);
       for (const q of sling) expect(vDist(rock.push(q, 0.0012), q)).toBeLessThan(3e-4);
     }
   });

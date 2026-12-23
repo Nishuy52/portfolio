@@ -14,7 +14,7 @@ import {
 import { WEBBING, stitchedLoop } from "@/lib/gear/sling";
 import { GEAR_COLORS, tubeGeometry } from "@/lib/gear/style";
 import { buildTube } from "@/lib/gear/tube";
-import { Part, Rod, SoftTube, type GroupProps } from "./Part";
+import { Part, Rod, SoftTube, bone, type GroupProps } from "./Part";
 
 export interface CamProps extends GroupProps {
   size: CamSize | string;
@@ -40,6 +40,7 @@ export function Cam({ size, lobeAngle = 0, stemTilt = 0, slingColor, ...group }:
       {pose.lobes.map((lobe, i) => (
         <Part
           key={i}
+          {...bone(`lobe${i}`)}
           shape={`lobe|${s.id}`}
           build={() => buildLobeGeometry(s)}
           color={s.color}
@@ -65,11 +66,13 @@ export function Cam({ size, lobeAngle = 0, stemTilt = 0, slingColor, ...group }:
         color={GEAR_COLORS.trigger}
         creases={false}
       />
-      <Part shape={`trigger|${s.id}`} build={() => buildCamTriggerGeometry(s)} color={GEAR_COLORS.trigger} position={[0, pose.triggerY, 0]} />
+      <Part shape={`trigger|${s.id}`} build={() => buildCamTriggerGeometry(s)} color={GEAR_COLORS.trigger} position={[0, pose.triggerY, 0]} {...bone("trigger")} />
       {pose.wires.map(([a, b], i) => (
-        <Rod key={i} from={a} to={b} radius={0.0006} color={GEAR_COLORS.steel} />
+        <group key={i} {...bone(`wire${i}`)}>
+          <Rod from={a} to={b} radius={0.0006} color={GEAR_COLORS.steel} />
+        </group>
       ))}
-      <group position={[0, thumbBottom, 0]} rotation={[stemTilt, 0, 0]}>
+      <group position={[0, thumbBottom, 0]} rotation={[stemTilt, 0, 0]} {...bone("sling")}>
         <SoftTube points={sling} closed section={WEBBING.camSling} up={X_UP} color={slingColor ?? s.color} />
       </group>
     </group>

@@ -3,7 +3,7 @@
  * how far each one is, and which are near enough to be drawn. Pure.
  */
 
-import type { RigFrame, StopId } from "@/lib/rigs/contract";
+import type { StopId } from "@/lib/rigs/contract";
 import { onStage } from "./face";
 import type { Ground, Journey, PlacementRange, Schedule } from "./journey";
 import { type Vec3, clamp01 } from "./math";
@@ -52,6 +52,3 @@ export function stopsAt(p: number, { placements, leads }: Pick<Schedule, "placem
     passed: placements.filter(({ id, from }) => p > from && groundsOf(id).includes(journey.ground)).map((r) => r.id).reverse(),
   };
 }
-
-/** Nothing held, and no rope through it: a rig that is not there yet. */
-export const EMPTY_RIG: RigFrame = { grips: {}, ropeOut: null, ropeIn: null };

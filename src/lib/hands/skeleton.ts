@@ -134,7 +134,7 @@ const FINGER_SPECS: Record<FingerName, FingerSpec> = {
 function buildBones(): BoneDef[] {
   const id = () => new Quaternion();
   const bones: BoneDef[] = [
-    { name: "forearm", parent: null, position: [0, 0, 0], rest: id(), length: 0.27, radius: [0.04, 0.05] },
+    { name: "forearm", parent: null, position: [0, 0, 0], rest: id(), length: 0.3, radius: [0.04, 0.05] },
     { name: "wrist", parent: "forearm", position: [0, 0, 0], rest: id(), length: 0.095, radius: [0.04, 0.046] },
     { name: "thumbCmc", parent: "wrist", position: [-0.021, 0.024, -0.007], rest: thumbFrame(), length: 0.046, radius: [0.0155, 0.0135] },
     { name: "thumbMcp", parent: "thumbCmc", position: [0, 0.046, 0], rest: id(), length: 0.032, radius: [0.0128, 0.0118] },

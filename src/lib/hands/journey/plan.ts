@@ -1,0 +1,98 @@
+/** What the hands hold along the route: the form the planner writes and the page plays back. */
+
+import { Quaternion, Vector3 } from "three";
+import type { StopId } from "@/lib/rigs/contract";
+import type { PoseName } from "../poses";
+import type { Side } from "../skeleton";
+
+/**
+ * free    nothing: low at its side of the view
+ * hand    a glove on the rock
+ * hook, stick   an ice tool on an edge, or in ice
+ * ready   an ice tool in the hand, low in the view, for want of a hold
+ * pack    behind the shoulder, at the backpack, where tools are taken out and put away
+ * axe     carried over the glacier
+ */
+export type StayKind = "free" | "hand" | "hook" | "stick" | "ready" | "pack" | "axe";
+export const STAY_KINDS: readonly StayKind[] = ["free", "hand", "hook", "stick", "ready", "pack", "axe"];
+
+/** One hand in one place, between two moves. */
+export interface Stay {
+  kind: StayKind;
+  /** Metres along the route (routeAt). The hand is on its way in between. */
+  from: number;
+  to: number;
+  /** Stage metres: the grip point of the hand, or where the pick meets the hold. */
+  position: Vector3;
+  /** Of the hand. */
+  quaternion: Quaternion;
+  /** Out of the surface. */
+  normal: Vector3;
+  /** Sideways lean of the tool, radians; of an empty hand, how far it hangs
+   *  back from its usual place, metres. */
+  lean: number;
+  pose: PoseName;
+  /** How far a hand swings out from the rock on the way here, metres. */
+  arc: number;
+}
+
+export interface HandsPlan {
+  left: readonly Stay[];
+  right: readonly Stay[];
+  /** Where on the route each stop is, and where the hands are free again:
+   *  the same place, or at a belay when the card has been read. */
+  stops: readonly { id: StopId; at: number; free: number }[];
+}
+export type StaysOf = Record<Side, readonly Stay[]>;
+
+/* ---------- as a file ---------- */
+
+/** What is kept of a stay, all whole numbers: kind, from and to (mm), then the
+ *  swing (mm) and how far it hangs back (mm) if it does, or for a hold its pose, position (0.1 mm), hand (1/10000),
+ *  normal (1/1000), lean (mrad) and swing (mm). */
+export type StayRow = readonly number[];
+export interface PlanFile {
+  /** Names the poses the rows count into. */
+  poses: readonly PoseName[];
+  stops: readonly (readonly [StopId, number, number])[];
+  left: readonly StayRow[];
+  right: readonly StayRow[];
+}
+
+const whole = (v: number, unit: number) => Math.round(v * unit) + 0;
+
+export function packPlan(plan: HandsPlan): PlanFile {
+  const poses = [...new Set([...plan.left, ...plan.right].map((s) => s.pose))].sort();
+  const row = (s: Stay): StayRow => {
+    const times = [STAY_KINDS.indexOf(s.kind), whole(s.from, 1000), whole(s.to, 1000)];
+    if (s.kind !== "hand" && s.kind !== "hook" && s.kind !== "stick") return s.lean ? [...times, whole(s.arc, 1e3), whole(s.lean, 1e3)] : [...times, whole(s.arc, 1e3)];
+    return [
+      ...times,
+      poses.indexOf(s.pose),
+      ...s.position.toArray().map((v) => whole(v, 1e4)),
+      ...s.quaternion.toArray().map((v) => whole(v, 1e4)),
+      ...s.normal.toArray().map((v) => whole(v, 1e3)),
+      whole(s.lean, 1e3),
+      whole(s.arc, 1e3),
+    ];
+  };
+  return { poses, stops: plan.stops.map(({ id, at, free }) => [id, whole(at, 1e7), whole(free, 1e7)]), left: plan.left.map(row), right: plan.right.map(row) };
+}
+
+export function unpackPlan(file: PlanFile): HandsPlan {
+  const stay = ([kind, from, to, ...r]: StayRow): Stay => {
+    const times = { kind: STAY_KINDS[kind], from: from / 1000, to: to / 1000 };
+    if (r.length < 3) return { ...times, pose: "rest", position: new Vector3(), quaternion: new Quaternion(), normal: new Vector3(0, 0, 1), arc: r[0] / 1000, lean: (r[1] ?? 0) / 1000 };
+    const [pose, x, y, z, a, b, c, d, nx, ny, nz, lean, arc] = r;
+    return {
+      ...times,
+      pose: file.poses[pose],
+      position: new Vector3(x, y, z).divideScalar(1e4),
+      quaternion: new Quaternion(a, b, c, d).normalize(),
+      normal: new Vector3(nx, ny, nz).normalize(),
+      lean: lean / 1000,
+      arc: arc / 1000,
+    };
+  };
+  return { left: file.left.map(stay), right: file.right.map(stay), stops: file.stops.map(([id, at, free]) => ({ id, at: at / 1e7, free: free / 1e7 })) };
+}

@@ -2,7 +2,7 @@
 
 import { type RefObject, useEffect, useRef, useState } from "react";
 import { createPortal, useFrame, useThree } from "@react-three/fiber";
-import { type Group, Scene } from "three";
+import { type Group, type Material, type Mesh, Scene } from "three";
 import type { StopId } from "@/lib/rigs/contract";
 import { getScene } from "@/lib/scene/climbView";
 import { LeaderRope } from "./LeaderRope";
@@ -23,17 +23,32 @@ export function GearPass({ stageRef, quality, hands }: { stageRef: RefObject<Gro
   const eye = useRef<Group>(null);
   const [near, setNear] = useState<readonly StopId[]>([]);
 
-  // Rigs load, and their shaders compile, before the climber gets there. One
-  // that does not load leaves its stop without gear.
+  // Rigs load before the climber gets there. One that does not load leaves
+  // its stop without gear.
   useEffect(() => {
     let live = true;
-    void Promise.allSettled(near.map(loadRig))
-      .then(() => gl.compileAsync(scene, camera))
-      .then(() => live && invalidate());
+    void Promise.allSettled(near.map(loadRig)).then(() => live && invalidate());
     return () => {
       live = false;
     };
-  }, [near, gl, scene, camera, invalidate]);
+  }, [near, invalidate]);
+
+  // What has been put in compiles its shaders at once, while it is still out
+  // of sight.
+  const known = useRef(new WeakSet<Material>());
+  useFrame(() => {
+    let news = false;
+    scene.traverse((o) => {
+      const { material } = o as Mesh;
+      if (!material) return;
+      for (const m of Array.isArray(material) ? material : [material]) {
+        if (known.current.has(m)) continue;
+        known.current.add(m);
+        news = true;
+      }
+    });
+    if (news) void gl.compileAsync(scene, camera).then(() => invalidate());
+  });
 
   // Before the things in here look at where they are.
   useFrame(() => {

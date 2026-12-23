@@ -25,6 +25,8 @@ export interface TubeOptions {
   closed?: boolean;
   /** Flat sections: the direction the width lies along, fixed or per point (webbing that twists). */
   up?: Vec3 | readonly Vec3[];
+  /** The same per point, as a flat xyz array. */
+  upFlat?: ArrayLike<number>;
   caps?: boolean;
   /** Metres of rope per unit of u (for the weave texture); default 1. */
   uScale?: number;
@@ -99,6 +101,27 @@ function writeTubeIndex(n: number, opts: TubeOptions, index: Uint32Array) {
   }
 }
 
+const outlines = new Map<string, Float64Array>();
+/** Superellipse points and their outward normals, four numbers each. */
+function sectionOutline(a: number, b: number, power: number, radial: number): Float64Array {
+  const key = `${a}|${b}|${power}|${radial}`;
+  let out = outlines.get(key);
+  if (out) return out;
+  out = new Float64Array((radial + 1) * 4);
+  for (let j = 0; j <= radial; j++) {
+    const th = (j / radial) * Math.PI * 2;
+    const c = Math.cos(th);
+    const s = Math.sin(th);
+    const e = 2 / power;
+    const gx = (Math.sign(c) * Math.pow(Math.abs(c), 2 - e)) / a;
+    const gy = (Math.sign(s) * Math.pow(Math.abs(s), 2 - e)) / b;
+    const gl = Math.hypot(gx, gy) || 1;
+    out.set([a * Math.sign(c) * Math.pow(Math.abs(c), e), b * Math.sign(s) * Math.pow(Math.abs(s), e), gx / gl, gy / gl], j * 4);
+  }
+  outlines.set(key, out);
+  return out;
+}
+
 // Scratch frames, grown on demand (the rope calls this every frame).
 let scratch = new Float64Array(0);
 
@@ -148,7 +171,8 @@ export function writeTube(pts: ArrayLike<number>, n: number, opts: TubeOptions, 
     return true;
   };
   const hints = opts.up;
-  const hintAt = (i: number): Vec3 | undefined => (hints && typeof hints[0] !== "number" ? (hints as readonly Vec3[])[i] : (hints as Vec3 | undefined));
+  const flat = opts.upFlat;
+  const hintAt = (i: number): Vec3 | undefined => flat ? [flat[i * 3], flat[i * 3 + 1], flat[i * 3 + 2]] : (hints && typeof hints[0] !== "number" ? (hints as readonly Vec3[])[i] : (hints as Vec3 | undefined));
   const first = hintAt(0);
   if (!(first && setNormal(0, first[0], first[1], first[2]))) {
     const ax = Math.abs(T[0]), ay = Math.abs(T[1]), az = Math.abs(T[2]);
@@ -190,6 +214,7 @@ export function writeTube(pts: ArrayLike<number>, n: number, opts: TubeOptions, 
   // A closed strip may come back to its start half a turn round.
   const e0 = N0 + (n - 1) * 3;
   const seam = T[N0] * T[e0] + T[N0 + 1] * T[e0 + 1] + T[N0 + 2] * T[e0 + 2] < 0 ? -1 : 1;
+  const outline = sectionOutline(a, b, power, radial);
   for (let r = 0; r < rings; r++) {
     const i = r % n;
     const flip = r === n ? seam : 1;
@@ -198,18 +223,7 @@ export function writeTube(pts: ArrayLike<number>, n: number, opts: TubeOptions, 
       u += Math.hypot(pts[i * 3] - pts[p * 3], pts[i * 3 + 1] - pts[p * 3 + 1], pts[i * 3 + 2] - pts[p * 3 + 2]);
     }
     for (let j = 0; j < ring; j++) {
-      const th = (j / radial) * Math.PI * 2;
-      const c = Math.cos(th);
-      const s = Math.sin(th);
-      // Superellipse point and its outward normal.
-      const e = 2 / power;
-      const x = a * Math.sign(c) * Math.pow(Math.abs(c), e);
-      const y = b * Math.sign(s) * Math.pow(Math.abs(s), e);
-      let gx = (Math.sign(c) * Math.pow(Math.abs(c), 2 - e)) / a;
-      let gy = (Math.sign(s) * Math.pow(Math.abs(s), 2 - e)) / b;
-      const gl = Math.hypot(gx, gy) || 1;
-      gx /= gl;
-      gy /= gl;
+      const x = outline[j * 4], y = outline[j * 4 + 1], gx = outline[j * 4 + 2], gy = outline[j * 4 + 3];
       const v = (r * ring + j) * 3;
       for (let k = 0; k < 3; k++) {
         const nk = T[N0 + i * 3 + k] * flip;

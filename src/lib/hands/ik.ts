@@ -12,6 +12,7 @@ import type { Side } from "./skeleton";
 import { JOINT_LIMITS, mirrorQuaternion } from "./skeleton";
 import { type PoseInput, type PoseName, type PoseSample, getPose } from "./poses";
 import type { RigidPose } from "./tool";
+import type { CarriedThing } from "./walking";
 
 /** The attachment contract. `position` is the grip point (where the pose's
  *  contact points meet the hold or gear); `quaternion` orients the hand
@@ -31,6 +32,10 @@ export interface HandInput {
   /** The tool's pose, in the target's space, or "held" to carry it in the
    *  hand wherever the hand is. */
   tool?: RigidPose | "held" | null;
+  /** What `tool` is (default an ice tool). */
+  thing?: CarriedThing;
+  /** Where the hand is, worked out already: `target` is then not solved. */
+  placed?: HandPlacement;
 }
 
 export interface ArmSpec {
@@ -44,13 +49,16 @@ export interface ArmSpec {
   /** How far the body may lean to bring the shoulder within reach, metres.
    *  Bones never stretch: past this the hand stops short (`reached`). */
   lean: number;
+  /** 0..1: how far the hand turns about its grip where the wrist would pass
+   *  its limit. Else the forearm leaves the elbow. */
+  yields?: number;
 }
 
 export const DEFAULT_ARM: ArmSpec = {
   shoulder: new Vector3(0.19, -0.24, 0.1),
-  upperArm: 0.3,
-  forearm: 0.27,
-  pole: new Vector3(0.42, -0.6, 0.1),
+  upperArm: 0.33,
+  forearm: 0.3,
+  pole: new Vector3(0.62, -0.5, 0.1),
   lean: 0.3,
 };
 
@@ -103,6 +111,8 @@ export interface HandPlacement {
   /** Forearm orientation: +Y from the elbow to the wrist, rolled to match
    *  the hand, and swung towards it when the wrist would exceed its limit. */
   forearm: Quaternion;
+  /** The shoulder before any lean: the sleeve runs to it, out of the frame. */
+  body: Vector3;
 }
 
 /** Mirror a right-hand palm-frame offset into the hand's own frame. */
@@ -170,7 +180,22 @@ export function placeHand(
       sol = solve();
     }
   }
-  return { arm: sol, wrist: sol.wrist.clone(), hand, forearm: forearmOrientation(sol.elbow, sol.wrist, hand) };
+  const asked = hand.clone();
+  for (let i = 0; arm.yields && i < 8; i++) {
+    y.copy(sol.wrist).sub(sol.elbow).normalize();
+    handY.set(0, 1, 0).applyQuaternion(hand);
+    const past = y.angleTo(handY) - MAX_WRIST_BEND;
+    if (past < 1e-3) break;
+    const axis = new Vector3().crossVectors(handY, y);
+    if (axis.lengthSq() < 1e-12) axis.set(1, 0, 0).applyQuaternion(hand);
+    hand.premultiply(new Quaternion().setFromAxisAngle(axis.normalize(), past));
+    sol = solve();
+  }
+  if (arm.yields && arm.yields < 1) {
+    hand.copy(asked.slerp(hand, arm.yields));
+    sol = solve();
+  }
+  return { arm: sol, wrist: sol.wrist.clone(), hand, forearm: forearmOrientation(sol.elbow, sol.wrist, hand), body: home };
 }
 
 /** Wrists of an idle hand: low at the edge of the frame, clear of the middle. */
@@ -183,7 +208,7 @@ export function defaultPlacement(side: Side, arm: ArmSpec = DEFAULT_ARM): HandPl
   const hand = side === "right" ? IDLE_HAND.clone() : mirrorQuaternion(IDLE_HAND);
   const shoulder = mirrorX(arm.shoulder, side);
   const sol = solveTwoBone(shoulder, wrist, arm.upperArm, arm.forearm, mirrorX(arm.pole, side).add(shoulder));
-  return { arm: sol, wrist: sol.wrist.clone(), hand, forearm: forearmOrientation(sol.elbow, sol.wrist, hand) };
+  return { arm: sol, wrist: sol.wrist.clone(), hand, forearm: forearmOrientation(sol.elbow, sol.wrist, hand), body: shoulder };
 }
 
 /**
@@ -211,5 +236,5 @@ export function slideClear(p: HandPlacement, edge: number, tanHalfAcross: number
 
 /** Move a whole placement, arm and all. */
 export function slideBy(p: HandPlacement, direction: Vector3, distance: number): void {
-  if (distance > 0) for (const q of [p.wrist, p.arm.wrist, p.arm.elbow, p.arm.shoulder]) q.addScaledVector(direction, distance);
+  if (distance > 0) for (const q of [p.wrist, p.arm.wrist, p.arm.elbow, p.arm.shoulder, p.body]) q.addScaledVector(direction, distance);
 }

@@ -63,6 +63,8 @@ export const POSES = {
   rest: pose("Rest", [[14, 24, 10], [20, 28, 12], [26, 32, 14], [30, 34, 16]], [8, 22, 10, 10, 12], ["palm"]),
   reach: pose("Reach", [[2, 12, 6, 5], [6, 14, 6], [9, 16, 8, -4], [12, 18, 8, -9]], [-4, 32, 6, 6, 8], ["middlePad"], { flex: -14 }),
   slap: pose("Slap a sloper", [[10, 10, 4, 9], [12, 10, 4, 1], [12, 10, 4, -6], [12, 12, 6, -15]], [-8, 34, 6, 4, 6], ["palm", "middleMid"], { flex: -38 }),
+  // Flat on a slab or a block, the thumb out to the side.
+  press: pose("Press on a flat hand", [[2, 8, 3, 7], [3, 9, 3, 1], [4, 9, 3, -5], [5, 10, 4, -11]], [-20, 0, 0, -10, -18], ["palm", "middleMid"], { flex: -44 }),
   // Half crimp: middle joints at a right angle, last joints pressed straight
   // back, thumb locked over the index finger.
   crimp: pose("Crimp", [[30, 98, -20, 1], [32, 102, -22], [34, 100, -20, -1], [40, 96, -14, -3]], [27, 4, 12, 4, -10], ["indexPad", "middlePad", "ringPad"], { flex: -12 }),
@@ -98,7 +100,6 @@ export const POSES = {
   toolGrip: pose("Grip an ice tool", [[47, 92, 15], [65, 92, 22], [66, 86, 27], [54, 80, 27]], [36, 14, 10, 4, 2], [0, 0.083, -0.03], { abd: -14 }),
   // Hand over the head of a walking axe, thumb under the adze.
   axeHead: pose("Walk with an axe", [[50, 84, 21], [62, 86, 29], [58, 84, 27], [48, 70, 34]], [-6, 14, -10, 9, 46], [0, 0.086, -0.0305], { flex: -20 }),
-  poleGrip: pose("Walk with a pole", [[47, 84, 17], [63, 84, 24], [61, 80, 24], [52, 74, 26]], [34, 14, 26, 0, 0], [0, 0.083, -0.0325], { flex: -4, abd: -14 }),
 } as const satisfies Record<string, PoseDef>;
 
 export type PoseName = keyof typeof POSES;

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { type Group, MathUtils, type Mesh, type Object3D, type PerspectiveCamera, type RenderItem, SphereGeometry, Vector3 } from "three";
 import { getPageProgress, getTimeOfDay, skyColorAt, subscribePageProgress } from "@/lib/timeOfDay";
@@ -42,13 +42,15 @@ import { viewerHeight } from "@/lib/scene/scenery";
 import { ClimberCloseUp, type CloseUp } from "./ClimberCloseUp";
 import { ClimberFigure, type FigureView } from "./ClimberFigure";
 import { DepthBreak, FirstPersonGround, SCENERY_SCALE } from "./FirstPersonGround";
-import { GearPass } from "./GearPass";
 import { HeadlampGlow } from "./HeadlampGlow";
 import { SecondClimber, type SecondView } from "./SecondClimber";
-import { sampleRig } from "./mounts";
+import { sampleRig } from "@/lib/rigs/sample";
 import { WideMountain } from "./WideMountain";
 import { type ItemCards, createItemCards } from "./itemCards";
 import { applyPalette, applyView, createSceneUniforms, createSkyMaterial } from "./materials";
+
+/** Gear and hands: fetched once the first picture is there. */
+const GearPass = lazy(() => import("./GearPass").then((m) => ({ default: m.GearPass })));
 
 type WebGLConfig = Extract<SceneConfig, { kind: "webgl" }>;
 
@@ -230,6 +232,8 @@ function Journey({
   // Shaders compile in the background; drawing before they are ready would
   // block the main thread for most of a second.
   const [compiled, setCompiled] = useState(false);
+  /** The first picture is on screen. */
+  const [pictured, setPictured] = useState(false);
   const get = useThree((s) => s.get);
   useEffect(() => {
     let live = true;
@@ -418,6 +422,7 @@ function Journey({
     if (compiled && !s.readySent) {
       s.readySent = true;
       requestAnimationFrame(onReady);
+      setPictured(true);
     }
   }, -1);
 
@@ -455,7 +460,11 @@ function Journey({
         {/* Seen only while the view pulls back from the last belay. */}
         {groundWanted && <SecondClimber draftsman={draftsman} uniforms={uniforms} outlinePx={outlinePx} view={second} />}
       </group>
-      {groundWanted && <GearPass stageRef={stageRef} quality={config.quality} hands={motion !== "cut" && motion !== "static"} />}
+      {groundWanted && pictured && (
+        <Suspense>
+          <GearPass stageRef={stageRef} quality={config.quality} hands={motion !== "cut" && motion !== "static"} />
+        </Suspense>
+      )}
     </group>
   );
 }

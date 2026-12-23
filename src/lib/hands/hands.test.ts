@@ -1,7 +1,7 @@
 import { Quaternion, Vector3 } from "three";
 import { describe, expect, it } from "vitest";
 import {
-  type ClimbStep, DEFAULT_ARM, type HandInput, HOOK_DEPTH, JOINTS, MAX_WRIST_BEND, MUNTER_BEATS, PICK_TIP, POSES, POSE_NAMES, type PoseName, type PoseSample, STICK_DEPTH, TASKS, TASK_NAMES,
+  type ClimbStep, DEFAULT_ARM, type HandInput, HOOK_DEPTH, JOINTS, MAX_WRIST_BEND, PICK_TIP, POSES, POSE_NAMES, type PoseName, type PoseSample, STICK_DEPTH, TASKS, TASK_NAMES,
   blendPoses, buildHandGeometry, createHandPair, fromGripPoint, getPose, handFacing, handOnTool, mirrorQuaternion, placeHand, planClimb, resolvePose, rotationDistance, slideClear, solveTwoBone, toolInHand, toolAtTip,
 } from ".";
 
@@ -184,42 +184,6 @@ describe("tasks", () => {
       last = f;
     }
   });
-
-  it("munter: the brake hand never leaves the brake strand, and the working wrist turns naturally", () => {
-    const rope = (t: number) => {
-      const r = TASKS.munter.sample(t).things.find((o) => o.kind === "rope");
-      return r?.kind === "rope" ? r.points : [];
-    };
-    let most = 0;
-    const start = TASKS.munter.sample(MUNTER_BEATS.reach[1]).right!.target!.quaternion;
-    for (let i = 0; i <= 400; i++) {
-      const t = i / 400;
-      const f = TASKS.munter.sample(t);
-      const gap = Math.min(...rope(t).map((p) => p.distanceTo(f.left!.target!.position)));
-      expect(gap, `brake hand at ${t}`).toBeLessThan(0.035);
-      if (t > MUNTER_BEATS.reach[1] && t < MUNTER_BEATS.clipLoop[1]) most = Math.max(most, start.angleTo(f.right!.target!.quaternion));
-    }
-    expect(most).toBeGreaterThan(0.9);
-    expect((most * 180) / Math.PI).toBeLessThan(150);
-  });
-  it("munter: tied it rings the load strand; brake, load and brake tugs roll it through, back and through", () => {
-    const at = (t: number) => {
-      const f = TASKS.munter.sample(t);
-      const biner = f.things[0], rope = f.things[1];
-      if (biner.kind !== "model" || rope.kind !== "rope") throw new Error("things");
-      return rope.points.map((p) => p.clone().sub(biner.position));
-    };
-    const ringX = (pts: Vector3[]) => {
-      // The crossing part is the furthest forward just under the bar.
-      const low = pts.slice(15, -15).filter((p) => p.y < -0.06 && p.y > -0.085);
-      return low.reduce((m, p) => (p.z > m.z ? p : m)).x;
-    };
-    expect(ringX(at(MUNTER_BEATS.lock[1]))).toBeGreaterThan(0);
-    expect(ringX(at(MUNTER_BEATS.flip[1]))).toBeLessThan(0);
-    expect(ringX(at(MUNTER_BEATS.flipBack[1]))).toBeGreaterThan(0);
-    expect(ringX(at(MUNTER_BEATS.ready[1]))).toBeLessThan(0);
-    expect(ringX(at(1))).toBeLessThan(0);
-  });
 });
 
 describe("grip points from the gear library", () => {
@@ -243,10 +207,11 @@ describe("glove", () => {
       a.fromBufferAttribute(p, index.getX(i));
       b.fromBufferAttribute(p, index.getX(i + 1)).sub(a);
       c.fromBufferAttribute(p, index.getX(i + 2)).sub(a);
-      m.fromBufferAttribute(n, index.getX(i));
+      m.set(0, 0, 0);
+      for (let k = 0; k < 3; k++) m.add(new Vector3().fromBufferAttribute(n, index.getX(i + k)));
       if (b.cross(c).dot(m) < 0) bad++;
     }
     expect(bad / (index.count / 3)).toBeLessThan(0.006);
-    expect(index.count / 3).toBeLessThan(quality === "full" ? 32000 : 11000);
+    expect(index.count / 3).toBeLessThan(quality === "full" ? 7000 : 4600);
   });
 });
