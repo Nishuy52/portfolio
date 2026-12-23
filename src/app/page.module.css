@@ -350,7 +350,7 @@
 }
 
 :global(html[data-journey="walk"]) .segment.glacier {
-  margin-top: 215svh;
+  margin-top: 250svh;
 }
 
 /* A link to the section lands where its heading and first card are read. */
@@ -422,6 +422,11 @@
 :global(html[data-journey="walk"]) .lead {
   display: block;
   margin: 0;
+}
+
+/* The climber goes on from the first runner before the first card. */
+:global(html[data-journey="walk"]) .lead {
+  margin-top: 45svh;
 }
 
 :global(html[data-journey="walk"]) .alsoBuilt .alsoItem,

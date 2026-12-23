@@ -167,7 +167,7 @@ export function scheduleOf(layout: RouteLayout): Schedule {
     });
   };
   const items = holds(layout.items);
-  const [b0, b1, t0, t1, l0, l1, l2, l3] = split(cards.p3.back, items[0][0], 0.1, 0.26, 0.3, 0.47, 0.46, 0.6, 0.72, 0.86);
+  const [b0, b1, t0, t1, l0, l1, l2, l3] = split(cards.p3.back, items[0][0], 0.09, 0.21, 0.23, 0.47, 0.44, 0.6, 0.67, 0.89);
   place("simul-glacier", b0, b1);
 
   const [atScramble, midScramble, atUpperWall, q0, q1] = split(items[items.length - 1][1], cards.p4.out, 0.26, 0.42, 0.6, 0.71, 0.95);
@@ -218,10 +218,9 @@ const PITCH = { wall: 5 * DEG, out: -12 * DEG, sunrise: -5 * DEG, lip: -20 * DEG
 const SUMMIT_TURN = 3 * DEG - Math.atan2(SUMMIT.x, SUMMIT.s - BELAY_AT);
 const RIDGE_EYE = CLIMBER_EYE;
 
-/** Height of the eye on the glacier, and a little lower on the scramble,
- *  where the climber leans in; and how much further up the climber looks
- *  as it steepens. By distance from the lip. */
-const snowEye = (d: number) => wayHeightAt(-d) + EYE_HEIGHT - 0.18 * smoothstep(SCRAMBLE.from, SCRAMBLE.from + 2, d);
+/** Height of the eye on the glacier and the scramble, and how much further
+ *  up the climber looks as it steepens. By distance from the lip. */
+const snowEye = (d: number) => wayHeightAt(-d) + EYE_HEIGHT;
 const steepening = (d: number) => 9 * DEG * smoothstep(12, 44, d) * smoothstep(SCRAMBLE.to + 0.2, SCRAMBLE.to - 2.4, d);
 
 /** The eye on the ridge, stage metres. */
@@ -331,17 +330,24 @@ function plan(layout: RouteLayout) {
     const gaze = gazeAt(q);
     return { ...spot(q.id), ...gaze, card: q.card, aside: gaze.aside - RIDGE_WAY.turn(q.eyeAt) };
   });
-  // No longer than the way between two of them leaves room for.
-  const turning = Math.min(0.26 * layout.screen, ...sites.slice(1).map((q, i) => 0.48 * (q.from - sites[i].to)));
+  // As slow as the way between two of them leaves room for.
+  const slow = 0.42 * layout.screen;
+  const room = (from: number, to: number) => Math.min(slow, 0.48 * (to - from));
+  const turns = sites.map((q, i) => ({
+    ...q,
+    before: i ? room(sites[i - 1].to, q.from) : slow,
+    after: i < sites.length - 1 ? room(q.to, sites[i + 1].from) : slow,
+  }));
   const swing = (value: (q: (typeof sites)[number]) => number, base: number) =>
-    createTrack(sites.length ? sites.flatMap((q): Knot[] => [[q.from - turning, base], [q.from, value(q)], [q.to, value(q)], [q.to + turning, base]]) : [[0, base]]);
+    createTrack(turns.flatMap((q): Knot[] => [[q.from - q.before, base], [q.from, value(q)], [q.to, value(q)], [q.to + q.after, base]]));
   const swung = swing((q) => q.aside, 0);
   const belay = spot("last-belay");
-  const upwards = createTrack([[belay.from - turning, 0], [belay.from, BELAY_FLAKE.aside], [belay.to, BELAY_FLAKE.aside], [s.lookUp[1], SUMMIT_TURN]]);
+  const toBelay = Math.min(slow, belay.from - s.leads[s.leads.length - 1][1]);
+  const upwards = createTrack([[belay.from - toBelay, 0], [belay.from, BELAY_FLAKE.aside], [belay.to, BELAY_FLAKE.aside], [s.lookUp[1], SUMMIT_TURN]]);
   const aside = (p: number) => swung(p) + upwards(p);
   // The belay is on the right of the view, and the way on to the summit on
   // the left.
-  const over = createTrack([[belay.from - turning, 0], [belay.from, 1], [belay.to, 1], [s.lookUp[1], 0]]);
+  const over = createTrack([[belay.from - toBelay, 0], [belay.from, 1], [belay.to, 1], [s.lookUp[1], 0]]);
   /** Round from the wall to the way along the ridge. */
   const round = createTrack([[mid(lip2), 0], [lip2[1], 0.4 * RIDGE_HEADING], [s.turned, RIDGE_HEADING]]);
   const shifted = swing((q) => (q.card ? -q.card.side : 0), 0);
@@ -376,7 +382,7 @@ function plan(layout: RouteLayout) {
     ...out(c.p5, PITCH.wall),
     [mid(lip2), 0.4 * PITCH.lip],
     [s.turned, PITCH.crest],
-    ...sites.flatMap(({ from, to, pitch }): Knot[] => [[from - turning, PITCH.crest], [from, pitch], [to, pitch], [to + turning, PITCH.crest]]),
+    ...turns.flatMap(({ from, to, pitch, before, after }): Knot[] => [[from - before, PITCH.crest], [from, pitch], [to, pitch], [to + after, PITCH.crest]]),
     [spot("last-belay").from, PITCH.belay],
     [s.lookUp[0], PITCH.belay],
     [s.lookUp[1], PITCH.summit],
@@ -447,7 +453,7 @@ export function journeyAt(progress: number, layout: RouteLayout): Journey {
     drift: leaving ? progressIn(s.pullOut[0], 1, p) : progressIn(0, s.flyIn[1], p),
     eye: onRidge ? ridgeEye(s2, sway(p), crouch(p)) : [lerp(x, Math.sign(facing) * LEAN.u, lean), onSnow ? snowEye(-eyeZ) : y(p), eyeZ + LEAN.z * lean],
     along: onRidge ? s2 : onSnow ? -eyeZ : 0,
-    heading: round(p) + (onRidge ? RIDGE_WAY.turn(s2) : onSnow ? GLACIER_WAY.turn(-eyeZ) : 0),
+    heading: round(p) + (onRidge ? RIDGE_WAY.turn(s2) : onSnow ? GLACIER_WAY.turn(-eyeZ) * smoothstep(3.45, 5.5, -eyeZ) : 0),
     pitch: tilt(p) + (onSnow ? steepening(-eyeZ) : 0),
     turn: facing,
     aside: onRidge ? aside(p) : 0,

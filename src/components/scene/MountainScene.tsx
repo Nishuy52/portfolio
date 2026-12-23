@@ -21,6 +21,7 @@ import {
   stepOf,
   turnBy,
 } from "@/lib/scene/journey";
+import { groundInView } from "@/lib/scene/inView";
 import { DEFAULT_LAYOUT, type RouteLayout, layoutFromBoxes, segmentAt } from "@/lib/scene/route";
 import {
   type ScenePalette,
@@ -38,7 +39,7 @@ import type { JourneyLayout } from "@/lib/scene/viewMode";
 import { viewerHeight } from "@/lib/scene/scenery";
 import { ClimberCloseUp, type CloseUp } from "./ClimberCloseUp";
 import { ClimberFigure } from "./ClimberFigure";
-import { DepthBreak, FirstPersonGround, SCENERY_SCALE, groundInView } from "./FirstPersonGround";
+import { DepthBreak, FirstPersonGround, SCENERY_SCALE } from "./FirstPersonGround";
 import { WideMountain } from "./WideMountain";
 import { type ItemCards, createItemCards } from "./itemCards";
 import { applyPalette, applyView, createSceneUniforms, createSkyMaterial } from "./materials";

@@ -321,13 +321,13 @@ export function drawGlacier(face: Face, detail: number): Drawing {
       const id = 700 + j * count + i;
       const r = (k: number) => hash01(id, k, SEED + 12);
       const x = ((i + 0.5 + 0.5 * (j & 1) + 0.8 * (r(1) - 0.5)) / count - 0.55) * 6.4;
-      const d = lerp(SCRAMBLE.from + 0.3, SCRAMBLE.to + 0.5, (j + 0.8 * r(2)) / (ROWS - 1)) + recede(x);
+      const d = lerp(SCRAMBLE.from + 0.3, SCRAMBLE.to + 0.1, (j + 0.8 * r(2)) / (ROWS - 1)) + recede(x);
       if (rockAt(x, -d) < 0.45) continue;
       const [wide, deep] = [0.48 + 0.95 * r(3) ** 1.6, 0.6 + 0.4 * r(4)];
-      const top = heightAt(x, d) + 0.03 + 0.12 * r(5) * smoothstep(0.3, 1, Math.abs(x));
+      const top = heightAt(x, d) + 0.03 + 0.12 * r(5) * smoothstep(0.5, 1.3, Math.abs(x));
       const turn = 1.1 * (r(6) - 0.5);
       const [cs, sn] = [Math.cos(turn), Math.sin(turn)];
-      const [tilt, lean] = [0.42 * (r(7) - 0.5), 0.34 * (r(8) - 0.3)];
+      const [tilt, lean] = [0.36 * (r(7) - 0.5), 0.3 * (r(8) - 0.3)];
       const corners = FOOTPRINTS[Math.floor(FOOTPRINTS.length * r(10))].map(([p, q], k) => {
         const jag = 0.8 + 0.4 * r(20 + k);
         return [p * wide * jag, q * deep * jag] as const;

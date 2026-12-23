@@ -5,11 +5,11 @@ import { useFrame, useThree } from "@react-three/fiber";
 import { type BufferGeometry, Group, Mesh, MeshBasicMaterial, type Object3D, PlaneGeometry } from "three";
 import { getJourney } from "@/lib/scene/climbView";
 import type { Draftsman } from "@/lib/scene/draftsman";
-import { FACE_V, WALL_BREAK, WALL_TOP, wallRise, wallSetback } from "@/lib/scene/face";
+import { FACE_V, WALL_BREAK, wallRise, wallSetback } from "@/lib/scene/face";
 import { CHUNK_COUNT, CHUNK_HEIGHT } from "@/lib/scene/faceMesh";
 import { type LandmarkId, LANDMARKS, drawRopeTeam } from "@/lib/scene/landmarks";
 import { snowHeightAt } from "@/lib/scene/glacier";
-import type { Journey } from "@/lib/scene/journey";
+import { type GroundSet, groundInView } from "@/lib/scene/inView";
 import type { Surface } from "@/lib/scene/mountain";
 import type { SceneDetail } from "@/lib/scene/sceneMode";
 import { type StrokeArrays, StrokeBuilder } from "@/lib/scene/strokes";
@@ -25,46 +25,15 @@ import {
 
 /** Chunks further than this from the eye (metres) are not drawn. */
 const VIEW_RANGE = 5.2;
-/** The lip of a wall can be in view from this far below it. */
-const LIP_IN_VIEW = 3.2;
-/** And the foot of the upper one from this far above its v. */
-const FOOT_IN_VIEW = 7;
 
 /** The scenery is a ring kilometres across; it stays centred on the eye, so
  *  it can be drawn small. World units per metre. */
 export const SCENERY_SCALE = 0.15;
 
-type GroundSet = "scenery" | "glacier" | "massif" | "ridge" | LandmarkId;
 /** First-person drawing order: scenery, (depth cleared), glacier, mountain
  *  and ridge, then the wall. */
 const ORDER = { scenery: 7, ground: 11, wall: 14 } as const;
 
-/** What can be seen from where the climber is. */
-export function groundInView({ ground, eye, turn }: Readonly<Journey>) {
-  const onWall = ground === "lower-wall" || ground === "upper-wall";
-  const lip = ground === "lower-wall" ? WALL_BREAK.v : WALL_TOP;
-  // Climbing off the scramble, it is still in view below.
-  const footShows = ground === "upper-wall" && eye[1] < WALL_BREAK.v + WALL_BREAK.rise + FOOT_IN_VIEW;
-  const lipShows = onWall && eye[1] > lip - LIP_IN_VIEW;
-  return {
-    // Squarely at the wall there is nothing else in the frame.
-    scenery: !onWall || turn !== 0 || lipShows,
-    // Behind the climber on the upper wall, and below the ridge.
-    glacier: ground === "glacier" || (ground === "lower-wall" && lipShows) || (ground === "upper-wall" && turn !== 0) || footShows || ground === "ridge",
-    massif: ground === "glacier" || lipShows || footShows || (ground === "upper-wall" && turn !== 0) || ground === "ridge",
-    // From the glacier it is the skyline.
-    ridge: ground === "ridge" || ground === "glacier" || lipShows,
-    // Each landmark only while its own look can show it.
-    aiguille: ground === "lower-wall" && turn < 0,
-    "ice-dagger": ground === "upper-wall" && turn < 0,
-    serac: ground === "upper-wall" && turn > 0 && eye[1] > 25.5 + WALL_BREAK.rise,
-    /** From across the glacier all of the upper wall is in view. */
-    upperWall: ground === "glacier" || (ground === "lower-wall" && lipShows),
-    /** v of the wall the climber is on. */
-    wallFrom: ground === "lower-wall" ? FACE_V.from : onWall ? WALL_BREAK.v : Infinity,
-    wallTo: ground === "lower-wall" ? WALL_BREAK.v : FACE_V.to,
-  };
-}
 
 const isLandmark = (kind: GroundSet): kind is LandmarkId => LANDMARKS.some((l) => l.id === kind);
 
