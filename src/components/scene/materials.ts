@@ -12,6 +12,7 @@
  * output stays between the palette's hex values.
  */
 
+import { lerp, smoothstep } from "@/lib/scene/math";
 import {
   BackSide,
   BufferAttribute,
@@ -637,6 +638,12 @@ export function applyView(u: SceneUniforms, gl: WebGLRenderer, pose: CameraPose)
 }
 
 /* ---------- climber figure (lib/scene/figure) ---------- */
+
+/** How heavy the outline of a person is who is this tall on screen, in CSS
+ *  pixels: finer as they get smaller. */
+export function outlineShare(tall: number): number {
+  return lerp(0.3, 1, smoothstep(15, 130, tall));
+}
 
 const figureVertex = /* glsl */ `
 /** limb index, corner x, corner y, halo (0 | 1) */

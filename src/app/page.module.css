@@ -357,7 +357,7 @@
 }
 
 :global(html[data-journey="walk"]) .segment:global(#p1) {
-  margin-top: 571svh;
+  margin-top: 616svh;
 }
 
 /* A card at the anchor comes after the whole pitch, with a piece and the
