@@ -23,13 +23,14 @@
  */
 
 import { CINCH_LIFT, cinchHold, RIDGE_BOULDER, waistedBoulder, type CinchHold } from "./cinch";
+import { hangRope } from "@/lib/rope/hang";
 import { narrowWrap } from "./draw";
 import { hornRock, type Horn } from "./horn";
 import { DEG, bisect, clamp, easeInOut, lerp, quatAxisAngle, quatMul, quatRotate, smoothstep, spans, vAdd, vCross, vDist, vDot, vLerp, vNorm, vScale, vSub } from "./math";
 import { clipping, PULLEY, PULLEY_PHASES, camAngleOnRope, pulleyPlacement, pulleyRope, type PulleyPhase, type PulleyState, type Threading } from "./progressCapture";
 import { bearing, creepAngle, crestRope, lockerAt, pulleyAt, ridgeRopePath, rigTurn, seatFrom, settle, swingTowards, type RidgeRope } from "./ridgeRope";
 import { WEBBING } from "./sling";
-import { lengths } from "./taut";
+import { lengths, pointsAt } from "./taut";
 import { grip, timelineFrame } from "./timeline";
 import type { GripPoint, PhaseSpan, PlacementFrame, Vec2, Vec3 } from "./types";
 import { convexHull, growOutline, wrapOutline } from "./wrap";
@@ -51,8 +52,10 @@ const UNDER = 0.055, FLAT = 0.0075;
 const TAIL = { least: 0.05, most: 0.7 };
 /** How far out from the hitch the sling is fed in, and how far round the rock, as a share of its depth, a hand goes with the end. */
 const FED = 0.22, SIDE = 0.1;
-/** How it hangs from there: how tightly it turns over the hand, and how far it falls before it lies on something. */
-const LOOSE = { bend: 0.045, drop: 0.3 };
+/** Limp as it is, it turns over a hand or onto the ground no tighter than this. Left out, the ground is this far under the hitch. */
+const LOOSE = { bend: 0.035, drop: 0.5 };
+/** Where the hand holds it, from the hitch: up and out a little, so that it sags on its way to the rock. That close to the hitch it comes in level, on a curve of this radius. */
+const HAND: Vec3 = [-0.125, 0.045, 0.105], COMES = { round: 0.14, level: 0.02 };
 /** How far short of the eye the tail's end is when it has come all the way round. */
 const SHORT = 0.022;
 
@@ -87,12 +90,66 @@ interface Track {
   through: number;
   /** The longest straight run round the back, as distances from the hitch: where the sewn overlap goes. */
   flat: [number, number];
-  /** Middle of the doubled sling, and which way is off the rock, at `s` from the hitch round to the hitch and on down the tail. */
-  at(s: number): { p: Vec3; out: Vec3 };
+  /** Middle of the doubled sling, and which way is off the rock, at `s` from the hitch round to the hitch and on down the tail. `up`: from one strand to the other, where it is not fed in yet. */
+  at(s: number): { p: Vec3; out: Vec3; up?: Vec3 };
+  /** The same while the sling is still being fed in: there is no hitch yet, so it hangs from the rock to the hand. */
+  slack(s: number): { p: Vec3; out: Vec3; up?: Vec3 };
+}
+
+/** Height of the ground under a point, in the frame of the rock the sling goes round. */
+export type Ground = (p: Vec3) => number;
+
+/** Where the loose part of the sling begins, which way it goes from there, level for how far, and how much of it there is to the hand. */
+interface From {
+  start: Vec3;
+  way: Vec3;
+  level: number;
+  fed: number;
+}
+
+/**
+ * The part of the sling not fed in yet, by distance from where it begins: it
+ * sags to the hand, goes over it, and from there it hangs. Nothing holds it up
+ * but the hand, and the ground where it comes down to it.
+ */
+function unfed({ start, way, level, fed }: From, hand: Vec3, ground: Ground): (d: number) => { p: Vec3; out: Vec3; up: Vec3 } {
+  const STEP = 0.004, { round } = COMES, rows: { p: Vec3; out: Vec3; up: Vec3 }[] = [];
+  const first = vAdd(start, [-round * Math.sin(level / round), 0, round * (1 - Math.cos(level / round))]);
+  const sag = hangRope(first, hand, fed - level, { points: 60, bend: 0.03, ground: (x, z) => ground([x, start[1], z]) }), along = lengths(sag);
+  const long = along[along.length - 1], last = vNorm(vSub(sag[sag.length - 1], sag[sag.length - 2]));
+  /** On past the hand too, so that there is always somewhere to go. */
+  const ahead = (d: number) => (d < long ? pointsAt(sag, [d / long])[0] : vAdd(sag[sag.length - 1], vScale(last, d - long)));
+  let p = start, dir = way, on = way, up = UP;
+  return (d) => {
+    while ((rows.length - 1) * STEP <= d) {
+      const s = rows.length * STEP, flat = Math.hypot(dir[0], dir[2]);
+      if (flat > 0.05) on = [dir[0] / flat, 0, dir[2] / flat];
+      // Tape bends over its flat, not its edge: upright on the rock, it has made a quarter turn by the time it goes over the hand.
+      up = vNorm(vSub(up, vScale(dir, vDot(up, dir))));
+      const turn = (Math.PI / 2) * smoothstep(0.25 * fed, 0.85 * fed, s), wide = vAdd(vScale(up, Math.cos(turn)), vScale(vCross(dir, up), Math.sin(turn)));
+      rows.push({ p, out: vCross(wide, dir), up: wide });
+      let want: Vec3;
+      if (s < level) want = [-Math.cos(s / round), 0, Math.sin(s / round)];
+      // As it hangs, but for the turn it takes to come round to that.
+      else if (s < fed) want = vNorm(vSub(ahead(s - level + 0.03), p));
+      else {
+        // As steep as it can get, until the ground turns it off.
+        const here = ground(p), slope = Math.atan2(here - ground(vAdd(p, vScale(on, 0.02))), 0.02), room = p[1] - here - PAIR - STRIP.b;
+        const steep = room >= LOOSE.bend ? Math.PI / 2 : slope + (room > 0 ? Math.acos(1 - room / LOOSE.bend) : room * 10);
+        want = vAdd(vScale(on, Math.cos(steep)), [0, -Math.sin(steep), 0]);
+      }
+      dir = swingTowards(dir, want, Math.min(1, STEP / LOOSE.bend / Math.max(1e-6, Math.acos(clamp(vDot(dir, want), -1, 1)))));
+      p = vAdd(p, vScale(dir, STEP));
+      // Into a hollow it cannot turn as fast as the ground does: it lies over it.
+      if (s >= fed) p = [p[0], Math.max(p[1], PAIR + STRIP.b + Math.max(...[[0, 0], [0.012, 0], [-0.012, 0], [0, 0.012], [0, -0.012]].map(([x, z]) => ground([p[0] + x, p[1], p[2] + z])))), p[2]];
+    }
+    const k = Math.floor(d / STEP), t = d / STEP - k, [a, b] = [rows[k], rows[k + 1]];
+    return { p: vLerp(a.p, b.p, t), out: mix(a.out, b.out, t), up: mix(a.up, b.up, t) };
+  };
 }
 
 /** The sling's way round rock of this outline, standing `open` off it, hitch in front. */
-function track(rock: readonly Vec2[], open: number, tail: Tail): Track {
+function track(rock: readonly Vec2[], open: number, tail: Tail, ground?: Ground): Track {
   const outline = growOutline(convexHull(rock), CINCH_LIFT + open);
   const front = Math.max(...outline.map((p) => p[1]));
   const opening = (z: number) => {
@@ -118,23 +175,24 @@ function track(rock: readonly Vec2[], open: number, tail: Tail): Track {
     if (vDot(outs[i], outs[j]) < 0.9999) j = i;
     if (s[j] > loop * 0.25 && s[i] < loop * 0.75 && s[i] - s[j] > flat[1] - flat[0]) flat = [s[j], s[i]];
   }
+  const under = ground ?? (() => hitch[1] - LOOSE.drop);
+  let loose: ReturnType<typeof unfed> | undefined, free: ReturnType<typeof unfed> | undefined;
   return {
     loop,
     hitch,
     tail,
     through: eye.length,
     flat,
+    slack(d) {
+      if (d > s[1]) return this.at(d);
+      free ??= unfed({ start: line[1], way: vNorm(vSub(line[1], line[2])), level: 0, fed: s[1] + FED }, vAdd(hitch, HAND), under);
+      return free(s[1] - d);
+    },
     at(d) {
       if (d < 0) {
         // In from the climber, on a curve that runs into the loop.
-        const back = Math.min(-d, FED);
-        const R = 0.14, a = Math.min(back / R, Math.PI / 2), rest = back - a * R;
-        const sag = 0.35 * Math.max(0, back - 0.02);
-        const p = vAdd(hitch, [-R * Math.sin(a), -sag, R * (1 - Math.cos(a)) + rest]);
-        // What the hand has not fed in yet hangs from it, as far as the ground.
-        const over = -d - back, turn = Math.min(over / LOOSE.bend, Math.PI / 2), down = over - turn * LOOSE.bend;
-        const fall = Math.min(down, LOOSE.drop), lies = down - fall;
-        return { p: vAdd(p, [0, -LOOSE.bend * (1 - Math.cos(turn)) - fall - 0.07 * lies, LOOSE.bend * Math.sin(turn) + lies]), out: [Math.sin(a), 0, Math.cos(a)] };
+        loose ??= unfed({ start: hitch, way: [-1, 0, 0], level: COMES.level, fed: FED }, vAdd(hitch, HAND), under);
+        return loose(-d);
       }
       if (d > loop) {
         const t = d - loop;
@@ -181,12 +239,12 @@ function lay(way: Track, from: number, to: number, fine: number): Laid {
   // Face to face down the tail, square to its width.
   const faces = vNorm(vCross(way.tail.width, way.tail.lie));
   const side = spots.map((s) => {
-    const { p, out } = way.at(s);
+    const { p, out, up = UP } = way.at(s);
     const d = s - from;
     const eye = round * (1 - smoothstep(0.018, 0.046, d));
     // Edge to edge round the rock; face to face, across the locker's bar, down the tail.
     const turn = smoothstep(way.loop - 0.006, way.loop + 0.016, s);
-    const apart = mix(UP, faces, turn);
+    const apart = mix(up, faces, turn);
     const end = smoothstep(0.03, 0.004, to - s);
     const down = turn > 0 ? lerp(PAIR, STRIP.b + 0.0001, smoothstep(way.loop - 0.012, way.loop + 0.01, s)) : PAIR;
     return {
@@ -195,7 +253,7 @@ function lay(way: Track, from: number, to: number, fine: number): Laid {
       apart,
       half: lerp(lerp(down, BAR_R, end * turn), EYE.open, eye),
       turn,
-      across: mix(UP, way.tail.width, turn),
+      across: mix(up, way.tail.width, turn),
     };
   });
   const strand = (k: 1 | -1) => side.map((q) => vAdd(q.p, vScale(q.apart, k * q.half)));
@@ -363,6 +421,8 @@ export interface CinchOptions {
   sling?: number;
   /** Where the rope runs past the boulder. */
   line?: RidgeRope;
+  /** What the rest of the sling comes down to. */
+  ground?: Ground;
 }
 
 /** The shortest sling that girth-hitches round the waist and leaves a usable tail, and where its hitch goes, if the shape holds it at all. */
@@ -405,15 +465,21 @@ function cinched(boulder: Horn, line: RidgeRope, { fit, sewn }: Layout & { fit: 
 }
 
 /** Where the sling lies at each moment of it, facing +Z, and how far the loop stands off the rock. */
-function laying(rock: readonly Vec2[], sling: number, tail: Tail, fine: number, loosest: number, at: (n: CinchPhase) => number): { laid: Laid; fed: Vec3 | null; open: number } {
+function laying(rock: readonly Vec2[], sling: number, tail: Tail, fine: number, loosest: number, at: (n: CinchPhase) => number, ground?: Ground): { laid: Laid; fed: Vec3 | null; open: number } {
   const pass = easeInOut(at("pass")), girth = easeInOut(at("girth")), cinch = easeInOut(at("cinch"));
   const open = loosest * lerp(lerp(1, 0.55, girth), 0, cinch);
   let laid: Laid;
   /** Where the hand that feeds the sling in has it: no further out than an easy reach, whatever hangs on beyond. */
   let fed: Vec3 | null = null;
   if (pass < 1) {
-    const way = track(rock, open, tail);
-    const to = lerp(0.05, way.loop - SHORT, pass);
+    const line = track(rock, open, tail, ground);
+    const to = lerp(0.05, line.loop - SHORT, pass);
+    // Its end comes in on the line of the hitch.
+    const come = smoothstep(-FED, -0.03, to - sling);
+    const way: Track = { ...line, at: (d) => {
+      const [a, b] = [line.slack(d), line.at(d)];
+      return { p: vLerp(a.p, b.p, come), out: mix(a.out, b.out, come), up: mix(a.up ?? UP, b.up ?? UP, come) };
+    } };
     let from = to - sling;
     for (let i = 0; i < 5; i++) from += (lay(way, from, to, fine).length - 2 * sling) / 2;
     laid = lay(way, from, to, fine);
@@ -427,13 +493,13 @@ function laying(rock: readonly Vec2[], sling: number, tail: Tail, fine: number, 
 
 /** Pass the sling round the waist, put its end through the eye, and draw it tight. */
 export function cinchPlacement(progress: number, opts: CinchOptions = {}): PlacementFrame<CinchPhase, CinchState> {
-  const { boulder = CINCH_BOULDER, sling, line = RIDGE_ROPE } = opts;
+  const { boulder = CINCH_BOULDER, sling, line = RIDGE_ROPE, ground } = opts;
   const layout = layoutOf(boulder, line, sling ? [sling] : CINCH_SLINGS);
   const { fit, loosest, rest, sewn } = layout;
   return timelineFrame<CinchPhase, CinchState>(CINCH_PHASES, progress, (at) => {
     if (!fit.fits) return { state: { fit, sling: [], slingAcross: [], sewn: 0, slack: 0 } };
     const rock = facing(boulder, fit.bearing);
-    const { laid, fed, open } = laying(rock, fit.sling, tailAlong(rest, line, fit.bearing), FINE(fit.tail), loosest, at);
+    const { laid, fed, open } = laying(rock, fit.sling, tailAlong(rest, line, fit.bearing), FINE(fit.tail), loosest, at, ground && ((p) => ground(spun(fit.bearing).out(p))));
     return passed(laid, fed, at, fit.bearing, rock, { fit, sewn, slack: open });
   });
 }
@@ -444,9 +510,9 @@ function passed<S extends object>(laid: Laid, fed: Vec3 | null, at: (n: CinchPha
   const p = at("pass");
   const eye = (s: 1 | -1) => turned(grip(fed ?? laid.eye, [s, 0, -0.3], [0, 1, 0], "grip"), q);
   const end = (s: 1 | -1, pose: "grip" | "pull-rope" = "grip") => turned(grip(laid.bar, [s, 0, 0], pose === "grip" ? [0, 0, -1] : [0, -1, 0], pose), q);
-  // The right hand flicks the end round behind the rock and lets it go. The left catches it as it comes out on its own side.
+  // The right hand flicks the end round behind the rock and lets it go. The left keeps hold until the right has taken over from it, and catches the end as it comes out on its own side.
   const beside = laid.bar[2] > SIDE * Math.max(...rock.map((o) => o[1])), out1 = laid.bar[0] > 0;
-  const passing = beside && out1 && p < 0.5 ? { right: end(-1), left: eye(1) } : { right: eye(-1), left: p < 0.5 ? (p < 0.44 ? eye(1) : null) : beside ? end(1) : null };
+  const passing = beside && out1 && p < 0.5 ? { right: end(-1), left: eye(1) } : { right: eye(-1), left: p < 0.7 ? eye(1) : beside ? end(1) : null };
   return {
     state: { ...rest, sling: laid.points.map(out), slingAcross: laid.across.map(out), bar: out(laid.bar) },
     ...(p < 1
@@ -473,7 +539,7 @@ export interface HitchState {
  * the hitch, plumb. The horn need not hold it any other way. `angle`: where
  * the hitch sits, round from +Z towards +X. Null if the sling is too short.
  */
-export function hornHitch(horn: Horn, sling: number, angle = 0): ((progress: number) => PlacementFrame<CinchPhase, HitchState>) | null {
+export function hornHitch(horn: Horn, sling: number, angle = 0, ground?: Ground): ((progress: number) => PlacementFrame<CinchPhase, HitchState>) | null {
   const rock = facing(horn, angle), tail: Tail = { lie: [0, -1, 0], width: [1, 0, 0], under: UNDER };
   const tight = track(rock, 0, tail), fine = FINE(sling - tight.loop);
   if (sling - tight.loop < TAIL.least) return null;
@@ -484,7 +550,7 @@ export function hornHitch(horn: Horn, sling: number, angle = 0): ((progress: num
   }, 0, (end - tight.loop) / 4, 20);
   return (progress) =>
     timelineFrame<CinchPhase, HitchState>(CINCH_PHASES, progress, (at) => {
-      const { laid, fed } = laying(rock, sling, tail, fine, loosest, at);
+      const { laid, fed } = laying(rock, sling, tail, fine, loosest, at, ground && ((p) => ground(spun(angle).out(p))));
       return passed(laid, fed, at, angle, rock, { tail: end - tight.loop });
     });
 }
@@ -527,13 +593,13 @@ export function cinchPulleyPlacement(
   progress: number,
   opts: CinchOptions & { rope?: number; threading?: Threading; run?: number; fall?: number; /** How far the pull on the rope has lifted the rig into line, 0 to 1: left out, the timeline draws it tight and keeps it so. */ fitted?: boolean; drawn?: number } = {},
 ): PlacementFrame<CinchPulleyPhase, CinchPulleyState> {
-  const { boulder = CINCH_BOULDER, sling, line = RIDGE_ROPE, fall = 0, rope = 0.0095, ...pulleyOpts } = opts;
+  const { boulder = CINCH_BOULDER, sling, line = RIDGE_ROPE, ground, fall = 0, rope = 0.0095, ...pulleyOpts } = opts;
   const all = layoutOf(boulder, line, sling ? [sling] : CINCH_SLINGS);
   return timelineFrame<CinchPulleyPhase, CinchPulleyState>(CINCH_PULLEY_PHASES, progress, (at) => {
     // The same phases on the two separate timelines.
     const on = <P extends string>(table: readonly PhaseSpan<P>[]) => table.reduce((p, s) => p + (s.end - s.start) * at(s.name as unknown as CinchPulleyPhase), 0);
     if (at("cinch") < 1 || !all.fit.fits) {
-      const f = cinchPlacement(on(CINCH_PHASES), { boulder, sling, line });
+      const f = cinchPlacement(on(CINCH_PHASES), { boulder, sling, line, ground });
       return { state: { sling: f.state, pulley: null, bearing: all.fit.fits ? all.fit.bearing : 0, aslant: null }, ...f.grips };
     }
     const layout = { ...all, fit: all.fit };
