@@ -10,7 +10,7 @@ import { along, around, bring, fallingAway, finished, hipOf, moved, movedGrips, 
 import { eyeAt } from "./eyes";
 
 const { at: phases } = phasesOf<CinchPulleyPhase | "bring" | "fetch">([
-  ["bring", 2], ["pass", 4.2], ["girth", 2.6], ["cinch", 3], ["fetch", 2], ["open", 1.1], ["rope", 1.8], ["close", 1.1], ["clip", 3.6], ["lock", 1], ["release", 0.9], ["draw", 2.6], ["run", 2.5],
+  ["bring", 2.3], ["pass", 4.2], ["girth", 2.6], ["cinch", 3], ["fetch", 2], ["open", 1.1], ["rope", 1.8], ["close", 1.1], ["clip", 3.6], ["lock", 1], ["release", 0.9], ["draw", 2.6], ["run", 2.5],
 ]);
 
 /** Rope drawn by the rig either side of the pulley, metres. */
