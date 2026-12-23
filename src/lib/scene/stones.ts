@@ -51,7 +51,9 @@ export function inkSolid(b: StrokeBuilder, rings: readonly Vec3[][], id: string,
     const r = rings[1][(k + n - 1) % n];
     const outward = facetNormal(p, q, rings[2][(k + 1) % n]);
     const before = facetNormal(r, p, rings[2][k]);
-    if (outward[2] + before[2] > 0.1 || Math.abs(outward[0] - before[0]) > 1) {
+    // Two parts of one plane have no edge between them.
+    const plane = outward[0] * before[0] + outward[1] * before[1] + outward[2] * before[2] > 0.985;
+    if (!plane && (outward[2] + before[2] > 0.1 || Math.abs(outward[0] - before[0]) > 1)) {
       b.add(rings.slice(1).map((ring) => ring[k]).reverse(), normalize3([outward[0] + before[0], 0.1, outward[2] + before[2]]), { width: w(0.0065), alpha: 0.9 });
     }
     b.add([top[k], [lerp(top[k][0], top[(k + 1) % n][0], 0.5), top[k][1], lerp(top[k][2], top[(k + 1) % n][2], 0.5)], top[(k + 1) % n]], [0, 0.8, 0.6], { width: w(0.0068), alpha: 0.95 });
@@ -69,9 +71,11 @@ export function inkSolid(b: StrokeBuilder, rings: readonly Vec3[][], id: string,
         return [0, 1, 2].map((c) => lerp(e0[c], e1[c], f - j)) as Vec3;
       };
       const t = 0.12 + (0.85 * (i + h)) / lines;
-      const reach = 0.35 + 0.6 * hash01(seed + k, i + 60, SEED);
+      // Short on a big face: the pen works from the wrist.
+      const reach = (0.35 + 0.6 * hash01(seed + k, i + 60, SEED)) * Math.min(1, (0.42 * Math.max(1, dist)) / size);
       const fall = Math.min(0.3, (size / tall) * 0.7);
-      b.add([at(t, 0.04), at(t - fall * reach * 0.5, 0.04 + reach * 0.45), at(t - fall * reach, 0.04 + reach * 0.9)], outward, { width: w(0.004), rank: 1.05 * h - 0.12, alpha: 0.9 });
+      const start = 0.04 + (size > 0.45 ? (0.9 - 0.9 * reach) * hash01(seed + k, i + 120, SEED) ** 2 : 0);
+      b.add([at(t, start), at(t - fall * reach * 0.5, start + reach * 0.45), at(t - fall * reach, start + reach * 0.9)], outward, { width: w(0.004), rank: 1.05 * h - 0.12, alpha: 0.9 });
     }
   }
 }

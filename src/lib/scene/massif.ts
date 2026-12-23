@@ -189,7 +189,8 @@ function faceAt(x: number, h: number): Vec3 {
   const back = recede(x);
   const footD = SCRAMBLE.to - 2.4 + back;
   const foot = snowHeightAt(x, -footD) - 1.2;
-  const top = Math.max(crest.y - 0.25, foot + 1);
+  // The crest itself is the ridge (ridge.ts): this stays under it.
+  const top = Math.max(crest.y - 1.8, foot + 1);
   const y = lerp(foot, top, h);
   const w = nearWall(x);
   // Beside the wall it stands as steep as the wall, just behind its edge;
@@ -215,10 +216,12 @@ function faceCover(x: number, h: number, [, y]: Vec3, n: Vec3): Vec3 {
   const gully = 1 - ridged(n1, x * 0.055 + sway, y * 0.008 + 3, 2);
   const streak = fbm(n2, x * 0.33 + 4, y * 0.07, 3);
   const snow = -0.62 + 0.85 * smoothstep(0.38, 0.75, n[1]) + 0.75 * smoothstep(0.5, 0.85, gully) + 0.62 * streak + 0.3 * smoothstep(0.93, 1, h);
+  // The wind keeps it bare under the crest, as the ridge is.
+  const windy = smoothstep(9, 4, skylineAt(x).y - y);
   const edge = 8.5 + 3.5 * n1(y * 0.21, 3.7) + 1.5 * n1(y * 0.7, 1.1);
   const low = WALL_TOP - 8 + 2.6 * n1(x * 0.35, 6.6) + 1.4 * n1(x * 0.9, 2.2) + 0.35 * Math.abs(x);
   const ice = smoothstep(edge + 0.8, edge - 0.8, Math.abs(x + 1)) * smoothstep(low - 0.7, low + 0.7, y) * smoothstep(WALL_TOP + 0.6, WALL_TOP - 0.4, y);
-  return [lerp(clamp(snow, -1, 1), -0.8, ice), ice, 0];
+  return [lerp(clamp(snow - 1.3 * windy, -1, 1), -0.8, ice), ice, 0];
 }
 
 /** Columns: close together beside the wall, wider further off. */

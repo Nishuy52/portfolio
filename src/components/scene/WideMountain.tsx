@@ -30,10 +30,11 @@ export function WideMountain({
       ink: createStrokeGeometry(drawing.ink),
       trail: createStrokeGeometry(drawing.trail),
       trailBed: createStrokeGeometry(drawing.trailBed),
-      eraser: createStrokeMaterial(uniforms, "wide", true),
+      eraser: createStrokeMaterial(uniforms, "wide", "bed"),
       wash: createWashMaterial(uniforms, "wide"),
       outline: createOutlineMaterial(uniforms, "wide", outlinePx),
       strokes: createStrokeMaterial(uniforms, "wide"),
+      dashes: createStrokeMaterial(uniforms, "wide", "trail"),
     }),
     [drawing, uniforms, outlinePx],
   );
@@ -45,7 +46,7 @@ export function WideMountain({
       <mesh geometry={made.surface} material={made.outline} />
       <mesh geometry={made.ink} material={made.strokes} renderOrder={1} />
       <mesh geometry={made.trailBed} material={made.eraser} renderOrder={2} />
-      <mesh geometry={made.trail} material={made.strokes} renderOrder={3} />
+      <mesh geometry={made.trail} material={made.dashes} renderOrder={3} />
     </group>
   );
 }

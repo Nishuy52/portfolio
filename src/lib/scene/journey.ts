@@ -212,9 +212,10 @@ const DEG = Math.PI / 180;
 /** Looking up the wall; out over the valley; over the glacier to the
  *  mountain; up the scramble; along the crest; at the last belay, and from
  *  there at the summit. */
-const PITCH = { wall: 5 * DEG, out: -12 * DEG, sunrise: -5 * DEG, lip: -20 * DEG, snow: 1 * DEG, scramble: 13 * DEG, foot: 12 * DEG, crest: -9 * DEG, belay: 4 * DEG, summit: 29 * DEG } as const;
-/** The summit stands a little left of the middle then, over the card. */
-const SUMMIT_TURN = -8 * DEG - Math.atan2(SUMMIT.x, SUMMIT.s - BELAY_AT);
+const PITCH = { wall: 5 * DEG, out: -12 * DEG, sunrise: -5 * DEG, lip: -20 * DEG, snow: 1 * DEG, scramble: 13 * DEG, foot: 12 * DEG, crest: -9 * DEG, belay: 3 * DEG, summit: 21 * DEG } as const;
+/** The summit stands clear in the middle then, over the card and left of
+ *  the flake. */
+const SUMMIT_TURN = 3 * DEG - Math.atan2(SUMMIT.x, SUMMIT.s - BELAY_AT);
 const RIDGE_EYE = CLIMBER_EYE;
 
 /** Height of the eye on the glacier, and lower on the scramble, where the

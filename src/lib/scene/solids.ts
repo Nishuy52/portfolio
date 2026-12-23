@@ -38,8 +38,10 @@ export function facetNormal(a: Vec3, b: Vec3, c: Vec3): Vec3 {
 }
 
 /** Faceted sides through `rings` (bottom to top, each anticlockwise from
- *  above) and a fan up to `tip`. `snowTop`: the cap carries snow. */
-export function addSolid(rings: readonly (readonly Vec3[])[], tip: Vec3, out: MeshLists, snowTop = false): void {
+ *  above) and a fan up to `tip`. `snowTop`: the cap carries snow. `crisp`:
+ *  shade changes only from face to face. */
+export function addSolid(rings: readonly (readonly Vec3[])[], tip: Vec3, out: MeshLists, snowTop = false, crisp = false): void {
+  const soft = crisp ? 0 : 0.35;
   const facet = (pts: Vec3[], centre: Vec3, snow: number) => {
     const flat = facetNormal(pts[0], pts[1], pts[2]);
     const i = out.position.length / 3;
@@ -47,7 +49,7 @@ export function addSolid(rings: readonly (readonly Vec3[])[], tip: Vec3, out: Me
       // Mostly flat, a little rounded: planes read, edges do not crawl.
       const away = normalize3([p[0] - centre[0], 0, p[2] - centre[2]]);
       out.position.push(...p);
-      out.normal.push(...normalize3([lerp(flat[0], away[0], 0.35), flat[1], lerp(flat[2], away[2], 0.35)]));
+      out.normal.push(...normalize3([lerp(flat[0], away[0], soft), flat[1], lerp(flat[2], away[2], soft)]));
       out.cover.push(snow, 0, 0);
     }
     out.index.push(i, i + 1, i + 2);

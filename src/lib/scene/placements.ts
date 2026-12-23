@@ -6,8 +6,8 @@
  */
 
 import { BOLT_AT, type Face, type FaceFeature } from "./face";
-import { type Vec3, lerp, smoothstep } from "./math";
-import { BELAY_AT, CREST_Y, RIDGE_HEADING, crestRise, crestX, fromRidge, toRidge } from "./massif";
+import { type Vec3, lerp, normalize3, smoothstep } from "./math";
+import { BELAY_AT, CREST_Y, RIDGE_HEADING, crestRise, crestX, fromRidge, toRidge, turnFromRidge } from "./massif";
 import { type Ridge, type RidgeFeature, createRidge, ridgeHeight } from "./ridge";
 
 export type PlacementKind = "protection" | "progress-capture" | "belay";
@@ -128,10 +128,10 @@ export function ridgePlan(n: number): RidgePlan {
       stands.push(at);
       continue;
     }
-    // The nearest good one: horns that are big enough, and cracks a hand's
-    // width up.
+    // The nearest good one: a free-standing block of a size to sling, or a
+    // crack a hand's width up.
     const miss = (f: RidgeFeature) => Math.abs(reach(f) - at);
-    const wanted: RidgeFeature[] = sites.length % 2 ? cracks.filter((c) => c.id.endsWith("@0.8")) : horns.filter((h) => h !== boulder && h.width > 0.4);
+    const wanted: RidgeFeature[] = sites.length % 2 ? cracks.filter((c) => c.id.endsWith("@0.8")) : horns.filter((h) => h !== boulder && h.shape === "block" && h.width < 0.7);
     const feature = wanted.reduce((a, b) => (miss(b) < miss(a) ? b : a));
     const eyeAt = reach(feature);
     stands.push(eyeAt);
@@ -177,30 +177,30 @@ export function siteFeatures(id: WallSiteId | RidgeSite["id"] | "last-belay", fa
  *  the leader: from and to, along the ridge. */
 export const SECOND_WAY = { from: BELAY_AT - 6.5, to: BELAY_AT - 2.6 } as const;
 
-export interface SecondPose {
-  /** On the crest, stage metres. */
-  feet: Vec3;
-  /** The way they face, radians left of -z; and the slope under them, up +. */
-  heading: number;
-  slope: number;
-  /** Ground an arm's length to either side, stage height. */
-  left: number;
-  right: number;
+/** The way of the second, as the people drawing takes it (its ScramblePath):
+ *  the line the leader took, `s` metres from where they start. */
+export interface ScramblePath {
+  length: number;
+  /** A point on the crest, the way they face (radians left of -z), and how
+   *  steeply it climbs (radians). */
+  at(s: number): { position: Vec3; heading: number; slope: number };
+  /** Top of the rock, blocks and all. */
+  heightAt(x: number, z: number): number;
 }
-
-/** The second at `s` along the ridge: on the line the leader took. */
-export function secondPoseAt(s: number): SecondPose {
-  const x = crestX(s);
-  const ahead = 0.4;
-  const side = (off: number) => ridgeHeight(x + off, s);
-  return {
-    feet: fromRidge([x, ridgeHeight(x, s), -s]),
-    heading: RIDGE_HEADING - Math.atan2(crestX(s + ahead) - x, ahead),
-    slope: Math.atan2(crestHeightAt(s + ahead) - crestHeightAt(s), ahead),
-    left: side(-0.45),
-    right: side(0.45),
-  };
-}
+export const SECOND_PATH: ScramblePath = {
+  length: SECOND_WAY.to - SECOND_WAY.from,
+  at(q) {
+    const s = SECOND_WAY.from + q;
+    const x = crestX(s);
+    const ahead = 0.4;
+    return {
+      position: fromRidge([x, ridgeHeight(x, s), -s]),
+      heading: RIDGE_HEADING - Math.atan2(crestX(s + ahead) - x, ahead),
+      slope: Math.atan2(crestHeightAt(s + ahead) - crestHeightAt(s), ahead),
+    };
+  },
+  heightAt: (x, z) => getRidge().topAt(x, z),
+};
 
 /** The rope from the Munter to the second at `s`: straight where it can be,
  *  and otherwise laid over the crest. Stage metres. */
@@ -213,4 +213,47 @@ export function ropeToSecond(s: number): Vec3[] {
     const x = lerp(crestX(at), from[0], smoothstep(-from[2] - 1.6, -from[2], at));
     return fromRidge([x, Math.max(lerp(from[1], crestHeightAt(s) + 1, i / n), ridgeHeight(x, at) + 0.04), -at]);
   });
+}
+
+/* ---------- ropes ---------- */
+
+/** The rope through the pulley where the ridge is gained, stage metres. It
+ *  comes from the second along the crest and leaves along it. */
+export interface CaptureRope {
+  /** Unit direction of the crest at the boulder, level, the way on. */
+  along: Vec3;
+  /** Three metres before the pulley, at it, and three metres on. */
+  from: Vec3;
+  through: Vec3;
+  to: Vec3;
+}
+export function captureRope(): CaptureRope {
+  const f = getRidge().horns.find((h) => h.id === "ridge-horn-0")!;
+  const s = -toRidge(f.sling.centre)[2];
+  const on = 0.6;
+  const over = (at: number): Vec3 => fromRidge([crestX(at), crestHeightAt(at) + 0.85, -at]);
+  return {
+    along: turnFromRidge(normalize3([crestX(s + on) - crestX(s - on), 0, -2 * on])),
+    from: over(s - 3),
+    // It hangs from the hitch, off the front of the rock.
+    through: [f.position[0] + 0.07 * f.normal[0], f.position[1] - 0.2, f.position[2] + 0.07 * f.normal[2]],
+    to: over(s + 3),
+  };
+}
+
+/** The leader's rope past a slung horn, in the horn's own frame
+ *  (`Ridge.hornShapeOf`: x right, y up from the sling line, z out along its
+ *  normal): from the runner before it, to the harness as they climb on. */
+export function ropePast(id: RidgeSite["id"], cards: number): { from: Vec3; to: Vec3[] } | null {
+  const { capture, sites } = ridgePlan(cards);
+  const all = [capture, ...sites];
+  const i = all.findIndex((s) => s.id === id);
+  const f = all[i]?.feature;
+  if (f?.kind !== "horn") return null;
+  const [ox, oy, oz] = f.sling.centre;
+  const [nx, , nz] = f.normal;
+  const local = ([x, y, z]: Vec3): Vec3 => [(x - ox) * nz - (z - oz) * nx, y - oy, (x - ox) * nx + (z - oz) * nz];
+  const harness = (s: number) => fromRidge([crestX(s), crestHeightAt(s) + 0.95, -s]);
+  const s = -toRidge(f.position)[2];
+  return { from: local(i > 0 ? all[i - 1].feature.position : harness(s - 6)), to: [0.5, 1, 2, 3, 4.5, 6].map((d) => local(harness(s + d))) };
 }

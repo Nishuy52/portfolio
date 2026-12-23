@@ -28,12 +28,13 @@ const n2 = makeNoise2D(SEED + 1);
 /** The part of the ridge that is drawn, along it. */
 const ALONG = { from: -46, to: 104 } as const;
 
-/** Half the width of the crest, which is hardly broader than a boot: more
- *  only where a boulder or the climber has to stand. */
+/** Half the width of the crest, which is hardly broader than a boot. The
+ *  boulders stand astride the flank, so it reaches only as far as their near
+ *  side; the climber's stand at the last belay is a little wider. */
 function ledgeAt(s: number, side: 1 | -1, flat: number): number {
   let out = flat;
   for (const { x, s: at, half } of LEDGES) {
-    if (x * side > 0) out = Math.max(out, lerp(flat, Math.abs(x) + half, smoothstep(1.35, 0.55, Math.abs(s - at))));
+    if (x * side > 0) out = Math.max(out, lerp(flat, Math.abs(x) + half, smoothstep(0.95, 0.35, Math.abs(s - at))));
   }
   return out;
 }
@@ -62,6 +63,8 @@ export interface Solid {
   tip: Vec3;
   /** Height fractions to build the mesh from. */
   levels: readonly number[];
+  /** Its faces are planes: shaded each on its own. */
+  crisp?: boolean;
 }
 
 interface BoxSpec {
@@ -133,7 +136,11 @@ interface SpikeSpec {
   waist?: number;
   /** How much further round it is above the waist, as a share. */
   bulge?: number;
+  /** Turned this far left from facing back along the ridge, radians. */
+  turned?: number;
 }
+/** The rock goes this far down into the flank it stands on. */
+const ROOT = 2.6;
 /** Where a sling seats: a waist this far up. */
 const WAIST = 0.34;
 
@@ -147,9 +154,8 @@ function spike(h: SpikeSpec, i: number): Solid & { clearance: number } {
   const sides = h.shape === "block" ? 8 : 7;
   const square = { spike: 2, flake: 2.6, block: 4.5 }[h.shape];
   const taper = { spike: 0.9, flake: 0.6, block: 0.28 }[h.shape];
-  // Its outer side stands on the steep flank and goes down to it.
-  const inner = h.x > crestX(h.s) ? -1 : 1;
-  const ground = Math.min(...[0, 0.5].flatMap((a) => [-0.5, 0, 0.5].map((b) => ridgeHeight(h.x + inner * a * h.width, h.s + b * h.depth))));
+  // It rises from the crest; its outer side goes down the steep flank.
+  const ground = CREST_Y + crestRise(h.s) - 0.08;
   const base = ground - 0.12;
   const total = h.height + 0.12;
   const corners = Array.from({ length: sides }, (_, k) => {
@@ -160,28 +166,37 @@ function spike(h: SpikeSpec, i: number): Solid & { clearance: number } {
   const size = (k: 0 | 1) => Math.max(...corners.map((c) => c[k])) - Math.min(...corners.map((c) => c[k]));
   const mid = (k: 0 | 1) => (Math.max(...corners.map((c) => c[k])) + Math.min(...corners.map((c) => c[k]))) / 2;
   const girth = (t: number) => 1 + 0.7 * clamp01(1 - t / waist) ** 1.5 + bulge * swell((t - waist) / (1 - waist)) - taper * Math.max(0, (t - waist) / (1 - waist)) ** 1.7;
+  const [c, sn] = [Math.cos(h.turned ?? 0), Math.sin(h.turned ?? 0)];
   const ring = (t: number): Vec3[] =>
-    corners.map(([cx, cz]) => [
-      h.x + h.lean * total * (t - waist) + ((cx - mid(0)) / size(0)) * h.width * girth(t),
-      base + total * t,
-      -h.s + ((cz - mid(1)) / size(1)) * h.depth * girth(t),
-    ]);
+    corners.map(([cx, cz]) => {
+      const x = h.lean * total * (t - waist) + ((cx - mid(0)) / size(0)) * h.width * girth(t);
+      // Steep in front: it widens to the sides and behind.
+      const z = ((cz - mid(1)) / size(1)) * h.depth * girth(t) - 0.5 * h.depth * Math.max(0, girth(Math.min(t, waist)) - 1);
+      return [h.x + x * c + z * sn, base + total * t, -h.s + z * c - x * sn];
+    });
   const top = middleOf(ring(1));
   const seat = ring(waist);
-  const clearance = Math.min(...seat.map((p) => p[1] - ridgeHeight(p[0], -p[2])));
-  return { id: `ridge-horn-${i}`, ring, tip: [top[0], top[1] + 0.02, top[2]], levels: [-1.6 / total, 0, 0.35, 0.7, 1].map((q, i) => (i ? q * waist : q)).concat([0.18, 0.4, 0.64, 0.85, 1].map((q) => lerp(waist, 1, q))), clearance };
+  const clearance = seat[0][1] - ground;
+  return { id: `ridge-horn-${i}`, ring, tip: [top[0], top[1] + 0.02, top[2]], levels: [-ROOT / total, 0, 0.35, 0.7, 1].map((q, i) => (i ? q * waist : q)).concat([0.18, 0.4, 0.64, 0.85, 1].map((q) => lerp(waist, 1, q))), clearance };
 }
+
+/** The capture boulder faces the way, a little back towards the second, so
+ *  that the rope runs through the pulley along the crest and past the rock. */
+const CAPTURE_TURN = -(70 * Math.PI) / 180;
 
 /** The boulders the way winds round, and lesser horns. x is from the crest.
  *  The first carries the progress capture where the ridge is gained: a
  *  mushroom, so that a sling cinched round its waist cannot come off. */
 const SPIKES: readonly SpikeSpec[] = [
-  { shape: "block", x: 0.98, s: 2.75, width: 0.62, depth: 0.46, height: 1.4, lean: 0.02, waist: 0.62, bulge: 0.36 },
-  { shape: "block", x: -0.98, s: 6.3, width: 0.5, depth: 0.4, height: 1.3, lean: -0.05, waist: 0.6 },
+  { shape: "block", x: 0.86, s: 2.75, width: 0.5, depth: 0.4, height: 1.4, lean: 0.02, waist: 0.62, bulge: 0.4, turned: CAPTURE_TURN },
+  { shape: "block", x: -0.74, s: 6.3, width: 0.36, depth: 0.26, height: 1.4, lean: -0.05, waist: 0.7 },
   { shape: "spike", x: 0.8, s: 8.3, width: 0.3, depth: 0.24, height: 0.8, lean: 0.1, waist: 0.5 },
   { shape: "flake", x: -0.92, s: 11.6, width: 0.6, depth: 0.22, height: 1.0, lean: -0.08, waist: 0.5 },
   { shape: "block", x: -1.15, s: 13.2, width: 0.9, depth: 0.8, height: 1.35, lean: 0.04, waist: 0.5 },
-  { shape: "spike", x: 0.88, s: 17.3, width: 0.3, depth: 0.24, height: 0.85, lean: 0.1, waist: 0.5 },
+  // Handholds for the second, either side in turn.
+  { shape: "spike", x: 0.6, s: 17.3, width: 0.3, depth: 0.26, height: 0.95, lean: 0.1, waist: 0.5 },
+  { shape: "flake", x: -0.62, s: 17.7, width: 0.34, depth: 0.24, height: 0.8, lean: -0.08, waist: 0.5 },
+  { shape: "spike", x: 0.62, s: 19.3, width: 0.32, depth: 0.28, height: 1.05, lean: 0.06, waist: 0.5 },
   { shape: "flake", x: -0.85, s: 21.1, width: 0.5, depth: 0.2, height: 0.9, lean: 0.12, waist: 0.5 },
 ];
 
@@ -193,9 +208,8 @@ const CRACKED: readonly { x: number; s: number; width: number; taper: number; le
   { x: -1.12, s: 18.7, width: 0.034, taper: 0.01, left: 0.6, right: 0.5, height: 1.2 },
 ];
 
-/** Where the crest has to be broad enough for them, `half` past their
- *  middle. */
-const LEDGES = [...SPIKES.map((b) => ({ x: b.x, s: b.s, half: 0.05 })), ...CRACKED.map((b) => ({ x: b.x, s: b.s + 0.45, half: 0.05 })), { x: 1.3, s: BELAY_AT, half: 0.2 }];
+/** Where the crest has to reach out to them, `half` past their middle. */
+const LEDGES = [...SPIKES.map((b) => ({ x: b.x, s: b.s, half: -0.42 * b.width })), ...CRACKED.map((b) => ({ x: b.x, s: b.s + 0.45, half: 0.05 - (b.x > 0 ? b.left : b.right) })), { x: 0.6, s: BELAY_AT, half: 0 }];
 
 /* ---------- features ---------- */
 
@@ -264,6 +278,9 @@ export interface Ridge {
   /** The real shape of a horn or the flake, as gear's `Horn` has it: from the
    *  middle of its section at the sling line, z out along `normal`. */
   hornShapeOf(id: RidgeHornFeature["id"] | FlakeFeature["id"]): HornShapeData;
+  /** Top of the rock at (x, z), stage metres: ground, boulders and loose
+   *  blocks, whatever a hand or foot would rest on. */
+  topAt(x: number, z: number): number;
   /** The rock itself, in ridge axes. */
   readonly solids: readonly Solid[];
 }
@@ -272,9 +289,9 @@ export interface Ridge {
  *  way. Sizes at the sling line, metres, as gear's flakeHorn has them: the
  *  cord fits, and its master point then hangs `drop` below that line. `up`:
  *  the sling line over the feet; `off`: from the climber to the flake; and
- *  it stands `aside` of the way on, radians left +: on the right, on the
- *  far side of the crest, clear of the view as it pulls out. */
-export const BELAY_FLAKE = { width: 0.8, depth: 0.22, height: 0.7, gap: 0.09, lean: 0.12, root: 0.6, drop: 1.12, up: 2.1, off: 1.3, aside: -1.55 } as const;
+ *  it stands `aside` of the way on, radians left +: right of the crest, with
+ *  the summit past its left edge. */
+export const BELAY_FLAKE = { width: 0.8, depth: 0.22, height: 0.85, gap: 0.1, lean: 0.06, root: 0.5, drop: 1.12, up: 2.2, off: 1.3, aside: -0.72 } as const;
 
 /** They are made straight ahead of the climber (x right, y up, z back
  *  towards them, from the feet), then turned to where they stand. */
@@ -282,46 +299,146 @@ const [BC, BS] = [Math.cos(BELAY_FLAKE.aside), Math.sin(BELAY_FLAKE.aside)];
 const besideBelay = ([x, y, z]: Vec3): Vec3 => [x * BC + z * BS + crestX(BELAY_AT), y + ridgeHeight(crestX(BELAY_AT), BELAY_AT), z * BC - x * BS - BELAY_AT];
 const turnBeside = ([x, y, z]: Vec3): Vec3 => [x * BC + z * BS, y, z * BC - x * BS];
 
+/** The flake faces a little to the climber's right, radians, so that the
+ *  crack behind it opens towards them past its left edge. */
+const FLAKE_TURN = 0.62;
+const [TC, TS] = [Math.cos(FLAKE_TURN), Math.sin(FLAKE_TURN)];
+/** From the flake's own axes (x along it, y up from the sling line, z out
+ *  of its face; from its middle there) to the ridge's. */
+const ofFlake = ([x, y, z]: Vec3): Vec3 => besideBelay([x * TC + z * TS, y + BELAY_FLAKE.up, z * TC - x * TS - BELAY_FLAKE.off]);
+const turnOfFlake = ([x, y, z]: Vec3): Vec3 => turnBeside([x * TC + z * TS, y, z * TC - x * TS]);
+
+/** Down to well under the ledge. */
+const DEEP = -BELAY_FLAKE.up - 2;
+/** Depth of the crack behind it: open at the top, closed `root` below the
+ *  sling line. */
+const slotAt = (y: number) => BELAY_FLAKE.gap * Math.max(0, 1 + y / BELAY_FLAKE.root) ** 1.25;
+
+/** A blade of the crest itself, split from the crag behind along a crack:
+ *  one flat face and a narrower one beside it, wider towards its foot, which
+ *  is the ledge. It is broken off unevenly along the top. */
 function lastFlake(): Solid {
-  const { width, depth, height, gap, lean, root, up, off } = BELAY_FLAKE;
-  const total = root + height;
-  const sling = root / total;
-  const N = 11;
-  const corners = Array.from({ length: N }, (_, k) => {
-    const a = ((k + 0.5 + 0.6 * (hash01(k, 91, SEED) - 0.5)) / N) * Math.PI * 2;
-    const round = (v: number, p: number) => Math.sign(v) * Math.abs(v) ** p;
-    return [round(Math.cos(a), 0.85), -round(Math.sin(a), 0.7)] as const;
-  });
-  const range = (k: 0 | 1) => [Math.min(...corners.map((c) => c[k])), Math.max(...corners.map((c) => c[k]))];
-  const [[x0, x1], [z0, z1]] = [range(0), range(1)];
-  const ring = (t: number): Vec3[] => {
-    const above = Math.max(0, (t - sling) / (1 - sling));
-    const below = Math.max(0, 1 - t / sling);
-    return corners.map(([cx, cz], k) => {
-      const [a, c] = [(cx - x0) / (x1 - x0) - 0.5, (cz - z0) / (z1 - z0) - 0.5];
-      const chip = above > 0.1 ? 0.9 + 0.14 * hash01(k, 92 + Math.round(t * 11), SEED) : 1;
-      const side = a < 0 ? 1 - 0.95 * smoothstep(0.35, 1, above) : 1 - 0.35 * above ** 2;
-      const x = a * width * (1 + 0.1 * Math.sin(Math.PI * Math.min(1, above * 1.6)) * (above < 0.625 ? 1 : 0) - 0.15 * below) * side * chip + lean * total * (t - sling);
-      // Thinner to the top; its foot runs back into the buttress.
-      const thick = depth * (1 - 0.55 * above ** 1.4);
-      return [x, up + total * (t - sling) + 0.3 * a * width * smoothstep(0.5, 1, above), -off + c * thick - (gap + depth * 1.05) * smoothstep(0.1, 1, below)];
+  const { width, depth, height } = BELAY_FLAKE;
+  const [w, d] = [width / 2, depth / 2];
+  /** Along it, through it, how far each corner goes up, and how far it runs
+   *  out towards the foot. */
+  const corners: readonly { x: number; z: number; up: number; foot: number; in: number }[] = [
+    { x: w - 0.02, z: d * 0.1, up: 0.62, foot: 0.3, in: 0.22 },
+    { x: w - 0.1, z: -d, up: 0.6, foot: 0.26, in: 0.2 },
+    { x: 0.02, z: -d, up: 0.92, foot: 0, in: 0 },
+    { x: -w + 0.03, z: -d, up: 0.74, foot: -0.16, in: -0.2 },
+    { x: -w, z: d * 0.35, up: 0.72, foot: -0.2, in: -0.21 },
+    { x: -w + 0.07, z: d, up: 0.78, foot: -0.14, in: -0.2 },
+    { x: -0.06, z: d, up: 1, foot: 0, in: 0.02 },
+    { x: w * 0.42, z: d, up: 0.86, foot: 0.08, in: 0.1 },
+  ];
+  // Few courses: its faces are planes, and only the edges are chipped.
+  const below = [DEEP, -2.2, -1.35, -BELAY_FLAKE.root, -0.3];
+  const steps = [...below, 0, 0.3, 0.62, 0.85, 1];
+  const ringAt = (step: number): Vec3[] =>
+    corners.map((c, k) => {
+      const above = Math.max(0, step);
+      const under = Math.max(0, -step);
+      // The two ends are chipped; the faces stay flat.
+      const end = Math.abs(c.x) > w * 0.7 ? Math.sign(c.x) : 0;
+      const chip = step === 0 ? 0 : -0.05 * end * hash01(k > 3 ? 1 : 2, 140 + Math.round(step * 10), SEED);
+      const x = c.x + chip + (c.foot * under) / 1.6 - c.in * above ** 1.6;
+      const y = above > 0 ? above * c.up * height : step;
+      // Below the crack it is one with the rock behind.
+      const joined = c.z < 0 ? -0.7 * smoothstep(BELAY_FLAKE.root - 0.12, BELAY_FLAKE.root + 0.15, under) : 0;
+      return [x + BELAY_FLAKE.lean * y * (above > 0 ? 1 : 0), y, c.z * (1 - 0.45 * above ** 1.5) - (c.z > 0 ? 0 : 0.25 * d * above ** 1.5) + joined];
     });
+  const at = (t: number): Vec3[] => {
+    const f = Math.min(steps.length - 1, Math.max(0, t * (steps.length - 1)));
+    const i = Math.min(steps.length - 2, Math.floor(f));
+    const [a, b] = [ringAt(steps[i]), ringAt(steps[i + 1])];
+    return a.map((p, k) => p.map((v, c) => lerp(v, b[k][c], f - i)) as Vec3);
   };
-  const top = middleOf(ring(1));
+  const top = middleOf(at(1));
   return {
     id: "last-belay-flake",
-    levels: [0, 0.25, 0.5, 0.75, 1].map((q) => q * sling).concat([0.12, 0.3, 0.45, 0.6, 0.75, 0.9, 1].map((q) => lerp(sling, 1, q))),
-    ring: (t) => ring(t).map(besideBelay),
-    tip: besideBelay([top[0], top[1] + 0.05, top[2]]),
+    crisp: true,
+    levels: steps.map((_, i) => i / (steps.length - 1)),
+    ring: (t) => at(t).map(ofFlake),
+    tip: ofFlake([top[0] - 0.02, top[1] + 0.02, top[2]]),
   };
 }
+/** Where its sling line is, as a share of its levels. */
+const FLAKE_SLING = 5 / 9;
 
-/** The rock it leans on: clear below the flake, for the anchor and hands. */
-function buttress(): Solid {
-  const { depth, gap, up, off } = BELAY_FLAKE;
-  const front = off + depth / 2 + gap;
-  const made = box({ id: "last-belay-buttress", left: [-0.95, -0.7], right: [1.0, 0.72], front, back: front + 1.3, bottom: -3.4, top: up + 0.42, seed: 77, broken: "right" });
-  return { ...made, ring: (t) => made.ring(t).map(besideBelay), tip: besideBelay(made.tip) };
+/** One angular piece of a crag, metres, made in axes of its own: `at` the
+ *  middle of its foot, turned `yaw`, broken into uneven courses that are set
+ *  back like stairs. `narrower`: how much less of it there is at the top. */
+interface Tower {
+  at: readonly [number, number];
+  size: readonly [number, number];
+  top: number;
+  yaw: number;
+  narrower: number;
+}
+const TOWER_FOOT = -2.4;
+function tower({ at, size, top, yaw, narrower }: Tower, i: number): Solid {
+  const seed = 700 + 31 * i;
+  const h = (k: number) => hash01(k, seed, SEED);
+  const n = 5 + Math.round(h(50) * 2);
+  const corners = Array.from({ length: n }, (_, k) => {
+    const a = ((k + 0.5 + 0.9 * (h(k) - 0.5)) / n) * Math.PI * 2;
+    return [Math.cos(a) / 1.7, -Math.sin(a) / 1.7] as const;
+  });
+  const [c, s] = [Math.cos(yaw), Math.sin(yaw)];
+  const slope = [1.5 * (h(20) - 0.5), 0.7 * h(21)];
+  /** Each leans its own way: they are not a row of posts. */
+  const lean = [0.34 * (h(24) - 0.5), -0.16 * h(25)];
+  const COURSES = 5;
+  /** Uneven heights of the breaks. */
+  const breaks = Array.from({ length: COURSES + 1 }, (_, k) => (k === 0 ? 0 : k === COURSES ? 1 : lerp(0.42, 1, (k - 1 + 0.75 * h(60 + k)) / (COURSES - 1))));
+  const ringAt = (k: number, over: number): Vec3[] =>
+    corners.map(([cx, cz], j) => {
+      const t = lerp(breaks[Math.min(COURSES, k)], breaks[Math.min(COURSES, k + 1)], over);
+      const set = narrower * (k / COURSES) ** 1.3 + 0.1 * (hash01(k, seed + 3 * j, SEED) - 0.3) * Math.min(1, k);
+      const [x, z] = [cx * size[0] * (1 - set - 0.05 * over), cz * size[1] * (1 - set - 0.05 * over)];
+      const y = lerp(TOWER_FOOT, top, t) + smoothstep(0.5, 1, t) * (slope[0] * x + slope[1] * z - 0.2 * h(40 + j));
+      const high = Math.max(0, y);
+      return [at[0] + x * c + z * s + lean[0] * high, y, at[1] + z * c - x * s + lean[1] * high];
+    });
+  // Two rings close together at each break: a ledge, not a taper.
+  const rings = Array.from({ length: COURSES }, (_, k) => [ringAt(k, 0), ringAt(k, 0.96)]).flat();
+  const ring = (t: number) => rings[Math.min(rings.length - 1, Math.round(t * (rings.length - 1)))].map(besideBelay);
+  const peak = middleOf(rings[rings.length - 1]);
+  return { id: `last-belay-crag-${i}`, crisp: true, ring, tip: besideBelay([peak[0], peak[1] + 0.05, peak[2]]), levels: rings.map((_, k) => k / (rings.length - 1)) };
+}
+
+/** The crag behind: the face the flake split from, and the broken corner of
+ *  the ridge that it is part of. Clear in front of the flake for the anchor
+ *  and hands. */
+function crag(): Solid[] {
+  const { depth, root } = BELAY_FLAKE;
+  /** The other wall of the crack: a true face, as the flake's back is. */
+  const wall = (y: number, x0: number, x1: number, chipped: number): Vec3[] => {
+    const front = -depth / 2 - slotAt(y);
+    const e = 0.06 * hash01(Math.round(y * 7), 3, SEED) * chipped;
+    return ([[x1 - e, front - 0.12], [x1 - 0.15 - e, front - 0.75], [x0 + 0.2, front - 0.8], [x0 + e, front - 0.25], [x0 + 0.05 + e, front], [x1 - 0.14 - e, front]] as const).map(([x, z]) => ofFlake([x, y, z]));
+  };
+  const heights = [DEEP, -1.2, -root, -0.25, 0.05, 0.3];
+  const rings = heights.map((y, k) => wall(y, -0.56 + 0.03 * k, 0.72 - 0.05 * k, 1));
+  // Broken off along the top.
+  const last = rings[rings.length - 1].map(([x, y, z], k): Vec3 => [x, y + [0.02, 0.26, 0.34, 0.1, -0.06, 0.16][k], z]);
+  rings.push(last);
+  const m = middleOf(last);
+  const behind: Solid = { id: "last-belay-wall", crisp: true, ring: (t) => rings[Math.min(rings.length - 1, Math.round(t * (rings.length - 1)))], levels: rings.map((_, k) => k / (rings.length - 1)), tip: [m[0], m[1] + 0.1, m[2]] };
+  const towers: Tower[] = [
+    { at: [0.62, -2.5], size: [1.1, 1.1], top: 2.75, yaw: 0.3, narrower: 0.72 },
+    { at: [-0.25, -2.75], size: [0.8, 0.8], top: 2.2, yaw: -0.5, narrower: 0.6 },
+    { at: [1.12, -1.95], size: [0.8, 0.9], top: 1.9, yaw: 0.9, narrower: 0.72 },
+    { at: [-0.62, -2.05], size: [0.7, 0.7], top: 1.2, yaw: 0.2, narrower: 0.5 },
+    { at: [1.45, -1.35], size: [0.75, 0.8], top: 0.95, yaw: -0.4, narrower: 0.7 },
+    { at: [-0.98, -1.6], size: [0.6, 0.65], top: 0.62, yaw: 0.8, narrower: 0.4 },
+    { at: [-0.5, -1.42], size: [0.5, 0.5], top: 0.45, yaw: -0.3, narrower: 0.4 },
+    { at: [0.92, -1.3], size: [0.55, 0.5], top: 0.5, yaw: 0.5, narrower: 0.4 },
+    { at: [0.2, -1.18], size: [0.45, 0.4], top: 0.2, yaw: 0.2, narrower: 0.4 },
+    { at: [-1.5, -1.9], size: [0.8, 0.9], top: 0.35, yaw: 0.1, narrower: 0.5 },
+  ];
+  return [behind, ...towers.map(tower)];
 }
 
 export function createRidge(): Ridge {
@@ -332,7 +449,7 @@ export function createRidge(): Ridge {
   /** Two blocks either side of a crack. Listed every 0.2 m up it. */
   const crackPair = (id: string, x: number, s: number, bottom: number, height: number, width: number, taper: number, depth: number, l: number, r: number, seed: number) => {
     const half = (t: number) => (width - taper * height * (1 - t)) / 2;
-    const sink = 1.6;
+    const sink = ROOT;
     // Extend the taper down into the ground.
     const below = Math.max(0.004, half(0) - (taper * sink) / 2);
     solids.push(
@@ -346,7 +463,7 @@ export function createRidge(): Ridge {
       cracks.push({ kind: "crack", id: `${id}@${y.toFixed(1)}`, position: [x, bottom + y, front], normal: [0, 0, 1], width: w, depth: depth * 0.8, orientation: [0, 1], taper: -(2 * half(1) - 2 * below) / (height + sink), flare: 0 });
     }
   };
-  CRACKED.forEach((c, i) => crackPair(`ridge-crack-${i}`, c.x + crestX(c.s), c.s, Math.min(...[0, 0.3, 0.6].map((o) => ridgeHeight(crestX(c.s) + c.x - Math.sign(c.x) * o, c.s + 0.1))) - 0.05, c.height, c.width, c.taper, 1.1, c.left, c.right, 40 + i * 2));
+  CRACKED.forEach((c, i) => crackPair(`ridge-crack-${i}`, c.x + crestX(c.s), c.s, CREST_Y + crestRise(c.s) - 0.1, c.height, c.width, c.taper, 1.1, c.left, c.right, 40 + i * 2));
 
   const spikes = SPIKES.map((h, i) => {
     const made = spike({ ...h, x: h.x + crestX(h.s) }, i);
@@ -355,45 +472,49 @@ export function createRidge(): Ridge {
   solids.push(...spikes);
   const horns = spikes.map((q): RidgeHornFeature => {
     const { outline } = q;
-    const range = (k: 0 | 2) => [Math.min(...outline.map((p) => p[k])), Math.max(...outline.map((p) => p[k]))];
-    const [xr, zr] = [range(0), range(2)];
+    // Sizes across it and through it, as it is turned.
+    const [c, sn] = [Math.cos(q.spec.turned ?? 0), Math.sin(q.spec.turned ?? 0)];
+    const span = (f: (p: Vec3) => number) => [Math.min(...outline.map(f)), Math.max(...outline.map(f))];
+    const xr = span((p) => p[0] * c - p[2] * sn);
+    const zr = span((p) => p[0] * sn + p[2] * c);
+    const place = (x: number, z: number): Vec3 => [x * c + z * sn, outline[0][1], z * c - x * sn];
     return {
       kind: "horn",
       id: q.id as RidgeHornFeature["id"],
       shape: q.spec.shape,
-      position: [(xr[0] + xr[1]) / 2, outline[0][1], zr[1]],
-      normal: [0, 0, 1],
+      position: place((xr[0] + xr[1]) / 2, zr[1]),
+      normal: [sn, 0, c],
       width: xr[1] - xr[0],
       depth: zr[1] - zr[0],
       height: q.spec.height,
       tip: q.tip,
       // It stands free: open all round, down to the ground.
-      sling: { v: outline[0][1], centre: [(xr[0] + xr[1]) / 2, outline[0][1], (zr[0] + zr[1]) / 2], gap: q.clearance, outline },
+      sling: { v: outline[0][1], centre: place((xr[0] + xr[1]) / 2, (zr[0] + zr[1]) / 2), gap: q.clearance, outline },
     };
   });
 
   /* The last belay. */
   const flat = lastFlake();
-  solids.push(flat, buttress());
-  const { up, off, root, height: over, depth, drop, gap } = BELAY_FLAKE;
-  const outline = flat.ring(root / (root + over));
+  solids.push(flat, ...crag());
+  const { height: over, depth, drop, gap } = BELAY_FLAKE;
+  const outline = flat.ring(FLAKE_SLING);
   const flake: FlakeFeature = {
     kind: "flake",
     id: "last-belay-flake",
-    position: besideBelay([0, up, -off + depth / 2]),
-    normal: turnBeside([0, 0, 1]),
+    position: ofFlake([0, 0, depth / 2]),
+    normal: turnOfFlake([0, 0, 1]),
     width: BELAY_FLAKE.width,
     depth,
     height: over,
     tip: flat.tip,
     sling: {
       v: outline[0][1],
-      centre: besideBelay([0, up, -off]),
+      centre: ofFlake([0, 0, 0]),
       gap,
       outline,
       length: outline.reduce((sum, p, i) => sum + Math.hypot(p[0] - outline[(i + 1) % outline.length][0], p[2] - outline[(i + 1) % outline.length][2]), 0),
     },
-    load: turnBeside(normalize3([0, -1, 0.12])),
+    load: turnOfFlake(normalize3([0, -1, 0.12])),
   };
   const feet = besideBelay([0, 0, 0]);
   const stance: BelayStance = {
@@ -401,10 +522,11 @@ export function createRidge(): Ridge {
     feet: fromRidge(feet),
     eye: fromRidge([feet[0], feet[1] + 1.5, feet[2]]),
     facing: turnFromRidge(turnBeside([0, 0, -1])),
-    masterPoint: fromRidge(besideBelay([0, up - drop, -off + depth / 2 + 0.03])),
+    masterPoint: fromRidge(ofFlake([0, -drop, depth / 2 + 0.03])),
   };
 
   const placed = { horns: horns.map(ontoStage), cracks: cracks.map(ontoStage), flake: ontoStage(flake) };
+  let rock: Vec3[][][] | undefined;
   const all: RidgeFeature[] = [...placed.horns, ...placed.cracks, placed.flake];
   return {
     heightAt: (x, z) => {
@@ -434,8 +556,39 @@ export function createRidge(): Ridge {
       const { outline } = sections.reduce((a, q) => (Math.abs(q.y) < Math.abs(a.y) ? q : a));
       return { outline, height, gap: f.sling.gap, lean: ((f.tip[0] - ox) * nz - (f.tip[2] - oz) * nx) / height, sections };
     },
+    topAt: (x, z) => {
+      const [rx, , rz] = toRidge([x, 0, z]);
+      return Math.max(ridgeHeight(rx, -rz), ...(rock ??= stonesOf(solids).map((q) => q.rings)).map((rings) => topOf(rings, rx, rz)));
+    },
     solids,
   };
+}
+
+/** Everything that stands on the ridge, as it is built. */
+function stonesOf(solids: readonly Solid[]): { id: string; rings: Vec3[][]; tip: Vec3; crisp?: boolean }[] {
+  return [...solids.map((s) => ({ id: s.id, rings: s.levels.map((t) => s.ring(t)), tip: s.tip, crisp: s.crisp })), ...dressing().map((s, i) => ({ id: `stone-${i}`, ...s }))];
+}
+
+/** Height of a stack of convex rings over a point, or nothing beside it. */
+function topOf(rings: readonly Vec3[][], x: number, z: number): number {
+  /** How far inside a ring, metres; negative outside. */
+  const inside = (ring: readonly Vec3[]) => {
+    let least = Infinity;
+    ring.forEach((a, i) => {
+      const b = ring[(i + 1) % ring.length];
+      least = Math.min(least, ((b[2] - a[2]) * (x - a[0]) - (b[0] - a[0]) * (z - a[2])) / (Math.hypot(b[0] - a[0], b[2] - a[2]) || 1));
+    });
+    return least;
+  };
+  for (let i = rings.length - 1, above = -1; i >= 0; i--) {
+    const depth = inside(rings[i]);
+    if (depth >= 0) {
+      const y = middleOf(rings[i])[1];
+      return i === rings.length - 1 ? y : lerp(y, middleOf(rings[i + 1])[1], depth / (depth - above || 1));
+    }
+    above = depth;
+  }
+  return -Infinity;
 }
 
 /** A feature made in ridge axes, in stage metres. */
@@ -479,7 +632,7 @@ function dressing(): Stone[] {
     const off = walked ? 0.36 + w / 2 + 0.25 * hash01(i, 13, SEED) : 0.4 * hash01(i, 13, SEED);
     if (Math.abs(s) < 2.6 && side < 0) continue;
     // The belay stands on the right.
-    if (Math.abs(s - BELAY_AT) < 2.2 && side > 0) continue;
+    if (Math.abs(s - BELAY_AT - 0.9) < 2.4 && side > 0) continue;
     if ([...SPIKES, ...CRACKED].some((q) => Math.abs(q.s - s) < 1.25 && q.x * side > 0)) continue;
     add(crestX(s) + side * off, s, w, w * (0.7 + 1.3 * hash01(i, 15, SEED)), 30 + i);
   }
@@ -559,6 +712,13 @@ export function drawRidge(ridge: Ridge, detail: number): Drawing {
     }, mesh);
   }
 
+  // And in the crack behind the last flake, as seen past its edge.
+  addGrid(2, 5, (i, j) => {
+    const { width, depth, root } = BELAY_FLAKE;
+    const y = lerp(-root, 0.1, j / 4);
+    return { p: ofFlake([-width / 2 + 0.06, y, -depth / 2 + 0.02 - (i ? 0 : slotAt(y) + 0.05)]), cover: [-1, 0, 1] };
+  }, mesh);
+
   // The crest itself, underfoot: cracked blocks.
   addBlockInk(b, {
     cell: 0.4,
@@ -593,9 +753,8 @@ export function drawRidge(ridge: Ridge, detail: number): Drawing {
     flush();
   }
 
-  const stones = [...ridge.solids.map((s) => ({ id: s.id, rings: s.levels.map((t) => s.ring(t)), tip: s.tip })), ...dressing().map((s, i) => ({ id: `stone-${i}`, ...s }))];
-  for (const { id, rings, tip } of stones) {
-    addSolid(rings, tip, mesh, id.startsWith("stone") && hash01(Math.round(tip[2] * 10), 3, SEED) > 0.5);
+  for (const { id, rings, tip, crisp } of stonesOf(ridge.solids)) {
+    addSolid(rings, tip, mesh, id.startsWith("stone") && hash01(Math.round(tip[2] * 10), 3, SEED) > 0.5, crisp);
     inkSolid(b, rings, id, 1 + 0.05 * Math.max(0, -tip[2]));
   }
   const surface = toSurface(mesh);

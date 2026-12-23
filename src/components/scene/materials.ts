@@ -355,6 +355,10 @@ void main() {
   // Thinner than a pixel: keep one pixel and fade instead.
   float widthPx = max(px * (0.4 + 0.6 * gate), 1.0);
   vAlpha = aInfo.w * gate * yields * min(1.0, px / (0.8 * uDpr));
+#ifdef MARK
+  // Drawn on the map, not on the ground: gone before it is walked on.
+  vAlpha *= smoothstep(18.0, 60.0, dist);
+#endif
 #ifdef CLIMBER
   // Not the lines on the far side, once the camera is inside.
   vAlpha *= smoothstep(-0.05, 0.12, dot(normalize(mat3(modelMatrix) * normal), toEye / dist));
@@ -500,12 +504,14 @@ export function createOutlineMaterial(u: SceneUniforms, subject: Subject, linePx
 
 /** `eraser` strokes are bare paper: cleared ground under a line that has to
  *  read over hatching. */
-export function createStrokeMaterial(u: SceneUniforms, subject: Subject, eraser = false): ShaderMaterial {
+/** `mark`: the dashed trail, or the paper cleared for it, which only the far
+ *  view shows. */
+export function createStrokeMaterial(u: SceneUniforms, subject: Subject, mark?: "trail" | "bed"): ShaderMaterial {
   return new ShaderMaterial({
     vertexShader: strokeVertex,
     fragmentShader: strokeFragment,
     uniforms: u,
-    defines: { ...LOOK[subject], ...(eraser ? { ERASER: "", NUDGE: "1.0", MAX_PX: "9.0" } : {}) },
+    defines: { ...LOOK[subject], ...(mark ? { MARK: "" } : {}), ...(mark === "bed" ? { ERASER: "", NUDGE: "1.0", MAX_PX: "9.0" } : {}) },
     transparent: true,
     depthWrite: false,
     side: DoubleSide,
