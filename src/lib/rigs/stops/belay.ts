@@ -26,7 +26,7 @@ import { iceNear, intoBasket, placeCam, placeNut, placeScrew, rockUnder, type Pl
 
 export type BelayId = Extract<StopId, "p1-belay" | "p2-belay" | "p4-belay">;
 export const BELAYS: Record<BelayId, () => readonly [Placed, Placed]> = {
-  "p1-belay": () => [placeCam("a", "cam-37", 6.6), placeCam("b", "cam-51", 6.36)],
+  "p1-belay": () => [placeCam("a", "cam-37", 6.6), placeCam("b", "cam-51", 6.36, 1)],
   "p2-belay": () => [placeCam("a", "cam-24", 11.645, 1), placeNut("b", "nut-23", 11.49, 0.06, 0.38)],
   "p4-belay": () => {
     const right = iceNear(0.55, 26.32, 0.12)!;
@@ -76,7 +76,7 @@ export function belayRig(id: BelayId): BelayRig {
   const pieces = BELAYS[id]();
   const { eye, yaw } = eyeAt(id);
   // Leaning back to look at it all, their hips stay where they are.
-  const site: { back?: number } = WALL_SITES[id], hip = hipOf(eye, yaw, 0.72, 0.12 + (site.back ?? 0));
+  const site = WALL_SITES[id], hip = hipOf(eye, yaw, 0.72, 0.12 + ("back" in site ? site.back : 0));
   const { knot, inKnot } = masterKnot();
 
   // The knot is on the line from between the pieces to the harness: then each arm takes its share.

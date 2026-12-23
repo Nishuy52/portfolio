@@ -73,6 +73,8 @@ export function placeCam(name: string, id: string, where: number | Pick<Spot, "f
   const clipWhen = (pull: Vec3) => vAdd(spot.frame.point(thumb), vScale(pull, -low));
   const [qx, qy, qz, qw] = spot.frame.pose.orientation, back: Quat = [-qx, -qy, -qz, qw];
   const e = (spot.width * 1000 - size.minWidth * 1000) / ((size.maxWidth - size.minWidth) * 1000);
+  // Set with its stem further out, it holds that much further out.
+  const out = Math.max(0, stem - 35 * DEG);
   return {
     items: { [name]: { kind: "cam", size: id, stem } },
     strands: {},
@@ -85,7 +87,7 @@ export function placeCam(name: string, id: string, where: number | Pick<Spot, "f
     clipWhen,
     radius: WEBBING.camSling.b,
     through: [0, 0, 1],
-    holds: { along: spot.frame.turn([0, -1, 0]), within: 42 * DEG },
+    holds: { along: spot.frame.turn([0, -Math.cos(out), Math.sin(out)]), within: 42 * DEG },
     fit: { size: id, at: spot.frame.pose.position, width: spot.width, good: end.state.contact && e >= 0.15 && e <= 0.5 },
   };
 }
