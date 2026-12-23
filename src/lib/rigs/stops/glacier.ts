@@ -10,7 +10,7 @@ import { frameAt, type Moment, type Stop } from "../model";
 import { along, around, bring, fallingAway, finished, hipOf, moved, phasesOf } from "./common";
 import { eyeAt } from "./eyes";
 
-const { at: phases } = phasesOf<PulleyPhase | "bring">([["bring", 1.7], ["open", 1.2], ["rope", 1.8], ["close", 1.2], ["clip", 4], ["lock", 1], ["release", 0.9], ["run", 3.6]]);
+const { at: phases } = phasesOf<PulleyPhase | "bring">([["bring", 1.9], ["open", 1.2], ["rope", 1.8], ["close", 1.2], ["clip", 4], ["lock", 1], ["release", 0.9], ["run", 3.6]]);
 
 export function glacierBolt(): Stop {
   const bolt = wallFeatures(getFace(), "simul-glacier")[0];

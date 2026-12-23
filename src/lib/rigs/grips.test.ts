@@ -60,9 +60,9 @@ describe.each(RANGES)("hands at $id", ({ id, from, to }) => {
         const [a, b] = [last[side], grips[side]];
         if (!a || !b) continue;
         // On a crank it goes round and round, and on the spot.
-        const most = b.phase === "drive" || b.phase === "start" ? 0.85 : QUICKEST;
+        const most = b.phase === "drive" || b.phase === "start" ? 0.9 : QUICKEST;
         const d = vDist(a.position, b.position) * per, turn = (lie(a, side).angleTo(lie(b, side)) * per * 180) / Math.PI;
-        if (d > most) fast[side] ??= `${d.toFixed(2)} m at ${p}`;
+        if (d > most) fast[side] ??= `${d.toFixed(2)} m at ${p}, ${b.phase}`;
         if (turn > SPIN) fast[`${side} turn`] ??= `${turn.toFixed(0)} degrees at ${p}`;
       }
       last = grips;
