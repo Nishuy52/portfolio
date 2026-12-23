@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { TEST_HITCH, TEST_RIDGE } from "@/app/dev/people/testRidge";
 import { AIGUILLE_PAIR, BONE, PAIR_PIECES } from "./aiguillePair";
 import { BELAY, BELAYER_AT, belayRopes, drawBelayer } from "./belayer";
 import { CLIMBER_EYE, CLIMBER_HEIGHT, HELMET, LEADER_AT_FOOT, LEADER_ROPE_END, LEADER_TIE_IN, STANCES, TONE, drawClimber } from "./climberModel";
@@ -8,7 +9,9 @@ import { HEADLAMPS, drawHeadlamp, headlampStrength } from "./headlamp";
 import { drawRopeTeam } from "./landmarks";
 import type { Vec3 } from "./math";
 import { drawParty } from "./party";
+import { BODY } from "./person";
 import type { Drawing } from "./scenery";
+import { drawSecond, paceAt, posable, poseSecond, secondAt } from "./second";
 
 const vertices = ({ surface }: Drawing): { p: Vec3; tone: number }[] =>
   Array.from({ length: surface.position.length / 3 }, (_, i) => ({
@@ -122,4 +125,77 @@ describe("the pair on the aiguille", () => {
 it("draws everyone the same every time", () => {
   expect(drawParty("reach")).toEqual(drawParty("reach"));
   expect(drawRopeTeam()).toEqual(drawRopeTeam());
+});
+
+describe("the second on the ridge", () => {
+  const along = Array.from({ length: 241 }, (_, i) => i / 240);
+  const stances = along.map((p) => secondAt(TEST_RIDGE, p, TEST_HITCH));
+
+  it("is as tall as everyone else: the same bones, whatever the stance", () => {
+    for (const { legs, arms } of stances) {
+      for (const [hip, knee, ankle] of legs) {
+        expect(distance(hip, knee)).toBeCloseTo(BODY.thigh, 3);
+        expect(distance(knee, ankle)).toBeCloseTo(BODY.shank, 3);
+      }
+      for (const [shoulder, elbow, wrist] of arms) {
+        expect(distance(shoulder, elbow)).toBeCloseTo(BODY.upperArm, 3);
+        expect(distance(elbow, wrist)).toBeCloseTo(BODY.forearm, 3);
+      }
+    }
+  });
+
+  it("keeps hands and feet on the rock, moving one at a time", () => {
+    for (const { hands, feet, planted } of stances) {
+      const all = [...hands, ...feet];
+      const on = [...planted.hands, ...planted.feet];
+      expect(on.filter(Boolean).length).toBeGreaterThanOrEqual(3);
+      all.forEach(([x, y, z], i) => {
+        const rock = TEST_RIDGE.heightAt(x, z);
+        if (on[i]) expect(y).toBeCloseTo(rock, 6);
+        else expect(y).toBeGreaterThan(rock - 0.12);
+      });
+    }
+  });
+
+  it("does not slide a planted hand or foot", () => {
+    stances.slice(1).forEach((now, i) => {
+      const was = stances[i];
+      for (const which of ["hands", "feet"] as const) {
+        for (const k of [0, 1]) if (now.planted[which][k] && was.planted[which][k]) {
+          const d = distance(now[which][k], was[which][k]);
+          // Still there, or a whole move further on.
+          expect(d < 1e-6 || d > 0.3).toBe(true);
+        }
+      }
+    });
+  });
+
+  it("ties the rope in at the harness and runs it to the leader's hitch with little slack", () => {
+    for (const { rope, tieIn, legs } of stances) {
+      expect(rope[0]).toEqual(tieIn);
+      expect(distance(rope.at(-1)!, TEST_HITCH)).toBeLessThan(1e-6);
+      const hips = add(legs[0][0], [legs[1][0][0] - legs[0][0][0], legs[1][0][1] - legs[0][0][1], legs[1][0][2] - legs[0][0][2]], 0.5);
+      expect(distance(tieIn, hips)).toBeLessThan(0.3);
+      expect(lengthOf(rope) / distance(tieIn, TEST_HITCH)).toBeLessThan(1.04);
+    }
+  });
+
+  it("waits while the rope is taken in, and only shows the waits with reduced motion", () => {
+    const steps = along.map((p) => paceAt(p, TEST_RIDGE.length).steps);
+    expect(steps.filter((s, i) => i && s === steps[i - 1]).length / steps.length).toBeGreaterThan(0.2);
+    expect(steps.every((s, i) => !i || s >= steps[i - 1])).toBe(true);
+    const still = new Set(along.map((p) => paceAt(p, TEST_RIDGE.length, true).steps));
+    expect(still.size).toBeLessThan(10);
+    for (const p of along) expect(secondAt(TEST_RIDGE, p, TEST_HITCH, true).planted).toEqual({ hands: [true, true], feet: [true, true] });
+  });
+
+  it("is posed the same every time, from data a worker can send", () => {
+    const rig = structuredClone(drawSecond());
+    const [a, b] = [posable(rig), posable(rig)];
+    poseSecond(rig, stances[90], b);
+    for (const out of [a, b]) poseSecond(rig, stances[50], out);
+    expect(a).toEqual(b);
+    expect(a.surface.position.every(Number.isFinite)).toBe(true);
+    expect(rig.starts.surface.at(-1)).toBe(rig.surface.position.length);
+  });
 });

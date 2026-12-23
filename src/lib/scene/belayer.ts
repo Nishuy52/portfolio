@@ -6,7 +6,7 @@
  * the rope stacked beside them. Stage metres (climberModel.ts).
  */
 
-import { LEADER_ROPE_END, ROPE_RADIUS } from "./climberModel";
+import { LEADER_ROPE_END, ROPE_RADIUS, drawLoadedPack } from "./climberModel";
 import { type Kit, TONE, add, carabiner, finish, hanging, newKit, placed, spin, together, wire } from "./figureKit";
 import { type Vec3, lerp, lerp3, normalize3 } from "./math";
 import { hash01 } from "./noise";
@@ -136,6 +136,7 @@ export function drawBelayer(): Drawing {
   drawHelmet(kit, LOOKING_UP, false);
   drawFace(kit, LOOKING_UP);
   drawJacket(kit);
+  drawLoadedPack(kit);
   drawLegs(kit, LEGS);
   drawHarness(kit, LEGS);
   rack(kit, 1, 1, ["locker", "alpine-draw"]);

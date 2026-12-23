@@ -218,6 +218,12 @@ function drawTools(kit: Kit): void {
   }
 }
 
+/** The pack with the tools on it, as both of them carry it. */
+export function drawLoadedPack(kit: Kit): void {
+  drawPack(kit);
+  drawTools(kit);
+}
+
 /* ---------- the rope ---------- */
 
 /** The rope at the last belay: tied in to the anchor in front; the hitch;
@@ -253,8 +259,7 @@ export function drawClimber(pose: ClimberPose): Drawing {
   const { hands, raised, legs } = STANCES[pose];
   drawHelmet(kit);
   drawJacket(kit);
-  drawPack(kit);
-  drawTools(kit);
+  drawLoadedPack(kit);
   drawLegs(kit, legs);
   drawHarness(kit, legs);
   rack(kit, 1, 1, ["draw", "alpine-draw", "draw"]);

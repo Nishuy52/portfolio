@@ -82,7 +82,7 @@ export const helmet: Sheet = (a, t) => {
 };
 
 /** Where the head nods, and the headlamp on the brow. */
-const NAPE: Vec3 = [0, -0.13, 0.06];
+export const NAPE: Vec3 = [0, -0.13, 0.06];
 const LAMP: Vec3 = [0, 0.058, -0.104];
 /** A point of the head once it looks up by `pitch`. */
 export const nod = (p: Vec3, pitch: number): Vec3 => add(NAPE, tilt(sub(p, NAPE), pitch));
@@ -243,10 +243,14 @@ function legSheet(leg: Leg, side: Side): Sheet {
   );
 }
 
-export function drawLegs(kit: Kit, legs: readonly [right: Leg, left: Leg]): void {
+export function drawSeat(kit: Kit): void {
   addSheet(kit, seat, TONE.trousers, 32, 8);
   lineOn(kit, seat, [[0.25, 0.3], [0.25, 0.65], [0.25, 0.98]], 0.004);
   hatch(kit, seat, [0.33, 0.5], [0.2, 0.95], 8, 0.003, 48);
+}
+
+export function drawLegs(kit: Kit, legs: readonly [right: Leg, left: Leg]): void {
+  drawSeat(kit);
   legs.forEach((leg, i) => {
     const side = SIDES[i];
     const sheet = legSheet(leg, side);
@@ -261,7 +265,7 @@ export function drawLegs(kit: Kit, legs: readonly [right: Leg, left: Leg]): void
   });
 }
 
-function drawBoot(kit: Kit, { ankle, toes }: Leg, side: Side): void {
+export function drawBoot(kit: Kit, { ankle, toes }: Leg, side: Side): void {
   const f = normalize3(toes);
   const right = normalize3(cross(f, [0, 1, 0]));
   const up = cross(right, f);
@@ -343,7 +347,7 @@ export function drawArms(kit: Kit, hands: readonly [right: Hand, left: Hand], ra
   });
 }
 
-function drawGlove(kit: Kit, { wrist, along, palm, curl }: Hand, side: Side, forearm: Vec3): void {
+export function drawGlove(kit: Kit, { wrist, along, palm, curl }: Hand, side: Side, forearm: Vec3): void {
   const thumb = side > 0 ? cross(along, palm) : cross(palm, along);
   const at = (up: number, off: number, across: number): Vec3 => add(add(add(wrist, along, up), palm, off), thumb, across);
   // Cuff over the sleeve, and the back of the hand.
@@ -395,7 +399,8 @@ export function gearLoop(side: Side, place: 0 | 1, t: number): Vec3 {
   return add([p[0], p[1] + 0.012 - 0.042 * droop, p[2]], out, 0.006 + 0.014 * droop);
 }
 
-export function drawHarness(kit: Kit, legs: readonly [Leg, Leg]): void {
+/** Without `legs`, only what sits on the hips. */
+export function drawHarness(kit: Kit, legs: readonly Leg[] = []): void {
   addSheet(kit, belt, TONE.dark, 36, 2, false);
   for (const t of [0.04, 0.96]) band(kit, belt, t, 0.005, 0, [0, 1]);
   // Buckle, left of the middle.
