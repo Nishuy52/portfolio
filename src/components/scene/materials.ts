@@ -316,7 +316,7 @@ void main() {
 }
 `;
 
-const strokeVertex = /* glsl */ `
+export const strokeVertex = /* glsl */ `
 attribute vec3 aDirection;
 /** side, width (world units), rank (< 0: always drawn), alpha */
 attribute vec4 aInfo;
@@ -370,9 +370,11 @@ void main() {
   vAlpha *= smoothstep(-0.05, 0.12, dot(normalize(mat3(modelMatrix) * normal), toEye / dist));
 #endif
   vHalf = widthPx * 0.5;
-  vAcross = aInfo.x * (vHalf + 1.0);
+  // Too faint to draw: no width. It keeps its place, or a stroke that is
+  // faint at one end only would be stretched to wherever this end went.
+  vAcross = vAlpha < 0.01 ? 0.0 : aInfo.x * (vHalf + 1.0);
   clip.xy += vec2(-dir.y, dir.x) * vAcross * 2.0 / uViewport * clip.w;
-  gl_Position = vAlpha < 0.01 ? vec4(2.0, 2.0, 2.0, 1.0) : clip;
+  gl_Position = clip;
 }
 `;
 

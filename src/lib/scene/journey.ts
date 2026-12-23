@@ -28,7 +28,7 @@ import { EYE_HEIGHT, GLACIER_WAY, READING_DISTANCE, cardStand } from "./glacier"
 import { BELAY_AT, RIDGE_HEADING, RIDGE_WAY, SCRAMBLE, SUMMIT, crestX, fromRidge, wayHeightAt } from "./massif";
 import { type Vec3, clamp, clamp01, lerp, lerp3, normalize3, progressIn, smoothstep, turnBy } from "./math";
 import { BELAY_FLAKE } from "./ridge";
-import { type RidgeSite, WALL_SITES, type WallSiteId, crestHeightAt, SECOND_WAY, gazeAt, glanceOf, isStop, leadSide, ridgePlan, wallSite } from "./placements";
+import { type RidgeSite, WALL_SITES, type WallSiteId, crestHeightAt, SECOND_WAY, gazeAt, glanceOf, isStop, leadSide, leanOf, ridgePlan, wallSite, workAt } from "./placements";
 import { type RouteLayout, SEGMENT_IDS, type SegmentId, layoutFromBoxes } from "./route";
 import { type Knot, along, createTrack } from "./track";
 import { type Trail, keyOf } from "./trail";
@@ -51,6 +51,8 @@ export interface Journey {
   /** The climber's eye, stage metres (x right, y up, -z into the mountain).
    *  On the walls it is `onStage` of a point off the face (face.ts). */
   eye: Vec3;
+  /** How much of that is leaning in to the work at a stop. */
+  leaning: Vec3;
   /** Distance along the way: from the lip on the glacier, from where it is
    *  gained on the ridge. 0 elsewhere. */
   along: number;
@@ -401,7 +403,24 @@ function plan(layout: RouteLayout) {
     [c.p4, facing("p4")], [c.p5, facing("p5")],
   ];
   const turn = createTrack(looks.flatMap(([w, to]): Knot[] => [[w.out, 0], [w.read, to], [w.leave, to], [w.back, 0]]));
-  return { schedule: s, u, y, z, onward, round, tilt, turn, aside, work: (p: number) => shifted(p) + over(p), crouch, sway };
+  /** Leaning in at the stops, and straight again on the way on. */
+  const leans = s.placements.flatMap(({ id, from, to }, i) => {
+    const lean = leanOf(id);
+    if (!lean) return [];
+    const next = s.placements[i + 1]?.from ?? s.lookUp[1];
+    // The last one is a step up to the flake and back.
+    const out = id === "last-belay" ? s.lookUp[1] : Math.min(to + 0.12 * layout.screen, lerp(to, next, 0.9));
+    const back = id === "last-belay" ? to : to - 0.08 * layout.screen;
+    const work = workAt(id, s.leads.length);
+    return [{ from, out, work, metres: createTrack([[lerp(from, to, lean[1]), 0], [lerp(from, to, lean[2]), lean[0]], [Math.max(back, lerp(from, to, lean[2])), lean[0]], [out, 0]]) }];
+  });
+  const leaning = (p: number, eye: Vec3): Vec3 => {
+    const at = leans.find((q) => p > q.from && p < q.out);
+    const metres = at ? at.metres(p) : 0;
+    if (!at || !metres) return [0, 0, 0];
+    return normalize3(at.work.map((v, i) => v - eye[i]) as Vec3).map((v) => v * metres) as Vec3;
+  };
+  return { schedule: s, leaning, u, y, z, onward, round, tilt, turn, aside, work: (p: number) => shifted(p) + over(p), crouch, sway };
 }
 
 const plans = new WeakMap<RouteLayout, ReturnType<typeof plan>>();
@@ -431,7 +450,7 @@ function gaitAt(trail: number): Journey["gait"] {
 /** The journey in first person. */
 export function journeyAt(progress: number, layout: RouteLayout): Journey {
   const p = clamp01(progress);
-  const { schedule: s, u, y, z, onward, round, tilt, turn, aside, work, crouch, sway } = planOf(layout);
+  const { schedule: s, leaning, u, y, z, onward, round, tilt, turn, aside, work, crouch, sway } = planOf(layout);
   const [lip1, lip2] = s.topOuts;
   const ground: Ground = p < lerp(...lip1, 0.6) ? "lower-wall" : p < s.atUpperWall ? "glacier" : p < lerp(...lip2, 0.7) ? "upper-wall" : "ridge";
 
@@ -456,13 +475,16 @@ export function journeyAt(progress: number, layout: RouteLayout): Journey {
   const leaving = p > s.leads[s.leads.length - 1][1];
   const facing = turn(p);
   const lean = ground === "lower-wall" || ground === "upper-wall" ? Math.abs(facing) : 0;
+  const upright: Vec3 = onRidge ? ridgeEye(s2, sway(p), crouch(p)) : [lerp(x, Math.sign(facing) * LEAN.u, lean), onSnow ? snowEye(-eyeZ) : y(p), eyeZ + LEAN.z * lean];
+  const inwards = leaning(p, upright);
   return {
     firstPerson: Math.min(PACE(progressIn(...s.flyIn, p)), PACE(1 - progressIn(...s.pullOut, p))),
     trail,
     gait: gaitAt(trail),
     frame: leaving ? "end" : "approach",
     drift: leaving ? progressIn(s.pullOut[0], 1, p) : progressIn(0, s.flyIn[1], p),
-    eye: onRidge ? ridgeEye(s2, sway(p), crouch(p)) : [lerp(x, Math.sign(facing) * LEAN.u, lean), onSnow ? snowEye(-eyeZ) : y(p), eyeZ + LEAN.z * lean],
+    eye: upright.map((v, i) => v + inwards[i]) as Vec3,
+    leaning: inwards,
     along: onRidge ? s2 : onSnow ? -eyeZ : 0,
     heading: round(p) + (onRidge ? RIDGE_WAY.turn(s2) : onSnow ? GLACIER_WAY.turn(-eyeZ) * smoothstep(3.45, 5.5, -eyeZ) : 0),
     pitch: tilt(p) + (onSnow ? steepening(-eyeZ) : 0),
@@ -828,12 +850,12 @@ function besideWork(j: Journey, { side, reading }: CardStand, site: RidgeSite, v
   const shift = (work: number) => WORK_SHIFT * work * (view.width / 2);
   const gaze = gazeAt(site);
   // It stays put in the view as the climber glances down from one hand to
-  // the other, and is left behind where that ended.
+  // the other and leans in, and is left behind where that ended.
   const tilts = (glanceOf(site.id) ?? [[0, gaze.pitch]]).map(([, pitch]) => pitch);
   const pitch = from < -1e-6 ? tilts[0] : from > 1e-6 ? tilts[tilts.length - 1] : clamp(j.pitch, Math.min(...tilts), Math.max(...tilts));
   const eye = ridgeEye(site.eyeAt, gaze.lean, RIDGE_EYE - gaze.eye);
   const local = tilted(pitch, [((spot.x - shift(-side)) / px) * reading, (-spot.y / py) * reading, -reading]);
-  const place = turnBy(RIDGE_HEADING + gaze.aside, local).map((v, i) => eye[i] + v - j.eye[i]) as Vec3;
+  const place = turnBy(RIDGE_HEADING + gaze.aside, local).map((v, i) => eye[i] + v - (j.eye[i] - j.leaning[i])) as Vec3;
   const [x, y, z] = tilted(-j.pitch, turnBy(-(j.heading + j.aside), place));
   if (z > -0.25 * reading) return { x: 0, y: 0, scale: 0, opacity: 0 };
   const scale = reading / -z;
