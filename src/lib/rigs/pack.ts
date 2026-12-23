@@ -45,8 +45,9 @@ const signature = (m: Moment) =>
   [
     ...Object.entries(m.items).map(([k, v]) => (v ? k : "")),
     ...Object.entries(m.strands).map(([k, v]) => (v ? `${k}${v.points.length}` : "")),
-    m.grips.left ? "L" : "",
-    m.grips.right ? "R" : "",
+    // What a grip's turn means goes by its pose.
+    m.grips.left ? `L${m.grips.left.pose}${m.grips.left.phase}` : "",
+    m.grips.right ? `R${m.grips.right.pose}${m.grips.right.phase}` : "",
     m.ropeIn ? "i" : "",
     m.ropeOut ? "o" : "",
   ].join("|");
@@ -417,7 +418,8 @@ export function handPlayer({ origin, times, phases, rows }: HandTrack): (progres
     const place = (c: number): Vec3 => [mix(c) / PLACE + origin[0], mix(c + 1) / PLACE + origin[1], mix(c + 2) / PLACE + origin[2]];
     const hand = (c: number): GripPoint | undefined => {
       if (!there(c)) return undefined;
-      const q = [mix(c + 3), mix(c + 4), mix(c + 5), mix(c + 6)] as const, l = Math.hypot(...q);
+      const same = x(c + 7) === rows[b * ROW + c + 7] && x(c + 8) === rows[b * ROW + c + 8], turn = same ? mix : x;
+      const q = [turn(c + 3), turn(c + 4), turn(c + 5), turn(c + 6)] as const, l = Math.hypot(...q);
       return { position: place(c), orientation: [q[0] / l, q[1] / l, q[2] / l, q[3] / l], pose: POSES[x(c + 7)], phase: phases[x(c + 8)] };
     };
     const left = hand(0), right = hand(HAND);

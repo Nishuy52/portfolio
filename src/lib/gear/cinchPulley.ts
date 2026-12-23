@@ -47,6 +47,8 @@ const EYE = { past: 0.009, open: 0.0118, over: 0.0036 };
 const DIP = 0.012;
 /** The tail from the hitch down to the locker: long enough for the gate, short enough for nothing to swing. */
 const TAIL = { least: 0.05, most: 0.7 };
+/** How far out from the hitch the sling is fed in, and how far round the rock, as a share of its depth, a hand goes with the end. */
+const FED = 0.22, SIDE = 0.1;
 /** How far short of the eye the tail's end is when it has come all the way round. */
 const SHORT = 0.022;
 
@@ -402,22 +404,26 @@ export function cinchPlacement(progress: number, opts: CinchOptions = {}): Place
     const fine = FINE(fit.tail), rock = facing(boulder, fit.bearing), tail = tailAlong(rest, line, fit.bearing);
     const open = loosest * lerp(lerp(1, 0.55, girth), 0, cinch);
     let laid: Laid;
+    /** Where the hand that feeds the sling in has it: no further out than an easy reach, whatever hangs on beyond. */
+    let fed: Vec3 | null = null;
     if (pass < 1) {
       const way = track(rock, open, tail);
       const to = lerp(0.05, way.loop - SHORT, pass);
       let from = to - fit.sling;
       for (let i = 0; i < 5; i++) from += (lay(way, from, to, fine).length - 2 * fit.sling) / 2;
       laid = lay(way, from, to, fine);
+      if (from < -FED) fed = way.at(-FED).p;
     } else {
       const { way, to } = tailEnd(rock, fit.sling, open, fine, tail);
       laid = lay(way, -EYE.past, to, fine);
     }
     const { out, q } = spun(fit.bearing);
     const p = at("pass");
-    const eye = (s: 1 | -1) => turned(grip(laid.eye, [s, 0, -0.3], [0, 1, 0], "grip"), q);
+    const eye = (s: 1 | -1) => turned(grip(fed ?? laid.eye, [s, 0, -0.3], [0, 1, 0], "grip"), q);
     const end = (s: 1 | -1, pose: "grip" | "pull-rope" = "grip") => turned(grip(laid.bar, [s, 0, 0], pose === "grip" ? [0, 0, -1] : [0, -1, 0], pose), q);
-    // The right hand takes the end in behind the rock; the left reaches round and brings it out.
-    const passing = p < 0.42 ? { right: end(-1), left: eye(1) } : p < 0.52 ? { right: eye(-1), left: null } : { right: eye(-1), left: end(1) };
+    // The right hand flicks the end round behind the rock and lets it go. The left catches it as it comes out on its own side.
+    const beside = laid.bar[2] > SIDE * Math.max(...rock.map((o) => o[1])), out1 = laid.bar[0] > 0;
+    const passing = beside && out1 && p < 0.5 ? { right: end(-1), left: eye(1) } : { right: eye(-1), left: p < 0.5 ? (p < 0.44 ? eye(1) : null) : beside ? end(1) : null };
     return {
       state: { fit, sling: laid.points.map(out), slingAcross: laid.across.map(out), sewn, slack: open },
       ...(p < 1

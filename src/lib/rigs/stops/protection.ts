@@ -1,6 +1,6 @@
 /** One piece on a pitch: placed, tested, a draw on it, and the rope clipped. */
 
-import { easeInOut, vAdd } from "@/lib/gear/math";
+import { smoothstep, vAdd } from "@/lib/gear/math";
 import { NUT_SIZES } from "@/lib/gear/nut";
 import type { Vec3 } from "@/lib/gear/types";
 import { BELAY } from "@/lib/scene/belayer";
@@ -64,7 +64,7 @@ export const PIECES: Partial<Record<WallSiteId, { piece: () => Placed; draw: Dra
   },
 };
 
-const { at: phases } = phasesOf([["bring", 0.8], ["place", 7], ["fetch", 1], ["hook", 1.8], ["rope", 4.2]]);
+const { at: phases } = phasesOf([["bring", 1.2], ["place", 7], ["fetch", 1.8], ["hook", 1.8], ["rope", 5]]);
 
 export function protection(id: WallSiteId): Stop {
   const { piece: make, draw } = PIECES[id]!;
@@ -78,7 +78,7 @@ export function protection(id: WallSiteId): Stop {
   const runner = hangDraw("draw", draw, piece, eye[0] >= piece.clip[0] ? -1 : 1, room);
   const seat = runner.seat, gate = eye[0] >= piece.clip[0] ? -1 : 1;
   /** Up from the harness, clear of what bulges between. */
-  const carry = (t: number): Vec3 => vAdd(bring(hip, piece.clip, t), [0, 0, 0.12 * Math.sin(Math.PI * easeInOut(t) ** 1.6)]);
+  const carry = (t: number): Vec3 => vAdd(bring(hip, piece.clip, t), [0, 0, 0.12 * Math.sin(Math.PI * smoothstep(0, 1, t) ** 1.6)]);
   const hang = runner.hangs((p) => {
     const on = phases(p), { push, slack } = clipLoad(on("rope"));
     return { t: on("hook"), off: carry(on("fetch")), push: -gate * push, slack };

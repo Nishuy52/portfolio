@@ -13,6 +13,7 @@ import { QUAT_IDENTITY, clamp, easeInOut, lerp, secant, smoothstep, spans, vAdd,
 import { WEBBING } from "./sling";
 import { lengths, pointsAt, rockFromSections, tautLoop, tautLoopOfLength, type Rock, type RockSection, type TautLoop } from "./taut";
 import { grip, timelineFrame } from "./timeline";
+import { handsOn, tossed, type Toss } from "./toss";
 import { polylineLength } from "./tube";
 import type { PlacementFrame, Pose, Vec2, Vec3 } from "./types";
 import { convexHull, growOutline } from "./wrap";
@@ -245,6 +246,8 @@ export interface HornPlacementOptions {
   horn?: Horn;
   /** Nominal sling length. Left out, the shortest that fits is used. */
   sling?: number;
+  /** Where the hands flick the loop over from. Left out, they hold it open above the tip and let it down. */
+  toss?: Toss;
 }
 
 export interface HornPlacementState {
@@ -279,18 +282,24 @@ export function hornPlacement(progress: number, opts: HornPlacementOptions = {})
     const fractions = along.map((l) => l / length);
     const rock = hornRock(horn);
     // Slack curve and taut line are matched point for point; the curve is given what keeps the length exact.
+    const { toss } = opts, thrown = 0.45 * at("raise") + 0.55 * at("drop");
     const mix = (give: number) => {
-      const loose = held(horn, y, open, taut.bar, give, fractions);
-      const points = loose.points.map((p, i) => vLerp(p, taut.points[i], tight)).map((p, i) => (tight > 0 && i > 0 && i < taut.strand - 1 ? rock.push(p, LIFT) : p));
+      const loose = toss && thrown < 1 ? tossed(thrown, horn, toss, held(horn, rest, spare, taut.bar, give, fractions), give, fractions, ENDS) : held(horn, y, open, taut.bar, give, fractions);
+      const points = loose.points.map((p, i) => vLerp(p, taut.points[i], tight)).map((p, i) => ((tight > 0 || toss) && i > 0 && i < taut.strand - 1 ? rock.push(p, LIFT) : p));
       return { points, bar: vLerp(loose.bar, taut.bar, tight) };
     };
     const now = tight >= 1 ? { points: taut.taut.points, bar: taut.bar } : mix(secant((g) => polylineLength(mix(g).points) - length, length, length * 1.01, 6));
-    const away = vScale([0, -0.1, 0.22], 1 - raise);
+    const away = vScale([0, -0.1, 0.22], toss ? 0 : 1 - raise);
     const strand = now.points.map((p) => vAdd(p, away)), bar = vAdd(now.bar, away);
     const carabiner: Pose = { position: vSub(bar, narrowRod()), orientation: QUAT_IDENTITY };
     const holding = at("settle") < 1;
     // Hands at the two widest points of the loop.
-    const side = (s: 1 | -1) => grip(strand.reduce((m, p) => (p[0] * s > m[0] * s ? p : m)), [-s, 0, 0], [0, 1, 0.2], "grip");
+    const hands = toss && (thrown < 1 ? tossed(thrown, horn, toss, held(horn, rest, spare, taut.bar, length, fractions), length, fractions, ENDS) : null);
+    const on = toss && handsOn({ points: strand, bar });
+    const side = (s: 1 | -1) =>
+      toss
+        ? grip(hands ? hands[s < 0 ? "left" : "right"] : strand[on![s < 0 ? 0 : 1]], [0, 0, -1], [0, 1, 0], "grip")
+        : grip(strand.reduce((m, p) => (p[0] * s > m[0] * s ? p : m)), [-s, 0, 0], [0, 1, 0.2], "grip");
     return {
       state: { fit, sling: [...strand, ...underBar(bar)], slingAcross: tight >= 1 ? taut.across : [...bandAcross(taut.taut, strand), ...UNDER_ACROSS], carabiner, tension },
       left: holding ? side(-1) : null,

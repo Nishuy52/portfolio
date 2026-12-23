@@ -35,7 +35,9 @@ export function slungHorn(): Stop {
   const { eye, yaw } = eyeAt(id);
   const hip = hipOf(eye, yaw);
   const side = vDot(vSub(hip, rock.pose.position), rock.turn([1, 0, 0])) >= 0 ? 1 : -1;
-  const phase = phasesOf<HornPhase | "bring" | "rope">([["bring", 0.8], ["raise", 1.6], ["drop", 2.8], ["settle", 2], ["tension", 1.3], ["rope", 4.2]]);
+  const phase = phasesOf<HornPhase | "bring" | "rope">([["bring", 1], ["raise", 2], ["drop", 2.6], ["settle", 2.4], ["tension", 1.3], ["rope", 5]]);
+  // From where they stand, a little below its top.
+  const toss = { hands: [0.12 * side, 0.12, 0.42] as Vec3 };
   const end = hornPlacement(1, { horn }).state;
   if (!end.fit.fits || !end.carabiner) throw new Error("No sling goes round the block");
   const carabiner = end.carabiner;
@@ -43,7 +45,7 @@ export function slungHorn(): Stop {
   const bar: Vec3 = [carabiner.position[0], Math.min(...end.sling.map((p) => p[1])) + WEBBING.dyneema.b, carabiner.position[2]];
   const at = (progress: number): Moment => {
     const on = phase.at(progress);
-    const s = hornPlacement(along(HORN_PHASES, on), { horn });
+    const s = hornPlacement(along(HORN_PHASES, on), { horn, toss });
     const turned = easeInOut(on("rope") / 0.4);
     const spin = quatAxisAngle([0, 1, 0], side * TURNED * turned);
     // The sling twists with the carabiner over its last hand's breadth.
@@ -67,7 +69,7 @@ export function slungHorn(): Stop {
       ropeIn: null,
       ropeOut: null,
     };
-    if (on("bring") < 1) return moved(m, bring(hip, rock.point([0, horn.height, 0.25]), on("bring")));
+    if (on("bring") < 1) return moved(m, bring(hip, rock.point(toss.hands), on("bring")));
     if (on("rope") <= 0) return m;
     const seat = body.point(intoBasket(1, ROPE_RADIUS).strand);
     const through = vScale(body.turn([0, 0, 1]), side > 0 ? -1 : 1);
@@ -112,7 +114,7 @@ export function ridgeCam(): Stop {
     const at3 = (a: number, y: number) => vAdd(seat, vAdd([0, y, 0], vScale(through, a)));
     return { back: [at3(-0.03, -0.17), at3(-0.024, -0.085), at3(-0.0125, -0.014)], front: toHarness(seat, through, hip) };
   };
-  const { at: phases } = phasesOf([["bring", 0.8], ["place", 7], ["fetch", 1], ["hook", 1.8], ["rope", 4.2]]);
+  const { at: phases } = phasesOf([["bring", 1.2], ["place", 7], ["fetch", 1.8], ["hook", 1.8], ["rope", 5]]);
   const second = feature("ridge-placement-1").position as Vec3;
   const hang = runner.hangs((p) => {
     const on = phases(p), { push, slack } = clipLoad(on("rope"));
