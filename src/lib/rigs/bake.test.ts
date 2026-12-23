@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { vDist } from "@/lib/gear/math";
 import type { StopId } from "./contract";
 import type { Stop } from "./model";
-import { ACCURACY, Player, bake, handPlayer, packHands, toBytes, toText } from "./pack";
+import { ACCURACY, FINEST, Player, bake, handPlayer, packHands, toBytes, toText } from "./pack";
 import { BAKED, loadStop } from "./sample";
 import { STOPS } from "./stops";
 
@@ -41,9 +41,13 @@ describe.each(ids)("baked %s", (id) => {
     const player = new Player(baked), hand = handPlayer(hands);
     let worst = 0;
     const off = (d: number) => (worst = Math.max(worst, d));
-    // Near its frames and between them.
+    // Between its frames, and on the nearest one where they are as close as they get: a loose end can flick faster than that.
+    const near = (p: number) => {
+      const i = head.times.findIndex((t) => t >= p), [a, b] = [head.times[Math.max(0, i - 1)], head.times[i]];
+      return b - a > FINEST ? p : p - a < b - p ? a : b;
+    };
     for (let i = 0; i <= 40; i++) {
-      const p = i / 40, m = stop.at(p), f = hand(p);
+      const p = near(i / 40), m = stop.at(p), f = hand(p);
       player.seek(p);
       head.items.forEach((h, k) => {
         const [is, was] = [m.items[h.name], player.items[k]];
@@ -62,6 +66,8 @@ describe.each(ids)("baked %s", (id) => {
         }
       });
       for (const h of ["left", "right"] as const) {
+        // It lets go or takes hold just here: either will do.
+        if (!!stop.at(p - FINEST).grips[h] !== !!stop.at(p + FINEST).grips[h]) continue;
         expect(!!f.grips[h], `${h} hand at ${p}`).toBe(!!m.grips[h]);
         if (m.grips[h]) off(vDist(m.grips[h].position, f.grips[h]!.position) / 5);
       }

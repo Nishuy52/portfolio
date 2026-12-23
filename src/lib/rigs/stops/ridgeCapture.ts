@@ -5,13 +5,13 @@ import { easeInOut, quatAxisAngle, quatFromBasis, quatRotate, vAdd, vCross, vDis
 import { sewnOverlap } from "@/lib/gear/sling";
 import { grip } from "@/lib/gear/timeline";
 import type { GripPoint, Pose, Vec3 } from "@/lib/gear/types";
-import { captureBoulder, getRidge } from "@/lib/scene/placements";
+import { captureBoulder } from "@/lib/scene/placements";
 import { frameAt, type ItemState, type Moment, type Stop } from "../model";
 import { along, around, bring, fallingAway, finished, hipOf, moved, movedGrips, onTheRope, phasesOf, pointAlong, settled } from "./common";
 import { eyeAt } from "./eyes";
 
 const { at: phases } = phasesOf<Exclude<CinchPulleyPhase, "open" | "rope" | "close"> | "bring" | "fetch" | "sink">([
-  ["bring", 3], ["pass", 4.2], ["girth", 2.6], ["cinch", 3], ["fetch", 3.1], ["clip", 4], ["lock", 1.2], ["release", 1.1], ["draw", 3.8], ["sink", 2.8], ["run", 2.4],
+  ["bring", 3.3], ["pass", 4.6], ["girth", 2.9], ["cinch", 3], ["fetch", 3.1], ["clip", 4], ["lock", 1.2], ["release", 1.5], ["draw", 4.8], ["sink", 2.8], ["run", 2.4],
 ]);
 
 /** How far the weight of the rope through it turns the rig towards the line, with nobody pulling. */
@@ -50,8 +50,7 @@ export function ridgeCapture(): Stop {
     const m: Moment = {
       items: { ...Object.fromEntries(sewn.rows.map(([p, q], i): [string, ItemState] => [`stitch${i}`, { pose: rock.place(rodPose(p, q)) }])), pulley: null, locker: null },
       strands: {
-        // What is still to go round trails over the crest behind.
-        sling: { points: sling.sling.map(rock.point).map((p): Vec3 => (on("pass") < 1 ? [p[0], Math.max(p[1], getRidge().heightAt(p[0], p[2]) + 0.004), p[2]] : p)), across: sling.slingAcross.map(rock.turn) },
+        sling: { points: sling.sling.map(rock.point), across: sling.slingAcross.map(rock.turn) },
         overlap: { points: sewn.ply.map(rock.point), across: sewn.across.map(rock.turn) },
         rope: null,
       },

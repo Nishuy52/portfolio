@@ -42,11 +42,11 @@ const BUILD = [
 ] as const;
 const GUIDE = [["hang", 2], ["lockPlate", 0.8], ["feed", 2.2], ["clipRope", 2.6], ["lockRope", 0.8], ["test", 1.6], ["take", 4.4]] as const;
 /** There the plate comes on its locker ready to lock, and fewer pulls are shown. */
-const BRISK = [["hang", 2.3], ["lockPlate", 0.2], ["feed", 2], ["clipRope", 3], ["lockRope", 0.7], ["test", 0.7], ["take", 2.2]] as const;
+const BRISK = [["hang", 2.3], ["lockPlate", 0.2], ["feed", 2.7], ["clipRope", 3.15], ["lockRope", 0.9], ["test", 0.7], ["take", 2.2]] as const;
 type Phase = (typeof BUILD)[number][0] | GuidePhase;
 /** Less of the page there: what a hand could not do in its share of it gets more. A screw takes longer to go in than a cam. */
 const SHORT = { bring: 2, placeB: 6.4, hookA: 2.4, hookB: 2.6, cordUp: 1.5, locker: 2.3 };
-const LONGER: Partial<Record<BelayId, Partial<Record<Phase, number>>>> = { "p2-belay": SHORT, "p4-belay": { ...SHORT, placeA: 5, placeB: 6.8, hookA: 2.8, hookB: 2.8, cordUp: 1.7, cordA: 3.9, cordB: 2.2, tie: 2.2 } };
+const LONGER: Partial<Record<BelayId, Partial<Record<Phase, number>>>> = { "p2-belay": { ...SHORT, placeA: 2.8 }, "p4-belay": { ...SHORT, lockRope: 1.1, placeA: 6.4, placeB: 6.8, hookA: 2.8, hookB: 2.8, cordUp: 1.7, cordA: 4.6, cordB: 2.2, tie: 2.2 } };
 const partsAt = (id: BelayId) => [...BUILD, ...(id === "p1-belay" ? GUIDE : BRISK)].map(([name, weight]): [Phase, number] => [name, LONGER[id]?.[name] ?? weight]);
 const phasesAt = (id: BelayId) => phasesOf<Phase>(partsAt(id)).at;
 /** When a phase begins, 0 to 1 over the stop. */

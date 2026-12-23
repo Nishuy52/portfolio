@@ -81,7 +81,7 @@ function miss(a: Moment, b: Moment, m: Moment, t: number): number {
   return worst;
 }
 
-const FINEST = 1 / 2048;
+export const FINEST = 1 / 2048;
 /** Frames so that nothing is ever further than `within` from where it belongs. */
 function sample(stop: Stop, within: number): { times: number[]; moments: Moment[] } {
   const first = 48;

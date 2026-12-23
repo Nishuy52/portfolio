@@ -54,6 +54,9 @@ export interface GuideSite {
   pulls: number;
 }
 
+/** Share of fetching the bight in which the hand comes to it. */
+const TAKEN = 0.5;
+
 export function guidePlate({ bar, out, room, hip, pocket, sling, fetch: FETCH, pulls }: GuideSite) {
   const flat = vNorm([out[0], 0, out[2]]), side = vCross([0, 1, 0], flat);
   const upright = quatFromBasis(side, [0, 1, 0], flat);
@@ -132,7 +135,8 @@ export function guidePlate({ bar, out, room, hip, pocket, sling, fetch: FETCH, p
     // Pushed on a little to make room for the locker, then drawn up to it.
     const ahead = lerp(0.075, -0.006, pushed) + 0.006 * smoothstep(0.8, 1, clip);
     const front = plate.point([PLATE.slot.at, 0, 0.09]);
-    const up = bring(pocket, front, feed / FETCH);
+    // It waits there for the hand.
+    const up = bring(pocket, front, clamp((feed / FETCH - TAKEN) / (1 - TAKEN)));
     // Pulled on, it bites; the brake hand frees it again to take in.
     const locked = smoothstep(0, 0.35, on("test")) * (1 - smoothstep(0, 0.05, on("take")));
     const all = on("take") * pulls, done = Math.min(pulls, Math.floor(all)), stroke = all - done;

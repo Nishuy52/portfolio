@@ -196,7 +196,7 @@ export function iceNear(u0: number, v0: number, reach: number, away: readonly Ic
 /** Turning it in takes most of the time: a crank goes round only so fast. */
 const { at: driving } = phasesOf<IceScrewPhase>([["approach", 1.2], ["start", 2.2], ["crank-open", 1.5], ["drive", 14], ["crank-fold", 0.8], ["release", 0.5]]);
 /** With less time for it, the hand still needs as long to go from the crank's knob to its hinge and away. */
-const { at: drivingSoon } = phasesOf<IceScrewPhase>([["approach", 1.6], ["start", 2.4], ["crank-open", 2.6], ["drive", 11], ["crank-fold", 1.6], ["release", 1.2]]);
+const { at: drivingSoon } = phasesOf<IceScrewPhase>([["approach", 1.6], ["start", 2.4], ["crank-open", 2.6], ["drive", 11], ["crank-fold", 1.6], ["release", 4]]);
 
 /** The longest screw with ice left behind it. */
 export const screwFor = ({ thickness }: IceSpot): string => [22, 19, 16, 13, 10].find((l) => l / 100 <= thickness - 0.015)?.toString() ?? "10";

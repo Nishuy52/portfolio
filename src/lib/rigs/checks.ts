@@ -13,6 +13,7 @@ import type { StopId } from "./contract";
 import { frameAt, type Stop } from "./model";
 import { loadRig, sampleRig } from "./sample";
 import { STOPS } from "./stops";
+import { eyeAt } from "./stops/eyes";
 
 vi.setConfig({ testTimeout: 300_000, hookTimeout: 60_000 });
 
@@ -65,10 +66,13 @@ describe.each(ids)("rig at %s", (id) => {
   it("goes through no rock", () => {
     const stop = stopOf(id);
     const inside: Record<string, string> = {}, worst: Record<string, number> = {};
+    const { eye, yaw } = eyeAt(id);
     // Not while things are still coming up from the harness, out of view.
     for (const p of steps(40).filter((x) => x > 0.1)) {
       const m = stop.at(p);
       const check = (what: string, q: Vec3, radius: number) => {
+        // On the ridge the ground falls away behind the climber: what trails there is never seen.
+        if (onRidge(id) && (q[0] - eye[0]) * -Math.sin(yaw) + (q[2] - eye[2]) * -Math.cos(yaw) < 0) return;
         // Blocks are measured to the middle of what lies on them.
         const deep = onRidge(id) ? inRidge(q) : inWall(q, radius);
         if (deep > 0.0015 && !(deep <= (worst[what] ?? 0))) {

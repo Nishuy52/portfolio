@@ -134,7 +134,7 @@ function track(rock: readonly Vec2[], open: number, tail: Tail): Track {
         // What the hand has not fed in yet hangs from it, as far as the ground.
         const over = -d - back, turn = Math.min(over / LOOSE.bend, Math.PI / 2), down = over - turn * LOOSE.bend;
         const fall = Math.min(down, LOOSE.drop), lies = down - fall;
-        return { p: vAdd(p, [0, -LOOSE.bend * (1 - Math.cos(turn)) - fall - 0.25 * lies, LOOSE.bend * Math.sin(turn) + lies]), out: [Math.sin(a), 0, Math.cos(a)] };
+        return { p: vAdd(p, [0, -LOOSE.bend * (1 - Math.cos(turn)) - fall - 0.07 * lies, LOOSE.bend * Math.sin(turn) + lies]), out: [Math.sin(a), 0, Math.cos(a)] };
       }
       if (d > loop) {
         const t = d - loop;
