@@ -12,7 +12,7 @@ import { along, bring, finished, hipOf, moved, phasesOf } from "./common";
 import { eyeAt } from "./eyes";
 
 const { at: phases } = phasesOf<FlakePhase | "bring" | "look" | "fetch" | "hook" | "munter">([
-  ["bring", 1], ["raise", 2], ["drop", 3], ["settle", 1.6], ["look", 3.6], ["tie", 3.6], ["tension", 1.2], ["fetch", 1], ["hook", 1.5], ["munter", 19.5],
+  ["bring", 1], ["raise", 2], ["drop", 3], ["settle", 1.6], ["look", 8.4], ["tie", 3], ["tension", 1.2], ["fetch", 1], ["hook", 1.4], ["munter", 19.5],
 ]);
 
 // The cord on, they look up at the way on past the flake before they tie it.
@@ -45,7 +45,9 @@ export function lastBelay(): Stop {
     const on = phases(progress);
     const f = flakePlacement(along(FLAKE_PHASES, on), shape, FLAKE_CORDS, TOSS);
     const cord = Object.fromEntries([...f.state.strands.map((s, i) => [`round${i}`, s] as const), ...f.state.knot.map((s, i) => [`knot${i}`, s] as const)].map(([k, s]) => [k, { points: s.map(rock.point) }]));
-    const m: Moment = { items: { hms: null }, strands: { ...cord, rope: null }, grips: rock.grips(f.grips), ropeIn: null, ropeOut: null };
+    // The right hand lets the far strand go as the loop comes down, and the left once it is down: it settles by its own weight, and stays while they look.
+    const held = on("tie") > 0 || on("drop") <= 0.4 ? f.grips : on("drop") < 1 ? { left: f.grips.left } : {};
+    const m: Moment = { items: { hms: null }, strands: { ...cord, rope: null }, grips: rock.grips(held), ropeIn: null, ropeOut: null };
     if (on("bring") < 1) return moved(m, bring(hip, rock.point(TOSS.hands), on("bring")));
     if (on("fetch") <= 0) return m;
     if (on("munter") <= 0) {

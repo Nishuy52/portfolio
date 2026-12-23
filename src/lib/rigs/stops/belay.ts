@@ -7,10 +7,10 @@
  * climber, who hangs back on the sling.
  */
 
-import { carabinerBar } from "@/lib/gear/carabiner";
+import { carabinerBar, carabinerFramePath } from "@/lib/gear/carabiner";
 import { JOIN, masterKnot, partTied } from "@/lib/gear/flake";
 import { pathLength } from "@/lib/gear/figureEight";
-import { bisect, clamp, easeInOut, quatAxisAngle, quatFromBasis, quatRotate, quatSlerp, vAdd, vCross, vDist, vDot, vLerp, vNorm, vScale, vSub } from "@/lib/gear/math";
+import { bisect, clamp, easeInOut, quatAxisAngle, quatFromBasis, quatRotate, quatSlerp, smoothstep, vAdd, vCross, vDist, vDot, vLerp, vNorm, vScale, vSub } from "@/lib/gear/math";
 import { CORDELETTE_RADIUS, WEBBING, coilPath } from "@/lib/gear/sling";
 import { pointsAt } from "@/lib/gear/taut";
 import { grip } from "@/lib/gear/timeline";
@@ -35,9 +35,11 @@ export const BELAYS: Record<BelayId, () => readonly [Placed, Placed]> = {
 };
 
 const { at: phases } = phasesOf([
-  ["bring", 0.4], ["placeA", 2.6], ["placeB", 3], ["hookA", 1.1], ["hookB", 1.1], ["cordA", 1.2], ["cordB", 1.2], ["tie", 2.6], ["locker", 1.5], ["lock", 0.5], ["load", 0.9],
+  ["bring", 0.7], ["placeA", 2.6], ["placeB", 3.4], ["hookA", 1.6], ["hookB", 1.6], ["cordUp", 0.7], ["cordA", 1.2], ["cordB", 1.2], ["tie", 2.6], ["locker", 1.5], ["lock", 0.5], ["load", 0.9],
 ]);
 
+/** Share of a phase that goes on bringing the thing up from the harness. */
+const FETCH = { piece: 0.2, biner: 0.42 };
 const R = CORDELETTE_RADIUS;
 const WIDE = carabinerBar("offset-d", "wide");
 /** The cord over the carabiner's bottom bar: this far either side, and over it. */
@@ -202,7 +204,7 @@ export function belayRig(id: BelayId): BelayRig {
     const biners = [biner(0, swings[0]), biner(1, swings[1])];
     for (const [k, name] of (["placeA", "placeB"] as const).entries()) {
       const { piece } = arms[k];
-      const [from, share] = k ? [0.14, on(name)] : [0, on(name)];
+      const [from, share] = k ? [FETCH.piece, on(name)] : [0, on(name)];
       const p = piece.at(clamp((share - from) / (1 - from)), biners[k].now);
       const up = k ? share / from : on("bring");
       const off = bring(hip, p.grips.right?.position ?? piece.clip, clamp(up));
@@ -216,19 +218,23 @@ export function belayRig(id: BelayId): BelayRig {
       const t = on(k ? "hookB" : "hookA");
       if (t <= 0) continue;
       const { frame } = biners[k];
-      const { strand, gate } = hookOver("offset-d", clamp((t - 0.3) / 0.7));
-      const off = vAdd(bring(hip, frame.pose.position, t / 0.3), frame.turn(vSub(carabinerBar("offset-d", "narrow").centre, strand)));
+      const { strand, gate } = hookOver("offset-d", clamp((t - FETCH.biner) / (1 - FETCH.biner)));
+      const way = vAdd(bring(hip, frame.pose.position, t / FETCH.biner), frame.turn(vSub(carabinerBar("offset-d", "narrow").centre, strand)));
+      // Kept clear of what bulges until it is on.
+      const near = frameAt(vAdd(frame.pose.position, way), frame.pose.orientation);
+      const deep = carabinerFramePath("offset-d", 16).reduce((m, p) => Math.max(m, 0.012 - room(near.point(p))), 0);
+      const off = vAdd(way, vScale(OUT, deep * (1 - smoothstep(0.8, 1, t))));
       const cord = intoBasket(on(k ? "cordB" : "cordA") * 1.6 - 0.6, R).gate;
       m.items[k ? "binerB" : "binerA"] = { pose: { ...frame.pose, position: vAdd(frame.pose.position, off) }, params: [Math.max(gate, cord), 0] };
       if (t < 1) m.grips = { right: { ...grip(vAdd(frame.point([-0.01, -0.02, 0.006]), off), [0, 0, -1], [0, 1, 0], "clip"), phase: "clip the piece" } };
     }
-    if (on("cordA") <= 0) return m;
+    if (on("cordUp") <= 0) return m;
 
     // The cord: held together where the knot will be, one loop over each carabiner.
     const load = easeInOut(on("load"));
     const turned = frameAt([0, 0, 0], quatSlerp(slack, loaded, load));
     const tie = easeInOut(on("tie"));
-    const up = bring(hip, top, on("cordA") / 0.25);
+    const up = bring(hip, top, on("cordUp"));
     // Held up in the hand while it is tied; then it hangs by itself; then the climber draws it down.
     const lift = (HELD + (HUNG - HELD) * easeInOut(on("locker") / 0.4)) * (1 - load);
     const overs = biners.map(({ frame }, k) => {

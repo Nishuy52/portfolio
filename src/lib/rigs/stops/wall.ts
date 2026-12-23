@@ -6,7 +6,7 @@ import { HEX_CORD, hexSize } from "@/lib/gear/hex";
 import { ICE_SCREW, iceScrewPoints, iceScrewSize } from "@/lib/gear/iceScrew";
 import { DEG, clamp, easeInOut, lerp, quatAxisAngle, quatFromBasis, quatMul, quatRotate, smoothstep, vAdd, vCross, vDot, vLerp, vNorm, vScale, vSub } from "@/lib/gear/math";
 import { nutPoints, nutSize } from "@/lib/gear/nut";
-import { CLIP_PHASES, camPlacement, iceScrewPlacement, nutPlacement, ropeClip } from "@/lib/gear/placements";
+import { CLIP_PHASES, ICE_SCREW_PHASES, type IceScrewPhase, camPlacement, iceScrewPlacement, nutPlacement, ropeClip } from "@/lib/gear/placements";
 import { hexPlacement } from "@/lib/gear/hex";
 import { stitchedLoop, WEBBING } from "@/lib/gear/sling";
 import { grip } from "@/lib/gear/timeline";
@@ -16,7 +16,7 @@ import type { Grips, Pose, Quat, Vec3 } from "@/lib/gear/types";
 import { getFace } from "@/lib/scene/climbView";
 import { onStage, wallRise, wallSetback } from "@/lib/scene/face";
 import { frameAt, type Frame, type ItemSpec, type ItemState, type StrandSpec, type StrandState } from "../model";
-import { fallingAway, resample } from "./common";
+import { along, fallingAway, phasesOf, resample } from "./common";
 import { type Hang, type Webbing, about, hangs, limp, swung } from "./soft";
 
 /** The crack that the pitches follow. */
@@ -193,6 +193,9 @@ export function iceNear(u0: number, v0: number, reach: number, away: readonly Ic
     }
   return best;
 }
+/** Turning it in takes most of the time: a crank goes round only so fast. */
+const { at: driving } = phasesOf<IceScrewPhase>([["approach", 1.2], ["start", 2.2], ["crank-open", 0.8], ["drive", 12], ["crank-fold", 0.8], ["release", 0.5]]);
+
 /** The longest screw with ice left behind it. */
 export const screwFor = ({ thickness }: IceSpot): string => [22, 19, 16, 13, 10].find((l) => l / 100 <= thickness - 0.015)?.toString() ?? "10";
 
@@ -208,7 +211,7 @@ export function placeScrew(name: string, spot: IceSpot): Placed {
     items: { [name]: { kind: "ice-screw", size: id } },
     strands: {},
     at: (t) => {
-      const f = iceScrewPlacement(size, t);
+      const f = iceScrewPlacement(size, along(ICE_SCREW_PHASES, driving(t)));
       return { items: { [name]: { pose: frame.place(f.state), params: [f.state.crankOpen] } }, strands: {}, grips: frame.grips(f.grips) };
     },
     // The loop's bar lies across: a carabiner goes through it square to the ice.
