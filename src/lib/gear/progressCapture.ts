@@ -199,11 +199,10 @@ const LOCKER = "offset-d" as const;
 /** Load side towards the rock, so that the leader's strand runs out clear of it. */
 const TURNED = quatAxisAngle([0, 1, 0], -90 * DEG);
 
-/** Locker on the hanger, wide end up, and the pulley in its narrow end; the rope runs in the plane square to the rock. */
-export function pulleyHang(): { carabiner: Pose; pulley: Pose; toHole: number; toEye: number } {
+/** Locker on the hanger, or on whatever it bears on at `seat`, wide end up, and the pulley in its narrow end; the rope runs in the plane square to the rock. */
+export function pulleyHang(seat: Vec3 = hangerSeat(0)): { carabiner: Pose; pulley: Pose; toHole: number; toEye: number } {
   const flip = quatAxisAngle([1, 0, 0], Math.PI);
   const bearing = carabinerSeat(LOCKER, "wide", 0);
-  const seat = hangerSeat(0);
   const position = vSub(seat, quatRotate(flip, bearing));
   const bar = vAdd(position, quatRotate(flip, carabinerBar(LOCKER, "narrow").centre));
   // The hole rests on the bar, which it is wider than.
@@ -221,15 +220,15 @@ export function pulleyHang(): { carabiner: Pose; pulley: Pose; toHole: number; t
 
 /**
  * Open the side plate with the cam held up, lay the rope in, close it, clip
- * locker and pulley to the bolt, lock the gate, let the cam down on to the
+ * locker and pulley to the bolt or sling, lock the gate, let the cam down on to the
  * rope, and climb: rope runs to the leader and the sheave turns.
  *
  * The rope has to go in BEFORE the locker: the carabiner passes through both
  * plates, so once clipped the pulley cannot be opened, or come open.
  */
-export function pulleyPlacement(progress: number, opts: { rope?: number; threading?: Threading; run?: number } = {}): PlacementFrame<PulleyPhase, PulleyState> {
+export function pulleyPlacement(progress: number, opts: { rope?: number; threading?: Threading; run?: number; /** Where the locker bears: the hanger if left out, or the bottom of a sling. */ seat?: Vec3 } = {}): PlacementFrame<PulleyPhase, PulleyState> {
   const { rope = 0.0095, threading = CORRECT_THREADING, run: distance = 0.6 } = opts;
-  const hang = pulleyHang();
+  const hang = pulleyHang(opts.seat);
   const check = checkThreading(threading);
   return timelineFrame<PulleyPhase, PulleyState>(PULLEY_PHASES, progress, (at) => {
     const open = easeInOut(at("open")), laid = easeInOut(at("rope")), close = easeInOut(at("close")), lock = easeInOut(at("lock")), release = easeInOut(at("release"));

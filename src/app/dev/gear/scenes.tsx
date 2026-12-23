@@ -3,11 +3,13 @@
 import { useThree } from "@react-three/fiber";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { BoxGeometry, BufferAttribute, BufferGeometry, MeshBasicMaterial, PlaneGeometry } from "three";
-import { AlpineDraw, Ball, BoltHanger, Cam, Carabiner, ChockstoneCord, Cordelette, Hex, IceScrew, MunterBelay, Nut, Part, Posed, ProgressCapture, Sling, SoftTube, SportDraw, Tricam, hmsAt } from "@/components/gear";
+import { AlpineDraw, AnchorCord, Ball, BoltHanger, Cam, Carabiner, Cordelette, Hex, IceScrew, MunterBelay, Nut, Part, Posed, ProgressCapture, Sling, SoftTube, SportDraw, Tricam, hmsAt } from "@/components/gear";
 import { Rope } from "@/components/rope/Rope";
 import { hangerSeat } from "@/lib/gear/bolt";
 import { CAM_SIZES, camDims, camLobeAngleForWidth, camSize, camWidthAtLobeAngle } from "@/lib/gear/cam";
 import { CHOCKSTONE, chockstonePlacement, chockstoneSections } from "@/lib/gear/chockstone";
+import { DEFAULT_FLAKE, flakeHorn, flakePlacement } from "@/lib/gear/flake";
+import { SLUNG_BOULDER, slungPulleyPlacement } from "@/lib/gear/slungPulley";
 import { hitchTopology, munterBelay, munterPath, type MunterOrientation } from "@/lib/gear/munter";
 import type { CarabinerKind, GateKind } from "@/lib/gear/carabiner";
 import { ROPE_BAR, alpineDraw, sportDraw } from "@/lib/gear/draw";
@@ -292,7 +294,7 @@ function BelayView({ v }: { v: Values }) {
   return (
     <>
       <Gully />
-      <ChockstoneCord state={f.state} />
+      <AnchorCord state={f.state} />
       {!at && <GripMarks grips={f.grips} />}
       {at && Number(v.munter) > 0 && (
         <group position={hmsAt(at)}>
@@ -300,6 +302,44 @@ function BelayView({ v }: { v: Values }) {
           <GripMarks grips={m.grips} />
         </group>
       )}
+    </>
+  );
+}
+
+const FLAKES = { large: DEFAULT_FLAKE, narrow: flakeHorn({ width: 0.5, depth: 0.14, height: 0.7, gap: 0.05, lean: -0.1 }), thick: flakeHorn({ width: 0.55, depth: 0.32, height: 0.6, gap: 0.09 }), huge: flakeHorn({ width: 0.95, depth: 0.26, height: 1.1, gap: 0.09 }) };
+const wallBehind = (h: Horn) => Math.min(...h.outline.map((p) => p[1])) - h.gap;
+
+/** The last belay: the flake, its cord and knot, then the Munter on the master point. */
+function FlakeView({ v }: { v: Values }) {
+  const id = String(v.flake) as keyof typeof FLAKES;
+  const f = flakePlacement(Number(v.anchor), FLAKES[id]);
+  const m = munterBelay(Number(v.munter), 0.3);
+  const at = f.state.masterPoint;
+  return (
+    <>
+      <Part shape={`flakewall|${id}`} build={() => new PlaneGeometry(2.2, 2.6)} color={ROCK} hatch={false} creases={false} position={[0, -0.1, wallBehind(FLAKES[id])]} />
+      <HornShape horn={FLAKES[id]} id={`flake-${id}`} />
+      <AnchorCord state={f.state} />
+      {!at && <GripMarks grips={f.grips} />}
+      {at && Number(v.munter) > 0 && (
+        <group position={hmsAt(at)}>
+          <MunterBelay state={m.state} />
+          <GripMarks grips={m.grips} />
+        </group>
+      )}
+    </>
+  );
+}
+
+function SlungPulleyView({ v }: { v: Values }) {
+  const f = slungPulleyPlacement(Number(v.progress));
+  const { sling, pulley } = f.state;
+  return (
+    <>
+      <HornShape horn={SLUNG_BOULDER} id="boulder" />
+      <Sling points={sling.sling} across={sling.slingAcross} />
+      {pulley && <ProgressCapture state={pulley} cutaway={v.plate === "cutaway"} />}
+      <GripMarks grips={f.grips} />
     </>
   );
 }
@@ -672,6 +712,39 @@ export const SCENES: Record<string, Scene> = {
       return fit.fits ? `anchor ${f.phase} · ${fit.cord} m cord · ${Math.round(fit.angle / DEG)}° at the knot\nMunter ${munterBelay(Number(v.munter)).phase}` : `does not fit: ${fit.reason}`;
     },
     View: BelayView,
+  },
+  flake: {
+    label: "Flake belay",
+    camera: [1.4, 0.25, 3.7],
+    target: [0, -0.2, 0],
+    views: {
+      front: { camera: [0.05, -0.1, 3.9], target: [0, -0.2, 0] },
+      above: { camera: [0.7, 2.6, 1.3], target: [0, 0, 0] },
+      side: { camera: [3.6, 0.1, 0.6], target: [0, -0.2, 0] },
+      knot: { camera: [0.12, -1, 0.62], target: [0, -1.06, 0.1] },
+      belay: { camera: [0.35, -1.02, 0.95], target: [0, -1.18, 0.1] },
+      behind: { camera: [1.1, 0.9, -0.12], target: [0, 0, -0.1] },
+    },
+    controls: { anchor: range(0, 1, 1), munter: range(0, 1, 0), flake: pick(Object.keys(FLAKES)) },
+    note: (v) => {
+      const f = flakePlacement(Number(v.anchor), FLAKES[String(v.flake) as keyof typeof FLAKES]);
+      const { fit } = f.state;
+      return fit.fits ? `anchor ${f.phase} · ${fit.cord} m cord · ${Math.round(fit.angle / DEG)}° at the knot\nMunter ${munterBelay(Number(v.munter)).phase}` : `does not fit: ${fit.reason}`;
+    },
+    View: FlakeView,
+  },
+  "pulley-slung": {
+    label: "Capture, slung",
+    camera: [-0.9, 0.25, 1.9],
+    target: [0, -0.3, 0],
+    views: {
+      front: { camera: [0.05, -0.1, 1.9], target: [0, -0.3, 0] },
+      side: { camera: [-1.9, -0.1, 0.2], target: [0, -0.3, 0.1] },
+      close: { camera: [-0.36, -0.5, 0.62], target: [0, -0.68, 0.25] },
+    },
+    controls: { progress, plate: pick(["whole", "cutaway"]) },
+    note: (v) => `phase ${slungPulleyPlacement(Number(v.progress)).phase}`,
+    View: SlungPulleyView,
   },
   munter: {
     label: "Munter hitch",

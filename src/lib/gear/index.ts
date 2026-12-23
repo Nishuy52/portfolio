@@ -10,6 +10,7 @@ export * from "./placements";
 export * from "./horn";
 export * from "./chockstone";
 export * from "./flake";
+export * from "./slungPulley";
 export * from "./figureEight";
 export * from "./munter";
 export * from "./tricam";
