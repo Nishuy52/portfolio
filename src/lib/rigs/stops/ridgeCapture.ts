@@ -11,7 +11,7 @@ import { along, around, bring, fallingAway, finished, hipOf, moved, movedGrips, 
 import { eyeAt } from "./eyes";
 
 const { at: phases } = phasesOf<Exclude<CinchPulleyPhase, "open" | "rope" | "close"> | "bring" | "fetch" | "sink">([
-  ["bring", 2.6], ["pass", 4.2], ["girth", 2.6], ["cinch", 3], ["fetch", 2.6], ["clip", 4], ["lock", 1.2], ["release", 1.1], ["draw", 3.4], ["sink", 2.8], ["run", 2.4],
+  ["bring", 3], ["pass", 4.2], ["girth", 2.6], ["cinch", 3], ["fetch", 3.1], ["clip", 4], ["lock", 1.2], ["release", 1.1], ["draw", 3.8], ["sink", 2.8], ["run", 2.4],
 ]);
 
 /** How far the weight of the rope through it turns the rig towards the line, with nobody pulling. */
@@ -53,7 +53,7 @@ export function ridgeCapture(): Stop {
       ropeIn: null,
       ropeOut: null,
     };
-    if (on("bring") < 1) return moved(m, bring(hip, rock.point([0, 0, 0.3]), on("bring")));
+    if (on("bring") < 1) return moved(m, vAdd(bring(hip, rock.point([0, 0, 0.3]), on("bring")), [0, 0.12 * Math.sin(Math.PI * easeInOut(on("bring"))), 0]));
     if (!pulley || on("fetch") <= 0) return m;
     // The pulley is on the rope already: it comes up from the harness by its own locker.
     const body = rock.place(pulley.pulley), locker = rock.place(pulley.carabiner);

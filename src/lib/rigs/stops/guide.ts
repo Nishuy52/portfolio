@@ -13,8 +13,6 @@ export type GuidePhase = "hang" | "lockPlate" | "feed" | "clipRope" | "lockRope"
 
 const R = 0.00475;
 const DOWN: Vec3 = [0, -1, 0];
-/** Share of a move that goes on bringing the thing up from the harness. */
-const FETCH = 0.45;
 /** Rope gained by one pull of the brake hand, and pulls to a lap over the sling. */
 const PULL = 0.2, PER_LAP = 2;
 /** Where the brake hand waits below the lip, and how much of the second's strand is drawn. */
@@ -48,11 +46,13 @@ export interface GuideSite {
   hip: Vec3;
   /** Down the climber's sling, 0 at its carabiner, 1 at the harness. */
   sling: (t: number) => Vec3;
+  /** Share of a move that goes on bringing the thing up from the harness. */
+  fetch: number;
   /** Pulls of the brake strand. */
   pulls: number;
 }
 
-export function guidePlate({ bar, out, room, hip, sling, pulls }: GuideSite) {
+export function guidePlate({ bar, out, room, hip, sling, fetch: FETCH, pulls }: GuideSite) {
   const flat = vNorm([out[0], 0, out[2]]), side = vCross([0, 1, 0], flat);
   const upright = quatFromBasis(side, [0, 1, 0], flat);
   const narrow = carabinerBar("offset-d", "narrow").centre, wide = carabinerBar("offset-d", "wide").centre;

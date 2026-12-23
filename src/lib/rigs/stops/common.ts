@@ -6,6 +6,7 @@ import { lengths, pointsAt } from "@/lib/gear/taut";
 import type { GripPoint, Grips, PhaseSpan, Quat, Vec3 } from "@/lib/gear/types";
 import type { ItemState, Moment, Stop, StrandState } from "../model";
 import { screensOf } from "./eyes";
+import { palmsClear } from "./palms";
 
 export type Phases<P extends string> = (name: P) => number;
 
@@ -63,7 +64,7 @@ const LOOK = 1 / 400;
 /** A hold has changed when a hand is this far on, or turned this much, at once. */
 const HOP = 0.012, TURN = 0.25;
 /** The quickest a hand goes over, for each screen the page moves: metres, radians. */
-const HASTE = { along: 19, about: 55 };
+const HASTE = { along: 17, about: 55 };
 
 type Hand = "left" | "right";
 const HANDS = ["left", "right"] as const;
@@ -139,7 +140,14 @@ export function finished(stop: Stop): Stop {
     }
     return { ...m, grips };
   };
-  return { ...stop, at };
+  const palm = palmsClear(stop.id, at);
+  return {
+    ...stop,
+    at: (progress) => {
+      const m = at(progress);
+      return { ...m, grips: Object.fromEntries(HANDS.flatMap((h) => (m.grips[h] ? [[h, palm(progress, h, m.grips[h])]] : []))) };
+    },
+  };
 }
 
 /** Where the harness is when the eye is at `eye`, looking `yaw` left of -z: out of sight below. */

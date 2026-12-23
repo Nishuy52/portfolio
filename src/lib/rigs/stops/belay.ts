@@ -42,17 +42,18 @@ const BUILD = [
 ] as const;
 const GUIDE = [["hang", 2], ["lockPlate", 0.8], ["feed", 2.2], ["clipRope", 2.6], ["lockRope", 0.8], ["test", 1.6], ["take", 4.4]] as const;
 /** There the plate comes on its locker ready to lock, and fewer pulls are shown. */
-const BRISK = [["hang", 1.3], ["lockPlate", 0.2], ["feed", 1.2], ["clipRope", 1.5], ["lockRope", 0.4], ["test", 0.7], ["take", 1.4]] as const;
+const BRISK = [["hang", 2.3], ["lockPlate", 0.2], ["feed", 2], ["clipRope", 2.3], ["lockRope", 0.4], ["test", 0.7], ["take", 1.8]] as const;
 type Phase = (typeof BUILD)[number][0] | GuidePhase;
-/** A screw takes longer to go in than a cam. */
-const SCREWS: Partial<Record<Phase, number>> = { placeA: 4.4, placeB: 5.8 };
-const partsAt = (id: BelayId) => [...BUILD, ...(id === "p1-belay" ? GUIDE : BRISK)].map(([name, weight]): [Phase, number] => [name, (id === "p4-belay" && SCREWS[name]) || weight]);
+/** Less of the page there: what a hand could not do in its share of it gets more. A screw takes longer to go in than a cam. */
+const SHORT = { bring: 1.9, placeB: 5, hookA: 2.4, hookB: 2.6, cordUp: 1.5, locker: 2.3 };
+const LONGER: Partial<Record<BelayId, Partial<Record<Phase, number>>>> = { "p2-belay": SHORT, "p4-belay": { ...SHORT, placeA: 4.8, placeB: 6.6 } };
+const partsAt = (id: BelayId) => [...BUILD, ...(id === "p1-belay" ? GUIDE : BRISK)].map(([name, weight]): [Phase, number] => [name, LONGER[id]?.[name] ?? weight]);
 const phasesAt = (id: BelayId) => phasesOf<Phase>(partsAt(id)).at;
 /** When a phase begins, 0 to 1 over the stop. */
 export const startOf = (id: BelayId, name: Phase): number => phasesOf<Phase>(partsAt(id)).table.find((p) => p.name === name)!.start;
 
-/** Share of a phase that goes on bringing the thing up from the harness. */
-const FETCH = { piece: 0.2, biner: 0.42 };
+/** Share of a phase that goes on bringing the thing up from the harness: more where there is less of the page for it, for a hand is only so quick. */
+const FETCH = { piece: 0.2, biner: 0.42, locker: 0.45, plate: 0.45 }, HASTY = { piece: 0.3, biner: 0.6, locker: 0.6, plate: 0.63 };
 const R = CORDELETTE_RADIUS;
 const WIDE = carabinerBar("offset-d", "wide");
 /** The cord over the carabiner's bottom bar: this far either side, and over it. */
@@ -91,7 +92,7 @@ export function belayRig(id: BelayId): BelayRig {
   const { eye, yaw } = eyeAt(id);
   // Leaning back to look at it all, their hips stay where they are.
   const site = WALL_SITES[id], hip = hipOf(eye, yaw, 0.72, 0.12 + ("back" in site ? site.back : 0));
-  const phases = phasesAt(id);
+  const phases = phasesAt(id), fetch = id === "p1-belay" ? FETCH : HASTY;
   const { knot, inKnot } = masterKnot();
 
   // The knot is on the line from between the pieces to the harness: then each arm takes its share.
@@ -223,6 +224,7 @@ export function belayRig(id: BelayId): BelayRig {
     room,
     hip,
     sling: (t) => vLerp(full.point(wide.centre), hip, t),
+    fetch: fetch.plate,
     pulls: id === "p1-belay" ? 4 : 2,
   });
 
@@ -233,7 +235,7 @@ export function belayRig(id: BelayId): BelayRig {
     const biners = [biner(0, swings[0]), biner(1, swings[1])];
     for (const [k, name] of (["placeA", "placeB"] as const).entries()) {
       const { piece } = arms[k];
-      const [from, share] = k ? [FETCH.piece, on(name)] : [0, on(name)];
+      const [from, share] = k ? [fetch.piece, on(name)] : [0, on(name)];
       const p = piece.at(clamp((share - from) / (1 - from)), biners[k].now);
       const up = k ? share / from : on("bring");
       const off = bring(hip, p.grips.right?.position ?? piece.clip, clamp(up));
@@ -247,8 +249,8 @@ export function belayRig(id: BelayId): BelayRig {
       const t = on(k ? "hookB" : "hookA");
       if (t <= 0) continue;
       const { frame } = biners[k];
-      const { strand, gate } = hookOver("offset-d", clamp((t - FETCH.biner) / (1 - FETCH.biner)));
-      const way = vAdd(bring(hip, frame.pose.position, t / FETCH.biner), frame.turn(vSub(carabinerBar("offset-d", "narrow").centre, strand)));
+      const { strand, gate } = hookOver("offset-d", clamp((t - fetch.biner) / (1 - fetch.biner)));
+      const way = vAdd(bring(hip, frame.pose.position, t / fetch.biner), frame.turn(vSub(carabinerBar("offset-d", "narrow").centre, strand)));
       // Kept clear of what bulges until it is on.
       const near = frameAt(vAdd(frame.pose.position, way), frame.pose.orientation);
       const deep = carabinerFramePath("offset-d", 16).reduce((m, p) => Math.max(m, 0.012 - room(near.point(p))), 0);
@@ -266,7 +268,7 @@ export function belayRig(id: BelayId): BelayRig {
     const up = bring(hip, top, on("cordUp"));
     // Held up in the hand while it is tied; then it hangs by itself; then the climber draws it down.
     const two = smoothstep(0.7, 1, on("hang"));
-    const lift = (HELD + (HUNG - HELD) * easeInOut(on("locker") / 0.4)) * (1 - load);
+    const lift = (HELD + (HUNG - HELD) * easeInOut(on("locker") / (fetch.locker - 0.05))) * (1 - load);
     const overs = biners.map(({ frame }, k) => {
       const t = on(k ? "cordB" : "cordA") * 1.6 - 0.6;
       const { strand } = intoBasket(clamp(t), R);
@@ -318,10 +320,10 @@ export function belayRig(id: BelayId): BelayRig {
     }
 
     if (on("locker") <= 0) return m;
-    const { strand, gate } = hookOver("hms", clamp((on("locker") - 0.45) / 0.55));
+    const { strand, gate } = hookOver("hms", clamp((on("locker") - fetch.locker) / (1 - fetch.locker)));
     const spot = vAdd(atKnot(turned, seat, lift, two), turned.turn([0, 0, BESIDE * two]));
     const body = frameAt(vSub(spot, turned.turn(strand)), turned.pose.orientation);
-    const off = bring(hip, body.pose.position, on("locker") / 0.45);
+    const off = bring(hip, body.pose.position, on("locker") / fetch.locker);
     const here = frameAt(vAdd(body.pose.position, off), turned.pose.orientation);
     m.items.locker = { pose: here.pose, params: [gate, easeInOut(on("lock"))] };
     const length = letOut + (lanyard - letOut) * load;
