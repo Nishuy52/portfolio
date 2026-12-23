@@ -212,7 +212,12 @@ export function moving(a: Stay, b: Stay, t: number, now: Now): Held {
     const from = isTool(a) ? leaveHold(holdOf(a, eye), 1) : offHold(a, now);
     return withTool(arriveOnHold(holdOf(b, eye), from, onItsWay(span(t, off, 1))).tool, side, isTool(a) ? 0 : 1 - ease(t, 0, 0.5), "moving");
   }
-  if (isTool(a)) return withTool(mixPose(leaveHold(holdOf(a, eye), 1), offHold(b, now), ease(t, off, 1)), side, ease(t, off, 1), "moving");
+  if (isTool(a)) {
+    const u = ease(t, off, 1);
+    const tool = mixPose(leaveHold(holdOf(a, eye), 1), offHold(b, now), u);
+    tool.position.addScaledVector(a.normal, b.arc * Math.sin(Math.PI * u));
+    return withTool(tool, side, u, "moving");
+  }
   if (a.kind === "ready" || b.kind === "ready") return withTool(mixPose(offHold(a, now), offHold(b, now), easeInOut(t)), side, 1, "moving");
   const [p, q] = [staying(a, now), staying(b, now)];
   if (isWalking(a) || isWalking(b)) {
@@ -392,7 +397,11 @@ export function armNearEye(p: HandPlacement, view: Quaternion): number {
 export function armFor(h: Pick<Held, "position" | "quaternion" | "pose" | "loose"> & Partial<Pick<Held, "yields">>, side: Side, view: Quaternion, body: Quaternion): HandPlacement {
   const frame = body.clone().slerp(view, h.loose);
   const back = frame.clone().invert();
-  const p = placeHand({ position: h.position.clone().applyQuaternion(back), quaternion: back.multiply(h.quaternion) }, h.pose, side, h.yields ? { ...JOURNEY_ARM, yields: h.yields } : JOURNEY_ARM);
+  const position = h.position.clone().applyQuaternion(back);
+  // Reaching up, the shoulder opens: the arm goes past the head, not through it.
+  const up = ease(position.y, 0.15, 0.7);
+  const shoulder = JOURNEY_ARM.shoulder.clone().add(V(0.2 * up, 0, 0.1 * up));
+  const p = placeHand({ position, quaternion: back.multiply(h.quaternion) }, h.pose, side, { ...JOURNEY_ARM, shoulder, yields: h.yields ?? 0 });
   for (const q of [p.wrist, p.arm.wrist, p.arm.elbow, p.arm.shoulder, p.body]) q.applyQuaternion(frame);
   for (const q of [p.hand, p.forearm]) q.premultiply(frame);
   return p;

@@ -265,6 +265,18 @@ export function planHands(): HandsPlan {
   };
   const holds = (side: Side, h: Hold, s: number) => against(side, h, s) === null;
 
+  /** Metres of the way from `s` to `end` over which the hand is in the picture. */
+  const seen = (side: Side, h: Hold, s: number, end: number): number => {
+    const hand = h.kind === "hand" ? h.position : handOnTool(toolOnHold(h as Hold & { kind: "hook" }), side).position;
+    let metres = 0;
+    for (let q = s; q < end; q += 0.1) {
+      const j = at(q);
+      const p = hand.clone().sub(V(...j.eye)).applyQuaternion(facingOf(j, turnYaw(j)).view.invert());
+      if (p.z < 0 && Math.abs(p.x) < -p.z * 0.75 && Math.abs(p.y) < -p.z * 0.48) metres += 0.1;
+    }
+    return metres;
+  };
+
   /** Up to where it serves, from `s`. */
   const lasts = (side: Side, h: Hold, s: number, end: number): number => {
     let q = s;
@@ -323,7 +335,7 @@ export function planHands(): HandsPlan {
       for (const { h, end: e } of ranked) {
         const serves = latest(e) - end;
         if (serves < 0.1) continue;
-        const score = Math.min(serves, 1) + h.worth - (last.kind !== idle && last.position.distanceTo(h.position) < 0.12 ? 1 : 0);
+        const score = Math.min(serves, 1) + 0.9 * Math.min(1, seen(side, h, end, e)) + h.worth - (last.kind !== idle && last.position.distanceTo(h.position) < 0.12 ? 1 : 0);
         able.push({ h, end: e, score });
       }
       // The best there is a clear way to.
@@ -450,8 +462,8 @@ function arcFor(side: Side, from: Stay, to: Stay, at: (s: number) => Journey): {
     }
     if (deep < least - 0.002) [best, least] = [arc, deep];
     if (deep < 0.004) break;
-    // A tool has its own way there and back.
-    if (from.kind === "hook" || from.kind === "stick" || to.kind === "hook" || to.kind === "stick") break;
+    // A tool has its own way to a hold.
+    if (to.kind === "hook" || to.kind === "stick") break;
   }
   return { arc: best, deep: least };
 }
