@@ -17,7 +17,7 @@ vi.setConfig({ testTimeout: 120_000 });
 
 const HANDS = ["left", "right"] as const;
 /** Anyone leans a little further into a move than the arm alone allows for: the hands do the same on the way. */
-const LEAN = 0.115;
+const LEAN = 0.1;
 /** Metres a hand may go, and degrees it may turn, for a hundredth of a screen of scroll. */
 const QUICKEST = 0.33, SPIN = 90;
 

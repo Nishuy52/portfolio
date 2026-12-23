@@ -116,7 +116,7 @@ const NEAR: readonly Vec3[] = [0, 1, 2].flatMap((i) => [-1, 1].map((d): Vec3 => 
 /** A glove may press on the rock by this. */
 const TOUCH = 0.008;
 /** Looks at a stop, and over how many the turn is spread. */
-const LOOKS = 180, SPREAD = 8;
+const LOOKS = 180, SPREAD = 5;
 
 const turn = (r: Vec3): Quat => {
   const a = Math.hypot(...r);
@@ -150,7 +150,7 @@ export function palmsClear(id: StopId, at: (progress: number) => Moment): (progr
       q.copy(b.at).applyQuaternion(lie).add(wrist);
       deep = Math.max(deep, deepAt(q.x, q.y, q.z) + b.r);
     }
-    for (const k of [0.05, 0.12, 0.19, 0.26, 0.33]) {
+    for (const k of [0.05, 0.12, 0.19, 0.26]) {
       q.set(0, -k, 0).applyQuaternion(fore).add(wrist);
       deep = Math.max(deep, deepAt(q.x, q.y, q.z) + 0.034);
     }
