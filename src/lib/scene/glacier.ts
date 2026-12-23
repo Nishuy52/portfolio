@@ -8,7 +8,7 @@
  */
 
 import { addBlockInk } from "./blockInk";
-import { type Face, TOP_OUT, WALL_BREAK } from "./face";
+import { BOLT_AT, type Face, TOP_OUT, WALL_BREAK } from "./face";
 import { SCRAMBLE, recede, rockAt, snowHeightAt } from "./massif";
 import { type Vec3, clamp01, lerp, normalize3, smoothstep } from "./math";
 import { hash01, makeNoise2D, ridged } from "./noise";
@@ -76,6 +76,9 @@ const rockyFor = (x: number) => 1.35 + 0.6 * n2(x * 0.7, 3.5) + smoothstep(4, 20
 /** The snow ends in a rounded bank, this high. */
 const BANK = 0.34;
 
+/** The top of the wall, uneven. */
+const brimAt = (x: number) => TOP_OUT + 0.03 + 0.09 * (1 + n2(x * 1.7, 21.5));
+
 /** The rock rounds back over the edge within this distance. */
 const roundsOver = (x: number) => 0.42 + 0.2 * n2(x * 0.9, 12.5);
 
@@ -103,7 +106,7 @@ export function createGlacierGround(face: Face) {
     const level = lerp(Math.min(ledge, snow - 0.4 * BANK), snow, smoothstep(0.92, 1.75, t + drift(x, d)));
     const round = clamp01(behind / roundsOver(x));
     // Far to the left the edge goes down with the ice.
-    return lerp(Math.min(TOP_OUT - 0.04, snow + 1.5), level, Math.sqrt(1 - (1 - round) ** 2));
+    return lerp(Math.min(brimAt(x), snow + 1.5), level, Math.sqrt(1 - (1 - round) ** 2));
   };
   /** Snow lies here (> 0) or rock shows: banked against the ledge behind,
    *  and drifted into its corners. */
@@ -170,6 +173,15 @@ const SAGGING: readonly Crevasse[] = [
 
 /** Rows of the cliff under the edge, from its foot up. */
 const CLIFF = { rows: 12, depth: 34 } as const;
+/** So many of them, from the top, are the broken edge over the climbed wall. */
+const LIP_ROWS = 3;
+/** How far down a block of that edge reaches. Short over the bolt. */
+function lipDrop(x: number): number {
+  const at = x * 1.35 + 0.4;
+  const block = Math.floor(at);
+  const low = 0.07 + 0.42 * hash01(block, 61, SEED) ** 1.4 + 0.1 * (hash01(block, 62, SEED) - 0.5) * (at - block);
+  return lerp(Math.min(low, 0.08), low, smoothstep(0.3, 0.6, Math.abs(x - BOLT_AT["simul-glacier"].u)));
+}
 /** Crevasses go down this far before it is dark. */
 const DEEP = 4.6;
 
@@ -184,6 +196,17 @@ export function drawGlacier(face: Face, detail: number): Drawing {
   const xs = [...spreadAxis(0.3 * detail, 11, 120, 1.09).filter((x) => Math.abs(x) > 3.6), ...near].sort((p, q) => p - q);
   /* The cliff below the edge, to either side of the climbed wall. */
   const cliff = (x: number, h: number): Vec3 => {
+    const far = beside(x, h);
+    const near = 1 - smoothstep(2.6, 3.4, Math.abs(x));
+    if (near === 0) return far;
+    // On the climbed wall the edge breaks off in blocks, some lower than
+    // others, and then turns in behind the wall.
+    const k = (1 - h) * CLIFF.rows;
+    const v = brimAt(x) - lipDrop(x) * Math.min(1, (k - 1) / (LIP_ROWS - 1));
+    const on: Vec3 = k <= LIP_ROWS ? [x, v, face.hullHeightAt(x, Math.min(v, TOP_OUT - 0.02)) + 0.06] : [x, v - 0.3 * (k - LIP_ROWS), -0.7];
+    return on.map((q, i) => lerp(far[i], q, near)) as Vec3;
+  };
+  const beside = (x: number, h: number): Vec3 => {
     const down = CLIFF.depth * (1 - h);
     const clear = smoothstep(2.6, 3.6, Math.abs(x));
     const ribs = 1 - ridged(n1, x * 0.16, down * 0.02 + 4, 2);
@@ -273,6 +296,24 @@ export function drawGlacier(face: Face, detail: number): Drawing {
     const at = acrossOf(c, x, d);
     return at.share < 1 && Math.abs(at.across) < openAt(c, at.along / c.half) + margin;
   })());
+
+  /* The broken edge over the climbed wall: its underside, and the joints
+     between its blocks, which run on over the top. */
+  const onLip = (x: number, k: number): Vec3 => {
+    const [px, y, z] = sheet.at(indexIn(xs, x), CLIFF.rows - k);
+    return [px, y, z + 0.008];
+  };
+  const rim = xs.filter((x) => Math.abs(x) < 2.7);
+  b.add(rim.map((x) => onLip(x, LIP_ROWS)), [0, -0.3, 1], { width: rim.map((x, i) => 0.014 + 0.016 * hash01(i, 63, SEED) * smoothstep(2.7, 2.2, Math.abs(x))), alpha: 0.95 });
+  for (let i = 1; i < rim.length - 1; i++) {
+    const step = lipDrop(rim[i + 1]) - lipDrop(rim[i]);
+    if (Math.abs(step) > 0.05) {
+      const x = rim[i] + 0.02 * (hash01(i, 64, SEED) - 0.5);
+      b.add([...[3, 2, 1].map((k) => onLip(x, k)), ...[0.12, 0.3, 0.5].map((q) => lay(x + 0.12 * q, edgeAt(x) + q, 0.012))], [0, 0.4, 1], { width: 0.016, alpha: 0.9 });
+    }
+    // Shade under the edge.
+    if (i % 2) b.add([LIP_ROWS, LIP_ROWS - 0.9 * hash01(i, 65, SEED) - 0.3].map((k) => onLip(rim[i], k)), [0, 0, 1], { width: 0.008, rank: hash01(i, 66, SEED), alpha: 0.7 });
+  }
 
   /* Joints and shading on the rock of the edge, and of the cliff. */
   addBlockInk(b, {

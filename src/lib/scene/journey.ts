@@ -66,7 +66,7 @@ export interface Journey {
   /** At a stop with a card, the work is moved over to one side of the view:
    *  1 = right, -1 = left. */
   work: number;
-  /** Where the second is along the ridge (`secondPoseAt`); null until the
+  /** Where the second is along the ridge (`SECOND_WAY`, metres); null until the
    *  view pulls back. */
   second: number | null;
   ground: Ground;

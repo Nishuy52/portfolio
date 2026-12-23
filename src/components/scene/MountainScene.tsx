@@ -22,6 +22,7 @@ import {
 import { groundInView } from "@/lib/scene/inView";
 import { DEFAULT_LAYOUT, segmentAt } from "@/lib/scene/route";
 import { turnBy } from "@/lib/scene/math";
+import { SECOND_PATH, SECOND_WAY } from "@/lib/scene/placements";
 import { measurePage } from "@/lib/scene/measurePage";
 import { scenePaletteAt } from "@/lib/scene/scenePalette";
 import { type SceneConfig, createFrameMonitor, lowerDpr } from "@/lib/scene/sceneMode";
@@ -181,6 +182,7 @@ function Journey({
   const stageBreakRef = useRef<Mesh>(null);
   const groundBreakRef = useRef<Mesh>(null);
   const standRef = useRef<Group>(null);
+  const secondRef = useRef<Group>(null);
   const closeUpRef = useRef<CloseUp>(null);
   const figureOpacity = useRef(1);
   // Mutable per-frame state, never React state.
@@ -355,6 +357,13 @@ function Journey({
     stand.position.set(...pose.climberAt).sub(offset.set(...turnBy(pose.climberFacing, pose.climberAt)));
     stand.rotation.y = pose.climberFacing;
     closeUpRef.current?.show(pose, journey.frame === "end" ? "belay" : "reach");
+    const second = secondRef.current!;
+    second.visible = journey.second !== null;
+    if (journey.second !== null) {
+      const { position, heading } = SECOND_PATH.at(journey.second - SECOND_WAY.from);
+      second.position.set(...position);
+      second.rotation.y = heading;
+    }
 
     const tod = getTimeOfDay();
     applyPalette(uniforms, scenePaletteAt(tod), skyColorAt(tod), sunFor(tod, s.firstPerson, width, height));
@@ -399,6 +408,9 @@ function Journey({
         <group ref={standRef} name="climber-stand">
           {groundWanted && <ClimberCloseUp ref={closeUpRef} draftsman={draftsman} uniforms={uniforms} outlinePx={outlinePx} />}
         </group>
+        {/* Whoever follows on the rope stands here, facing -z, feet at the
+            origin. Seen only while the view pulls back from the last belay. */}
+        <group ref={secondRef} name="second" visible={false} />
         {stage}
         <group ref={rigRef} name="first-person-rig">
           {rig}

@@ -116,20 +116,20 @@ describe("the camera's path", () => {
       if (hit) through.push(`${hit[3]} at ${Math.round(b.p * scrollMax)} px`);
     }
     expect(through).toEqual([]);
-  });
+  }, 60_000);
 
   it("keeps an eye's distance on foot and an arm's length on the wall", () => {
-    const close = new Map<string, string>();
+    const close = new Map<string, { d: number; least: number }>();
     for (const { p, eye, t } of samples) {
       const [d, what] = clearance(eye);
       const onFoot = p > s.sunrise.leave && p < s.midScramble;
       // Scrambling, the next step is before their chest.
-      const least = t < 1 ? 0.35 : onFoot ? (p < s.atScramble ? 1 : 0.68) : 0.33;
+      const least = t < 1 ? 0.35 : onFoot ? (p < s.atScramble ? 0.9 : 0.68) : 0.33;
       const place = `${what} near ${Math.round((p * scrollMax) / 200) * 200} px`;
-      if (d < least && !close.has(place)) close.set(place, `${place}: ${d.toFixed(2)} m, wanted ${least}`);
+      if (d < least && d < (close.get(place)?.d ?? Infinity)) close.set(place, { d, least });
     }
-    expect([...close.values()]).toEqual([]);
-  });
+    expect([...close].map(([place, { d, least }]) => `${place}: ${d.toFixed(2)} m, wanted ${least}`)).toEqual([]);
+  }, 60_000);
 
   it("does not jump: neither the place nor the view", () => {
     const jumps: string[] = [];

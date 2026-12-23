@@ -136,7 +136,7 @@ while one is read its scale is exactly 1.
   (`siteFeatures`); `isStop` is the one place that says which "On lead" cards are read while a
   piece goes in. `captureBoulder()` and `belayFlake()` give the slung rocks in the gear
   library's form with their place; `captureRope()`, `ropePast()`, `ropeToSecond()` the ropes;
-  `SECOND_PATH` the way the second climbs.
+  `SECOND_PATH` the way the second climbs; `<group name="second">` moves along it.
 - `scheduleOf(layout).placements`: the scroll kept for each stop. `clearForWork()`: the part of
   the frame a card there leaves free.
 - `MountainScene` props `stage` (face metres) and `rig` (origin at the eye, -z ahead).
