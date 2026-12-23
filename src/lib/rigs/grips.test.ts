@@ -16,6 +16,8 @@ import { LAYOUT, RANGES, screensOf } from "./stops/eyes";
 vi.setConfig({ testTimeout: 120_000 });
 
 const HANDS = ["left", "right"] as const;
+/** The arm as the hands have it in the journey. */
+const ARM = { ...DEFAULT_ARM, upperArm: 0.33, forearm: 0.3, pole: new Vector3(0.62, -0.5, 0.1) };
 /** Anyone leans a little further into a move than the arm alone allows for: the hands do the same on the way. */
 const LEAN = 0.1;
 /** Metres a hand may go, and degrees it may turn, for a hundredth of a screen of scroll. */
@@ -42,7 +44,7 @@ describe.each(RANGES)("hands at $id", ({ id, from, to }) => {
         if (!g) continue;
         const t = fromGripPoint(g, { side });
         const at = { position: t.position.sub(new Vector3(...j.eye)).applyQuaternion(view), quaternion: view.clone().multiply(t.quaternion) };
-        const h = placeHand({ ...at, pose: t.pose }, undefined, side, DEFAULT_ARM);
+        const h = placeHand({ ...at, pose: t.pose }, undefined, side, ARM);
         const missing = h.arm.reached ? 0 : wristForGrip({ position: at.position, quaternion: h.hand }, getPose(t.pose), side).distanceTo(h.wrist);
         if (missing > LEAN && missing > (worst[side] ?? 0)) {
           worst[side] = missing;
