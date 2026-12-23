@@ -735,12 +735,12 @@ export const SCENES: Record<string, Scene> = {
   },
   "pulley-slung": {
     label: "Capture, slung",
-    camera: [-0.9, 0.25, 1.9],
-    target: [0, -0.3, 0],
+    camera: [-1, 0, 2.2],
+    target: [0, -0.38, 0],
     views: {
       front: { camera: [0.05, -0.1, 1.9], target: [0, -0.3, 0] },
-      side: { camera: [-1.9, -0.1, 0.2], target: [0, -0.3, 0.1] },
-      close: { camera: [-0.36, -0.5, 0.62], target: [0, -0.68, 0.25] },
+      side: { camera: [-2.3, -0.2, 0.3], target: [0, -0.38, 0.1] },
+      close: { camera: [-0.36, -0.5, 0.62], target: [0, -0.76, 0.25] },
     },
     controls: { progress, plate: pick(["whole", "cutaway"]) },
     note: (v) => `phase ${slungPulleyPlacement(Number(v.progress)).phase}`,

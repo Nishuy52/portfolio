@@ -172,7 +172,7 @@ export function chockstonePlacement(progress: number, stone: Chockstone = CHOCKS
     const offer = easeInOut(at("offer")), thread = at("thread"), gather = easeInOut(at("gather")), tie = at("tie"), tension = easeInOut(at("tension"));
     const rock = chockstoneRock(stone);
     const slack = (1 - tension) * (stone.gap > 0.03 ? 0.012 : 0.004);
-    const strands = rig.strands.map((taut, k) => {
+    const strands = rig.strands.map((taut) => {
       const s = lengths(taut), total = s[s.length - 1];
       const fractions = s.map((l) => l / total);
       // Threading: the leading end runs along the finished line, a little off the rock; the rest hangs in front.

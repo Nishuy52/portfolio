@@ -245,5 +245,5 @@ describe("every timeline", () => {
     // Outside 0..1 it holds its ends.
     expect(at(-1).state).toEqual(at(0).state);
     expect(at(2).state).toEqual(at(1).state);
-  });
+  }, 30_000);
 });

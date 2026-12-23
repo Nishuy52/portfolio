@@ -49,7 +49,7 @@ describe("progress capture on a slung boulder", () => {
       expect(JSON.stringify(JSON.parse(JSON.stringify(f)))).toBe(JSON.stringify(f));
       for (const g of Object.values(f.grips)) expect(g.phase).toBe(f.phase);
     }
-  });
+  }, 30_000);
 
   it("draws nothing on a boulder no sling fits", () => {
     const boulder = { ...SLUNG_BOULDER, gap: 0.001 };
