@@ -11,11 +11,9 @@ import { FIGURE_LIMBS, climbPose, mixPose, standPose, walkPose } from "@/lib/sce
 import type { Trail } from "@/lib/scene/trail";
 import { type SceneUniforms, createFigureMaterial } from "./materials";
 
-/** Height in world units: the same as the climber seen from close by. */
+/** Height in world units: true to scale at any distance (SPEC §18.14), the
+ *  same as the climber seen from close by. */
 const REAL_SIZE = CLIMBER_HEIGHT * STAGE_SCALE;
-/** From afar the figure is drawn larger than life, at this fraction of the
- *  viewing distance: about 30px on a laptop screen. */
-const MAP_SIZE = 0.0175;
 /** World units per walking / climbing cycle: slower than life, so the steps
  *  read while scrolling. */
 const STRIDE = 5.5;
@@ -31,8 +29,7 @@ function poseFigure(material: ShaderMaterial, camera: Camera, trail: Trail, opac
   here.set(...trail.at(j.trail));
   ahead.set(...trail.at(j.trail + 0.02)).sub(here);
   right.setFromMatrixColumn(camera.matrixWorld, 0);
-  const distance = camera.position.distanceTo(here);
-  u.uSize.value = Math.max(REAL_SIZE, distance * MAP_SIZE);
+  u.uSize.value = REAL_SIZE;
   u.uOrigin.value.copy(here);
   u.uUp.value.set(0, 1, 0);
   // The figure faces the way it is going.
