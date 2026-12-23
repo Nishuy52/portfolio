@@ -13,7 +13,9 @@ import type { StopId } from "./contract";
 
 /** A rigid thing. Those that move in themselves name what moves: see articulate.ts. */
 export type ItemSpec =
-  | { kind: "nut" | "cam" | "hex" | "tricam" | "ice-screw"; size: string }
+  | { kind: "nut" | "hex" | "tricam" | "ice-screw"; size: string }
+  /** `stem`: angle of the stem out from straight down, so that its sling hangs plumb. */
+  | { kind: "cam"; size: string; stem: number }
   | { kind: "carabiner"; biner: CarabinerKind; gate: GateKind; color?: string; gateColor?: string }
   /** `extend` 0 tripled, 1 the full sling. */
   | { kind: "sport-draw" }
@@ -23,7 +25,7 @@ export type ItemSpec =
   | { kind: "stitch"; length: number };
 
 /** What a strand is made of: section and colour are the renderer's. */
-export type StrandLook = "rope" | "cord" | "dyneema" | "dyneema-spare" | "hex-cord" | "hex-tack" | "tricam-strap" | "tricam-eye";
+export type StrandLook = "rope" | "cord" | "dyneema" | "dogbone" | "keeper" | "hex-cord" | "hex-tack" | "tricam-strap" | "tricam-eye";
 export interface StrandSpec {
   look: StrandLook;
   closed?: boolean;

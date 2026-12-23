@@ -12,7 +12,7 @@ export function PieceAtRest({ spec }: { spec: ItemSpec }) {
     case "nut":
       return <Nut size={spec.size} />;
     case "cam":
-      return <Cam size={spec.size} lobeAngle={a} />;
+      return <Cam size={spec.size} lobeAngle={a} stemTilt={spec.stem} />;
     case "hex":
       return <HexHead size={spec.size} />;
     case "tricam":

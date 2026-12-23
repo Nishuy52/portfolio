@@ -78,7 +78,7 @@ export function flakeHorn({ width, depth, height, gap, lean = 0, root = 0.85 * h
 /** Cord lengths to choose from, metres, before tying. */
 export const FLAKE_CORDS = [6, 7, 8, 8.5, 10] as const;
 /** What the double fisherman's that joins the loop uses. */
-const JOIN = 0.45;
+export const JOIN = 0.45;
 const R = CORDELETTE_RADIUS;
 const LIFT = R + 0.0008;
 const LANE = R * 1.03;
@@ -101,7 +101,7 @@ interface Rig {
 }
 
 const knots: { knot: FigureEight; inKnot: number[] }[] = [];
-function masterKnot() {
+export function masterKnot() {
   if (!knots[0]) {
     const knot = figureEight(R, carabinerBar("hms", "narrow").half);
     knots[0] = { knot, inKnot: knot.strands.map(pathLength) };
@@ -168,7 +168,7 @@ export interface FlakeState {
  * A strand of the knot when `f` of it has been tied: the finished line that
  * far, and `rest` more hanging from there as one side of a bight.
  */
-function partTied(path: readonly Vec3[], f: number, foot: Vec3, rest: number): Vec3[] {
+export function partTied(path: readonly Vec3[], f: number, foot: Vec3, rest: number): Vec3[] {
   if (f >= 1) return [...path];
   const n = path.length;
   const tied = f > 0 ? pointsAt(path, Array.from({ length: n }, (_, i) => Math.min(1, i / (n - 1)) * f)) : [];

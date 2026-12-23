@@ -15,6 +15,11 @@ type File = { HEAD: StopFile; DATA: string };
 export const BAKED: Partial<Record<StopId, () => Promise<File>>> = {
   "simul-ridge": () => import("./baked/simul-ridge"),
   "last-belay": () => import("./baked/last-belay"),
+  "p1-protection": () => import("./baked/p1-protection"),
+  "p2-protection": () => import("./baked/p2-protection"),
+  "p3-protection": () => import("./baked/p3-protection"),
+  "p4-protection": () => import("./baked/p4-protection"),
+  "p5-protection": () => import("./baked/p5-protection"),
 };
 
 async function inflate(text: string): Promise<Uint8Array> {
