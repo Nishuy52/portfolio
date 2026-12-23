@@ -28,7 +28,7 @@ import { EYE_HEIGHT, GLACIER_WAY, READING_DISTANCE, cardStand } from "./glacier"
 import { BELAY_AT, RIDGE_HEADING, RIDGE_WAY, SCRAMBLE, SUMMIT, crestX, fromRidge, wayHeightAt } from "./massif";
 import { type Vec3, clamp, clamp01, lerp, lerp3, normalize3, progressIn, smoothstep, turnBy } from "./math";
 import { BELAY_FLAKE } from "./ridge";
-import { type RidgeSite, WALL_SITES, type WallSiteId, crestHeightAt, SECOND_WAY, gazeAt, isStop, leadSide, ridgePlan } from "./placements";
+import { type RidgeSite, WALL_SITES, type WallSiteId, crestHeightAt, SECOND_WAY, gazeAt, glanceOf, isStop, leadSide, ridgePlan, wallSite } from "./placements";
 import { type RouteLayout, SEGMENT_IDS, type SegmentId, layoutFromBoxes } from "./route";
 import { type Knot, along, createTrack } from "./track";
 import { type Trail, keyOf } from "./trail";
@@ -152,7 +152,7 @@ export function scheduleOf(layout: RouteLayout): Schedule {
   // Between two cards of the climb: the belay at the top of one pitch, then
   // the first piece on the next.
   const upTo = (belay: WallSiteId, a: number, piece: WallSiteId, b: number) => {
-    const [b0, b1, p0, p1] = split(a, b, 0.17, 0.44, 0.57, 0.91);
+    const [b0, b1, p0, p1] = split(a, b, 0.13, 0.47, 0.58, 0.92);
     place(belay, b0, b1);
     place(piece, p0, p1);
   };
@@ -254,14 +254,19 @@ function plan(layout: RouteLayout) {
   const rise = (id: WallSiteId) => at(id, (w) => onStage([0, w.eyeV, 0])[1], 0.03);
   /** At arm's length from the wall, except while looking out at a card. */
   const across = (id: WallSiteId) => at(id, (w) => w.u + 0.14);
-  const work = (id: WallSiteId, wall = 0): Knot[] => at(id, () => wall + WORK_DISTANCE);
+  const work = (id: WallSiteId, wall = 0): Knot[] => at(id, () => wall + WORK_DISTANCE + (wallSite(id).back ?? 0));
   const card = (w: CardWindow, wall = 0): Knot[] => [
     [w.out, wall + lerp(WORK_DISTANCE, near, 0.12)],
     [w.read, wall + near],
     [w.leave, wall + near],
     [w.back, wall + lerp(WORK_DISTANCE, near, 0.12)],
   ];
-  const gaze = (id: WallSiteId) => at(id, (w) => Math.atan2(w.v - w.eyeV, WORK_DISTANCE));
+  /** The tilt during a stop. */
+  const glance = (id: PlacementRange["id"], steady: number): Knot[] => {
+    const { from, to } = spot(id);
+    return (glanceOf(id) ?? [[0, steady], [1, steady]]).map(([share, pitch]) => [lerp(from, to, share), pitch]);
+  };
+  const gaze = (id: WallSiteId) => glance(id, Math.atan2(WALL_SITES[id].v - WALL_SITES[id].eyeV, WORK_DISTANCE));
 
   const y = createTrack([
     [s.flyIn[1], CLIMBER_EYE],
@@ -278,7 +283,7 @@ function plan(layout: RouteLayout) {
     [lip1[1], snowEye(-start)],
     [s.atUpperWall, snowEye(-far - UPPER_STANCE)],
     ...rise("p4-protection"),
-    ...pitch(c.p4, up + 22.6),
+    ...pitch(c.p4, up + 23.2),
     ...rise("p4-belay"),
     ...rise("p5-protection"),
     ...pitch(c.p5, up + 28.2),
@@ -324,7 +329,8 @@ function plan(layout: RouteLayout) {
     }),
     [spot("last-belay").from, BELAY_AT],
   ]);
-  const out = (w: CardWindow, facing: number): Knot[] => [[w.out, facing], [w.read, PITCH.out], [w.leave, PITCH.out], [w.back, facing]];
+  // Straight up from the work to the valley.
+  const out = (w: CardWindow): Knot[] => [[w.read, PITCH.out], [w.leave, PITCH.out], [w.back, PITCH.wall]];
   // Beside the crest the climber crouches and turns to the rock.
   const sites = [crest.capture, ...crest.sites].map((q) => {
     const gaze = gazeAt(q);
@@ -360,13 +366,13 @@ function plan(layout: RouteLayout) {
   const tilt = createTrack([
     [s.flyIn[1], PITCH.wall],
     ...gaze("p1-protection"),
-    ...out(c.p1, PITCH.wall),
+    ...out(c.p1),
     ...gaze("p1-belay"),
     ...gaze("p2-protection"),
-    ...out(c.p2, PITCH.wall),
+    ...out(c.p2),
     ...gaze("p2-belay"),
     ...gaze("p3-protection"),
-    ...out(c.p3, PITCH.wall),
+    ...out(c.p3),
     ...gaze("simul-glacier"),
     [mid(lip1), PITCH.lip],
     [s.sunrise.read, PITCH.sunrise],
@@ -376,15 +382,14 @@ function plan(layout: RouteLayout) {
     [s.atScramble, PITCH.scramble],
     [s.atUpperWall, PITCH.foot],
     ...gaze("p4-protection"),
-    ...out(c.p4, PITCH.wall),
+    ...out(c.p4),
     ...gaze("p4-belay"),
     ...gaze("p5-protection"),
-    ...out(c.p5, PITCH.wall),
+    ...out(c.p5),
     [mid(lip2), 0.4 * PITCH.lip],
     [s.turned, PITCH.crest],
-    ...turns.flatMap(({ from, to, pitch, before, after }): Knot[] => [[from - before, PITCH.crest], [from, pitch], [to, pitch], [to + after, PITCH.crest]]),
-    [spot("last-belay").from, PITCH.belay],
-    [s.lookUp[0], PITCH.belay],
+    ...turns.flatMap(({ id, from, to, pitch, before, after }): Knot[] => [[from - before, PITCH.crest], ...glance(id, pitch), [to + after, PITCH.crest]]),
+    ...glance("last-belay", PITCH.belay),
     [s.lookUp[1], PITCH.summit],
   ]);
   const facing = (id: CardSegment) => (CARD_SIDE[id] === "left" ? 1 : -1);
@@ -819,8 +824,12 @@ function besideWork(j: Journey, { side, reading }: CardStand, site: RidgeSite, v
   const [px, py] = [view.width / 2 / lens.across, view.height / 2 / lens.up];
   const shift = (work: number) => WORK_SHIFT * work * (view.width / 2);
   const gaze = gazeAt(site);
+  // It stays put in the view as the climber glances down from one hand to
+  // the other, and is left behind where that ended.
+  const tilts = (glanceOf(site.id) ?? [[0, gaze.pitch]]).map(([, pitch]) => pitch);
+  const pitch = from < -1e-6 ? tilts[0] : from > 1e-6 ? tilts[tilts.length - 1] : clamp(j.pitch, Math.min(...tilts), Math.max(...tilts));
   const eye = ridgeEye(site.eyeAt, gaze.lean, RIDGE_EYE - gaze.eye);
-  const local = tilted(gaze.pitch, [((spot.x - shift(-side)) / px) * reading, (-spot.y / py) * reading, -reading]);
+  const local = tilted(pitch, [((spot.x - shift(-side)) / px) * reading, (-spot.y / py) * reading, -reading]);
   const place = turnBy(RIDGE_HEADING + gaze.aside, local).map((v, i) => eye[i] + v - j.eye[i]) as Vec3;
   const [x, y, z] = tilted(-j.pitch, turnBy(-(j.heading + j.aside), place));
   if (z > -0.25 * reading) return { x: 0, y: 0, scale: 0, opacity: 0 };
