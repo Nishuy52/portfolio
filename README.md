@@ -146,7 +146,9 @@ while one is read its scale is exactly 1.
 `components/scene/mounts.tsx` is where the rigs (`lib/rigs/contract.ts`) and the hands come
 into the scene. `GearPass` draws them after everything else in the same depth, so ordinary
 opaque meshes work there: rigs in stage metres, hands in a group with its origin at the eye,
-not turned. `leaderRope.ts` is the rope between the rigs, pulled tight over the rock
+not turned. Each one stays hidden until its shaders are compiled, and a rig is built a piece a
+frame, so nothing stops the scroll. Vertex attributes are floats: Windows compiles the shader
+again at the first draw for integers. `leaderRope.ts` is the rope between the rigs, pulled tight over the rock
 (`tautRope.ts`); it ends exactly at each rig's `ropeIn` and `ropeOut`.
 
 **People.** `party.ts`: leader and belayer at the foot, the leader alone at the last belay.
