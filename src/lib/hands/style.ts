@@ -14,7 +14,7 @@
  */
 
 import { BackSide, Color, Float32BufferAttribute, FrontSide, ShaderMaterial, type Side, Vector3 } from "three";
-import type { HandQuality } from "./geometry";
+import { type HandQuality, TO_ELBOW } from "./geometry";
 
 export interface HandPalette {
   /** Glove shell (back of the hand and fingers). */
@@ -317,6 +317,16 @@ void main() {
     float long_ = smoothstep(0.35, 0.6, 0.5 + 0.28 * sin(around * 23.0 + s * 41.0) + 0.22 * sin(s * 77.0 - around * 31.0));
     ink = max(ink, inkLine(fold + 0.8, 1.2 + wob, fwLine.z) * long_ * gap * 0.85 * uQuality * step(0.05, s));
     base = mix(base, base * 0.8, valley * long_);
+    // Where the arm bends the cloth bunches: creases that run in from the
+    // inside of the elbow and die out round the arm.
+    float bunch = 0.0;
+    for (int i = -2; i <= 2; i++) {
+      float k = float(i);
+      // Fanned: close together inside the bend, apart round the back.
+      float at = s - ${TO_ELBOW.toFixed(3)} - k * (0.011 + 0.03 * (0.5 - onBack)) + 0.003 * sin(around * 25.0 + k * 2.4);
+      bunch = max(bunch, inkLine(at, 1.6 + wob - 0.3 * abs(k), fwLine.y) * smoothstep(0.1 + 0.06 * abs(k), 0.2 + 0.06 * abs(k), onBack));
+    }
+    ink = max(ink, bunch * gap * 0.9);
   }
 
   float ndl = dot(n, uLightDir);

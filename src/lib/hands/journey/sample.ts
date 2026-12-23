@@ -251,7 +251,7 @@ const TO_GEAR: Record<Side, readonly [number, number]> = { right: [0.09, 0.035],
 /** The plan keeps both hands still this far either side of a stop. */
 export const STOP_REACH = 0.15;
 /** Share of the stop over which a hand goes over to gear, or comes back. */
-const HAND_OVER = 0.1;
+const HAND_OVER = 0.13;
 /** The fingers change over three times this, either side. */
 const FINGERS = 0.007;
 /** ... and the wrist turns over six times this. */

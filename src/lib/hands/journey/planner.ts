@@ -252,7 +252,7 @@ export function planHands(): HandsPlan {
     // Near its longest the arm is no use for climbing; nor folded up.
     const home = JOURNEY_ARM.shoulder.clone().setX(signOf(side) * JOURNEY_ARM.shoulder.x).applyQuaternion(body);
     const far = home.distanceTo(p.wrist);
-    if (far > JOURNEY_ARM.upperArm + JOURNEY_ARM.forearm + JOURNEY_ARM.lean - 0.05) return "far";
+    if (far > JOURNEY_ARM.upperArm + JOURNEY_ARM.forearm + JOURNEY_ARM.lean - 0.09) return "far";
     if (far < 0.24) return "folded";
     // Arms do not cross, nor hang on to what is behind.
     const inBody = position.clone().applyQuaternion(body.clone().invert());

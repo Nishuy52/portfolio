@@ -56,9 +56,9 @@ export interface ArmSpec {
 
 export const DEFAULT_ARM: ArmSpec = {
   shoulder: new Vector3(0.19, -0.24, 0.1),
-  upperArm: 0.3,
-  forearm: 0.27,
-  pole: new Vector3(0.42, -0.6, 0.1),
+  upperArm: 0.33,
+  forearm: 0.3,
+  pole: new Vector3(0.62, -0.5, 0.1),
   lean: 0.3,
 };
 
