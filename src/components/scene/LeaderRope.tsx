@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useLayoutEffect, useRef } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import { Frustum, type Group, MathUtils, Matrix4, type Mesh, Sphere } from "three";
 import { GEAR_COLORS, type LiveTube, outlineMaterial, sweepLiveTube, toonMaterial } from "@/lib/gear/style";
@@ -38,14 +38,16 @@ export function LeaderRope({ lively }: { lively: boolean }) {
   /** Rigs that are done do not change. */
   const done = useRef(new Map<StopId, RigFrame>());
   const sway = useRef({ off: [0, 0], speed: [0, 0], knot: null as Vec3 | null });
-  useEffect(() => {
+  useLayoutEffect(() => {
     const kept = runs.current;
-    // Something to compile the shaders for, before the rope is seen
-    // (GearPass): they depend on what the geometry has.
-    const tube = sweepLiveTube(null, [[0, 0, 0], [0, 0.1, 0]], TUBE);
-    kept[0] = { tube, key: "" };
-    for (const mesh of group.current!.children[0].children as Mesh[]) mesh.geometry = tube.geometry;
-    return () => kept.splice(0).forEach((r) => r.tube?.geometry.dispose());
+    // Something to compile the shaders for, before the rope is seen (Ready
+    // in GearPass): they depend on what the geometry has.
+    const { geometry } = sweepLiveTube(null, [[0, 0, 0], [0, 0.1, 0]], TUBE);
+    for (const run of group.current!.children) for (const mesh of run.children as Mesh[]) mesh.geometry = geometry;
+    return () => {
+      geometry.dispose();
+      kept.splice(0).forEach((r) => r.tube?.geometry.dispose());
+    };
   }, []);
 
   /** Moves the sway on; true while it has not settled. */

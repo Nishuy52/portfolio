@@ -232,16 +232,26 @@ function encode(rows: Int16Array, width: number, follows: Uint8Array): Uint8Arra
     }
   return out;
 }
-function decode(bytes: Uint8Array, width: number, follows: Uint8Array): Int16Array {
+/** Lets the page draw a frame. */
+const pause = () => new Promise<void>((r) => setTimeout(r));
+/** At most this long at a time, ms: a belay has millions of numbers. */
+const STRETCH = 8;
+
+async function decode(bytes: Uint8Array, width: number, follows: Uint8Array): Promise<Int16Array> {
   const size = bytes.length / 2, n = size / width;
   if (!Number.isInteger(n)) throw new Error("Baked stop is cut short");
   const rows = new Int16Array(size);
-  let k = 0;
-  for (let c = 0; c < width; c++)
-    for (let f = 0; f < n; f++, k++) {
-      const i = f * width + c, z = bytes[k] | (bytes[k + size] << 8);
+  let since = performance.now();
+  for (let f = 0; f < n; f++) {
+    for (let c = 0; c < width; c++) {
+      const i = f * width + c, k = c * n + f, z = bytes[k] | (bytes[k + size] << 8);
       rows[i] = (f ? rows[i - width] : 0) + (follows[c] ? rows[i - 3] - (f ? rows[i - width - 3] : 0) : 0) + ((z >>> 1) ^ -(z & 1));
     }
+    if (performance.now() - since > STRETCH) {
+      await pause();
+      since = performance.now();
+    }
+  }
   return rows;
 }
 
@@ -257,12 +267,12 @@ export function toBytes({ head, rows }: Baked, hands: HandTrack): Uint8Array {
   all.set(b, a.length);
   return all;
 }
-export function fromBytes(bytes: Uint8Array, { head, hands }: StopFile): { baked: Baked; hands: HandTrack } {
+export async function fromBytes(bytes: Uint8Array, { head, hands }: StopFile): Promise<{ baked: Baked; hands: HandTrack }> {
   const size = head.times.length * head.width * 2;
   if (bytes.length !== size + hands.times.length * ROW * 2) throw new Error("Baked stop is cut short");
   return {
-    baked: { head, rows: decode(bytes.subarray(0, size), head.width, followers(head)) },
-    hands: { ...hands, rows: decode(bytes.subarray(size), ROW, new Uint8Array(ROW)) },
+    baked: { head, rows: await decode(bytes.subarray(0, size), head.width, followers(head)) },
+    hands: { ...hands, rows: await decode(bytes.subarray(size), ROW, new Uint8Array(ROW)) },
   };
 }
 
@@ -271,7 +281,11 @@ export const toText = (bytes: Uint8Array): string => {
   for (let i = 0; i < bytes.length; i += 8192) s += String.fromCharCode(...bytes.subarray(i, i + 8192));
   return btoa(s);
 };
-export const fromText = (text: string): Uint8Array<ArrayBuffer> => Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
+export function fromText(text: string): Uint8Array<ArrayBuffer> {
+  const s = atob(text), bytes = new Uint8Array(s.length);
+  for (let i = 0; i < s.length; i++) bytes[i] = s.charCodeAt(i);
+  return bytes;
+}
 
 /* ---------- playing back ---------- */
 

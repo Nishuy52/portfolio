@@ -1,6 +1,6 @@
 "use client";
 
-import { type RefObject, useEffect, useRef, useState } from "react";
+import { type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
 import { createPortal, useFrame, useThree } from "@react-three/fiber";
 import { type Group, type Material, type Mesh, Scene } from "three";
 import type { StopId } from "@/lib/rigs/contract";
@@ -16,8 +16,6 @@ import { JourneyHands, StopRig, loadRig } from "./mounts";
  */
 export function GearPass({ stageRef, quality, hands }: { stageRef: RefObject<Group | null>; quality: "full" | "lite"; hands: boolean }) {
   const [scene] = useState(() => new Scene());
-  const gl = useThree((s) => s.gl);
-  const camera = useThree((s) => s.camera);
   const invalidate = useThree((s) => s.invalidate);
   const root = useRef<Group>(null);
   const eye = useRef<Group>(null);
@@ -32,23 +30,6 @@ export function GearPass({ stageRef, quality, hands }: { stageRef: RefObject<Gro
       live = false;
     };
   }, [near, invalidate]);
-
-  // What has been put in compiles its shaders at once, while it is still out
-  // of sight.
-  const known = useRef(new WeakSet<Material>());
-  useFrame(() => {
-    let news = false;
-    scene.traverse((o) => {
-      const { material } = o as Mesh;
-      if (!material) return;
-      for (const m of Array.isArray(material) ? material : [material]) {
-        if (known.current.has(m)) continue;
-        known.current.add(m);
-        news = true;
-      }
-    });
-    if (news) void gl.compileAsync(scene, camera).then(() => invalidate());
-  });
 
   // Before the things in here look at where they are.
   useFrame(() => {
@@ -74,18 +55,56 @@ export function GearPass({ stageRef, quality, hands }: { stageRef: RefObject<Gro
 
   return createPortal(
     <group ref={root} name="gear" visible={false}>
-      <LeaderRope lively={hands} />
+      <Ready>
+        <LeaderRope lively={hands} />
+      </Ready>
       {near.map((id) => (
-        <StopRig key={id} id={id} progress={() => getScene().stops.progress[id] ?? 0} quality={quality} />
+        <Ready key={id}>
+          <StopRig id={id} progress={() => getScene().stops.progress[id] ?? 0} quality={quality} />
+        </Ready>
       ))}
       {hands && (
         <group ref={eye} name="hands">
-          <JourneyHands frame={handsFrame} quality={quality} />
+          <Ready>
+            <JourneyHands frame={handsFrame} quality={quality} />
+          </Ready>
         </group>
       )}
     </group>,
     scene,
   );
+}
+
+/**
+ * Keeps its children out of the picture until their shaders are compiled.
+ * Drawn any sooner, they hold up the frame until the compiler is done.
+ */
+function Ready({ children }: { children: ReactNode }) {
+  const root = useRef<Group>(null);
+  const known = useRef(new WeakSet<Material>());
+  const scene = useThree((s) => s.scene);
+
+  useFrame(({ gl, camera, invalidate }) => {
+    const group = root.current!;
+    let news = false;
+    group.traverse((o) => {
+      const { material } = o as Mesh;
+      if (!material) return;
+      for (const m of Array.isArray(material) ? material : [material]) {
+        if (known.current.has(m)) continue;
+        known.current.add(m);
+        news = true;
+      }
+    });
+    if (!news) return;
+    group.visible = false;
+    void gl.compileAsync(group, camera, scene).then(() => {
+      group.visible = true;
+      invalidate();
+    });
+  });
+
+  return <group ref={root}>{children}</group>;
 }
 
 function handsFrame() {

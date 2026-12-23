@@ -1,12 +1,12 @@
 "use client";
 
 import { useFrame, useThree } from "@react-three/fiber";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { startTransition, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Group } from "three";
 import type { StopId, StopRigProps } from "@/lib/rigs/contract";
 import { Player, type Baked } from "@/lib/rigs/pack";
 import { loadRig, loadedStop } from "@/lib/rigs/sample";
-import { createSoft, mergeRigid, poseRigid, reachOf, writeSoft, type Rigid, type Soft } from "./build";
+import { createSoft, poseRigid, reachOf, rigidParts, writeSoft, type Rigid, type Soft } from "./build";
 import { rigMaterials, type RigMaterials } from "./materials";
 import { PieceAtRest } from "./pieces";
 
@@ -21,7 +21,7 @@ export function StopRig(props: StopRigProps) {
   useEffect(() => {
     let gone = false;
     loadRig(id).then(
-      () => !gone && setReady({ id, stop: loadedStop(id)! }),
+      () => !gone && startTransition(() => setReady({ id, stop: loadedStop(id)! })),
       (e) => console.error(`The rig for ${id} did not load`, e),
     );
     return () => void (gone = true);
@@ -40,16 +40,31 @@ function Loaded({ progress, quality, stop }: StopRigProps & { stop: Baked }) {
   const parts = useRef<Group>(null);
   const all = useRef<Group>(null);
   const [built, setBuilt] = useState<Built | null>(null);
+  const [merged] = useState(() => rigidParts(stop.head));
+  /** The piece that is being put in. */
+  const [at, setAt] = useState(0);
+  const last = at >= stop.head.items.length;
   const invalidate = useThree((s) => s.invalidate);
 
-  // The pieces are drawn by their own components once, out of sight, and taken from there.
+  // The pieces are drawn by their own components once, out of sight, and
+  // taken from there: one a frame, as all of a belay's at once would hold up
+  // the climb.
   useLayoutEffect(() => {
-    const rigid = mergeRigid(stop.head, parts.current!.children);
-    const soft = createSoft(stop.head, quality === "lite");
-    rigid.geometry.boundingSphere = rigid.creases.boundingSphere = soft.geometry.boundingSphere = reachOf(stop);
-    const materials = rigMaterials(rigid.count);
-    setBuilt({ rigid, soft, materials, player: new Player(stop) });
-    invalidate();
+    if (!last) merged.add(at, parts.current!.children[0]);
+    const next = requestAnimationFrame(() => {
+      // Not all in one go, even for the one piece.
+      if (!last) return startTransition(() => setAt(at + 1));
+      const rigid = merged.done();
+      const soft = createSoft(stop.head, quality === "lite");
+      rigid.geometry.boundingSphere = rigid.creases.boundingSphere = soft.geometry.boundingSphere = reachOf(stop);
+      setBuilt({ rigid, soft, materials: rigMaterials(rigid.count), player: new Player(stop) });
+      invalidate();
+    });
+    return () => cancelAnimationFrame(next);
+  }, [merged, at, last, stop, quality, invalidate]);
+  useEffect(() => {
+    if (!built) return;
+    const { rigid, soft, materials } = built;
     return () => {
       rigid.geometry.dispose();
       rigid.creases.dispose();
@@ -58,7 +73,7 @@ function Loaded({ progress, quality, stop }: StopRigProps & { stop: Baked }) {
       materials.outline.dispose();
       materials.crease.dispose();
     };
-  }, [stop, quality, invalidate]);
+  }, [built]);
 
   const seek = useCallback(() => {
     if (!built || !all.current) return;
@@ -73,11 +88,11 @@ function Loaded({ progress, quality, stop }: StopRigProps & { stop: Baked }) {
   if (!built)
     return (
       <group ref={parts} visible={false}>
-        {stop.head.items.map((i) => (
-          <group key={i.name}>
-            <PieceAtRest spec={i.spec} />
+        {!last && (
+          <group key={at}>
+            <PieceAtRest spec={stop.head.items[at].spec} />
           </group>
-        ))}
+        )}
       </group>
     );
   const { rigid, soft, materials } = built;

@@ -41,19 +41,21 @@ export interface Rigid {
 const matrixOf = (position: Vec3, q: Quat) => new Matrix4().compose(new Vector3(...position), new Quaternion(...q), new Vector3(1, 1, 1));
 const linear = (hex: string) => new Color(hex);
 
-/** `roots[k]` holds item k's own component, at rest and with identity above it. */
-export function mergeRigid(head: Baked["head"], roots: readonly Object3D[]): Rigid {
+/** Puts a stop's items into one mesh, one at a time and in order: `add` takes
+ *  item k's own component, at rest. */
+export function rigidParts(head: Baked["head"]): { add: (k: number, root: Object3D) => void; done: () => Rigid } {
   const bones: Rigid["bones"] = [];
   let count = 1;
   const position: number[] = [], normal: number[] = [], outline: number[] = [], uv: number[] = [], tint: number[] = [], weave: number[] = [], look: number[] = [], bone: number[] = [], index: number[] = [];
   const edge: number[] = [], edgeBone: number[] = [];
   const v = new Vector3();
-  head.items.forEach(({ spec }, k) => {
+  const add = (k: number, root: Object3D) => {
+    if (k !== bones.length) return;
+    const { spec } = head.items[k];
     const rest = bonesOf(spec, AT_REST[spec.kind]);
     const names = Object.keys(rest), from = count;
     count += names.length;
     bones.push({ from, names });
-    const root = roots[k];
     root.updateWorldMatrix(true, true);
     const base = root.matrixWorld.clone().invert();
     root.traverse((o) => {
@@ -106,22 +108,25 @@ export function mergeRigid(head: Baked["head"], roots: readonly Object3D[]): Rig
         else index.push(a, c, d);
       }
     });
-  });
-  const geometry = new BufferGeometry();
-  const set = (name: string, a: number[], n: number) => geometry.setAttribute(name, new BufferAttribute(new Float32Array(a), n));
-  set("position", position, 3);
-  set("normal", normal, 3);
-  set("outlineNormal", outline, 3);
-  set("uv", uv, 2);
-  set("tint", tint, 3);
-  set("weave", weave, 3);
-  set("look", look, 3);
-  set("bone", bone, 1);
-  geometry.setIndex(index);
-  const creases = new BufferGeometry();
-  creases.setAttribute("position", new BufferAttribute(new Float32Array(edge), 3));
-  creases.setAttribute("bone", new BufferAttribute(new Float32Array(edgeBone), 1));
-  return { geometry, creases, bones, count };
+  };
+  const done = (): Rigid => {
+    const geometry = new BufferGeometry();
+    const set = (name: string, a: number[], n: number) => geometry.setAttribute(name, new BufferAttribute(new Float32Array(a), n));
+    set("position", position, 3);
+    set("normal", normal, 3);
+    set("outlineNormal", outline, 3);
+    set("uv", uv, 2);
+    set("tint", tint, 3);
+    set("weave", weave, 3);
+    set("look", look, 3);
+    set("bone", bone, 1);
+    geometry.setIndex(index);
+    const creases = new BufferGeometry();
+    creases.setAttribute("position", new BufferAttribute(new Float32Array(edge), 3));
+    creases.setAttribute("bone", new BufferAttribute(new Float32Array(edgeBone), 1));
+    return { geometry, creases, bones, count };
+  };
+  return { add, done };
 }
 
 /** Puts every item where the player has it. */

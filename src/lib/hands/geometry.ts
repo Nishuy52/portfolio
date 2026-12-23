@@ -477,7 +477,7 @@ export function buildHandGeometry(side: Side, quality: HandQuality = "full"): Bu
   const sign = side === "left" ? -1 : 1;
   g.setAttribute("aPen", new BufferAttribute(withFourth(pen, m.part.map((p) => p * sign)), 4));
   g.setAttribute("aLine", new BufferAttribute(withFourth(m.line, m.joint), 4));
-  g.setAttribute("skinIndex", new BufferAttribute(Uint16Array.from(m.skinIndex), 4));
+  g.setAttribute("skinIndex", new BufferAttribute(Float32Array.from(m.skinIndex), 4));
   g.setAttribute("skinWeight", new BufferAttribute(Float32Array.from(m.skinWeight), 4));
   g.setIndex(new BufferAttribute(index, 1));
   g.computeBoundingSphere();

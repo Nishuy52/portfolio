@@ -41,6 +41,9 @@ type GroundJob = Extract<Job, { kind: "chunk" | "landmark" | "foot" | "flanks" |
 /** Each way across the ground plan. */
 const TILES = 6;
 
+/** Also when the page is in the background. */
+const nextFrame = () => new Promise<void>((r) => (document.hidden ? setTimeout(r) : requestAnimationFrame(() => r())));
+
 /** The same vertices in several geometries, for the culling. */
 function tiled(whole: BufferGeometry, made: { dispose(): void }[]): BufferGeometry[] {
   const position = whole.getAttribute("position").array as Float32Array;
@@ -102,23 +105,31 @@ export function FirstPersonGround({
     const left = [...PARTS];
     let live = true;
 
-    const build = (drawing: { surface: Surface; strokes: StrokeArrays }, kit: keyof typeof materials) => {
+    // A drawing takes long enough to sort out that it is done in parts, with
+    // a frame between them.
+    const build = async (drawing: { surface: Surface; strokes: StrokeArrays }, kit: keyof typeof materials) => {
       const surface = createSurfaceGeometry(drawing.surface);
-      const ink = createStrokeGeometry(drawing.strokes);
-      made.push(surface, ink);
+      made.push(surface);
       const group = new Group();
-      const add = (geometry: BufferGeometry, part: "wash" | "outline" | "strokes", order: number) => {
-        // The ground lies all round the viewer: only the part in the frame
-        // is drawn.
-        for (const tile of kit === "wall" ? [geometry] : tiled(geometry, made)) {
+      // The ground lies all round the viewer: only the part in the frame is
+      // drawn.
+      const tiles = (geometry: BufferGeometry) => (kit === "wall" ? [geometry] : tiled(geometry, made));
+      const add = (of: BufferGeometry[], part: "wash" | "outline" | "strokes", order: number) => {
+        for (const tile of of) {
           const mesh = new Mesh(tile, materials[kit][part]);
           mesh.renderOrder = order;
           group.add(mesh);
         }
       };
-      add(surface, "wash", ORDER[kit]);
-      add(surface, "outline", ORDER[kit] + 1);
-      add(ink, "strokes", ORDER[kit] + 2);
+      const ground = tiles(surface);
+      add(ground, "wash", ORDER[kit]);
+      add(ground, "outline", ORDER[kit] + 1);
+      await nextFrame();
+      if (!live) return null;
+      const ink = createStrokeGeometry(drawing.strokes);
+      made.push(ink);
+      add(tiles(ink), "strokes", ORDER[kit] + 2);
+      await nextFrame();
       return group;
     };
     // Not shown until its shaders are compiled, or the camera would stop
@@ -139,8 +150,8 @@ export function FirstPersonGround({
       const [part] = left.splice(needed >= 0 ? needed : Math.max(0, ahead), 1);
       const { kind, ask } = jobOf(part, detail) as GroundJob;
       const isScenery = kind === "scenery";
-      const group = build(await draftsman.request(kind, ask), "chunk" in part ? "wall" : isScenery ? "scenery" : "ground");
-      if (!(await ready(group))) return;
+      const group = await build(await draftsman.request(kind, ask), "chunk" in part ? "wall" : isScenery ? "scenery" : "ground");
+      if (!group || !(await ready(group))) return;
       group.name = partName(part);
       if ("chunk" in part) {
         const v = middleOfChunk(part.chunk);

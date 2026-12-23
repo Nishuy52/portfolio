@@ -226,23 +226,33 @@ export function withOutlineNormals(geo: BufferGeometry): BufferGeometry {
   if (!geo.attributes.normal) geo.computeVertexNormals();
   const pos = geo.attributes.position;
   const nor = geo.attributes.normal;
-  const sums = new Map<string, [number, number, number]>();
-  const keyOf = (i: number) => `${Math.round(pos.getX(i) * 1e5)},${Math.round(pos.getY(i) * 1e5)},${Math.round(pos.getZ(i) * 1e5)}`;
+  // Vertices in one place, to a hundredth of a millimetre: each value is
+  // numbered, so that the three go into one number as the key.
+  const values = new Map<number, number>();
+  const at = (v: number) => {
+    const r = Math.round(v * 1e5);
+    let n = values.get(r);
+    if (n === undefined) values.set(r, (n = values.size));
+    return n;
+  };
+  const n = pos.count * 3;
+  const first = new Map<number, number>();
+  const same = new Uint32Array(pos.count);
+  const sums = new Float64Array(pos.count * 3);
   for (let i = 0; i < pos.count; i++) {
-    const k = keyOf(i);
-    const s = sums.get(k) ?? [0, 0, 0];
-    s[0] += nor.getX(i);
-    s[1] += nor.getY(i);
-    s[2] += nor.getZ(i);
-    sums.set(k, s);
+    const key = (at(pos.getX(i)) * n + at(pos.getY(i))) * n + at(pos.getZ(i));
+    const f = first.get(key) ?? i;
+    if (f === i) first.set(key, i);
+    same[i] = f;
+    sums[f * 3] += nor.getX(i);
+    sums[f * 3 + 1] += nor.getY(i);
+    sums[f * 3 + 2] += nor.getZ(i);
   }
   const out = new Float32Array(pos.count * 3);
   for (let i = 0; i < pos.count; i++) {
-    const s = sums.get(keyOf(i))!;
-    const l = Math.hypot(s[0], s[1], s[2]) || 1;
-    out[i * 3] = s[0] / l;
-    out[i * 3 + 1] = s[1] / l;
-    out[i * 3 + 2] = s[2] / l;
+    const s = same[i] * 3;
+    const l = Math.hypot(sums[s], sums[s + 1], sums[s + 2]) || 1;
+    for (let k = 0; k < 3; k++) out[i * 3 + k] = sums[s + k] / l;
   }
   geo.setAttribute("outlineNormal", new BufferAttribute(out, 3));
   return geo;
