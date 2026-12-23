@@ -88,5 +88,6 @@ export const AT_REST: Record<ItemSpec["kind"], readonly number[]> = {
   hex: [],
   tricam: [],
   hanger: [],
+  "guide-plate": [],
   stitch: [],
 };

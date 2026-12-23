@@ -40,6 +40,9 @@ export const bring = (from: Vec3, to: Vec3, t: number): Vec3 => vScale(vSub(from
 /** 0 to 1 the way something hanging does when the pull on it changes: a little past, and back. */
 export const settled = (t: number): number => (t <= 0 ? 0 : t >= 1 ? 1 : 1 - Math.exp(-5 * t) * Math.cos(8 * t) * (1 - t * t));
 
+/** The progress capture is on the rope from the start, hung from the harness by its own locker: its timeline with everything up to the clip done. */
+export const onTheRope = <P extends string>(at: (name: P) => number) => (name: P | "open" | "rope" | "close"): number => (name === "open" || name === "rope" || name === "close" ? 1 : at(name as P));
+
 /** The point `d` metres along a path, straight on past its end. */
 export function pointAlong(path: readonly Vec3[], d: number): Vec3 {
   const s = lengths(path), i = Math.max(1, Math.min(path.length - 1, s.findIndex((l) => l >= d)));

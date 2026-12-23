@@ -2,14 +2,15 @@
 
 import { carabinerBar, carabinerPoints } from "@/lib/gear/carabiner";
 import { FLAKE_CORDS, FLAKE_PHASES, flakePlacement, type FlakePhase } from "@/lib/gear/flake";
-import { easeInOut, quatAxisAngle, smoothstep, vAdd, vLerp, vScale, vSub } from "@/lib/gear/math";
-import { munterBelay } from "@/lib/gear/munter";
+import { clamp, easeInOut, phaseProgress, quatAxisAngle, quatMul, quatRotate, smoothstep, vAdd, vCross, vDot, vLerp, vNorm, vScale, vSub } from "@/lib/gear/math";
+import { MUNTER_PHASES, munterBelay, type MunterPhase } from "@/lib/gear/munter";
 import { grip } from "@/lib/gear/timeline";
 import type { Vec3 } from "@/lib/gear/types";
+import { journeyAt } from "@/lib/scene/journey";
 import { belayFlake } from "@/lib/scene/placements";
 import { frameAt, type Moment, type Stop } from "../model";
-import { along, bring, finished, hipOf, moved, phasesOf } from "./common";
-import { eyeAt } from "./eyes";
+import { along, bring, finished, hipOf, moved, phasesOf, settled } from "./common";
+import { LAYOUT, RANGES, eyeAt } from "./eyes";
 
 const { at: phases } = phasesOf<FlakePhase | "bring" | "look" | "fetch" | "hook" | "munter">([
   ["bring", 1.8], ["raise", 2], ["drop", 3], ["settle", 1.6], ["look", 9.2], ["tie", 3], ["tension", 1.2], ["fetch", 1], ["hook", 1.4], ["munter", 19.5],
@@ -21,7 +22,24 @@ const { at: phases } = phasesOf<FlakePhase | "bring" | "look" | "fetch" | "hook"
 const TOSS = { hands: [-0.22, -0.2, 0.35] as Vec3 };
 
 /** Rope drawn below the hitch, and how far under the bar the hands stay so that it is seen, metres. */
-const TAIL = 0.3, HANDS = 0.11;
+const TAIL = 0.3, HANDS = 0.12;
+
+/** The strand to the second runs back past the leader's right hip: where that is from the eye, metres. */
+const HIP: Vec3 = [0.225, -0.8, 0.06];
+const DOWN: Vec3 = [0, -1, 0];
+/** Both strands leave the hitch this far under the bar, and bend no tighter than this. */
+const LEAVES = 0.045, BEND = 0.045;
+/** How far the carabiner turns towards the second once they are on it, radians. */
+const TOWARDS = 0.3;
+
+/** A strand that hangs straight down in the carabiner's frame, led off along `way` instead from `top` on. */
+function ledOff(p: Vec3, top: number, way: Vec3): Vec3 {
+  const s = top - p[1], angle = Math.acos(clamp(vDot(DOWN, way), -1, 1));
+  if (s <= 0 || angle < 1e-4) return p;
+  const flat = vNorm([way[0], 0, way[2]]), a = Math.min(angle, s / BEND), on = s - a * BEND;
+  const down = BEND * Math.sin(a) + on * Math.cos(a), aside = BEND * (1 - Math.cos(a)) + on * Math.sin(a);
+  return [p[0] + flat[0] * aside, top - down, p[2] + flat[2] * aside];
+}
 
 /** Way of a strand into a carabiner held still, in its frame, `t` 0 to 1: past the open gate and along to its narrow end. Returns the strand and how far the gate is open. */
 export function hookOver(kind: "hms" | "offset-d", t: number): { strand: Vec3; gate: number } {
@@ -40,7 +58,8 @@ export function lastBelay(): Stop {
   const { fit, masterPoint } = flakePlacement(1, shape).state;
   if (!fit.fits || !masterPoint) throw new Error("No cord goes round the flake");
   const bar = masterPoint;
-  const hms = vSub(bar, carabinerBar("hms", "narrow").centre);
+  const j = journeyAt(RANGES.find((r) => r.id === "last-belay")!.to, LAYOUT);
+  const toSecond = vNorm(vSub(vAdd(j.eye, quatRotate(quatAxisAngle([0, 1, 0], j.heading), HIP)), rock.point(vAdd(bar, [0, -0.15, 0]))));
   const at = (progress: number): Moment => {
     const on = phases(progress);
     const f = flakePlacement(along(FLAKE_PHASES, on), shape, FLAKE_CORDS, TOSS);
@@ -61,15 +80,25 @@ export function lastBelay(): Stop {
       return m;
     }
     const belay = munterBelay(on("munter"), TAIL, HANDS);
-    const here = frameAt(rock.point(hms), rock.pose.orientation);
     const s = belay.state;
+    const time = (n: MunterPhase) => phaseProgress(MUNTER_PHASES, n, on("munter"));
+    // Tied, the second's strand is drawn back past the leader; with them on it, it turns the carabiner too.
+    const led = easeInOut(time("lock")), turned = TOWARDS * settled(time("takeIn") * 4);
+    const orientation = quatMul(quatAxisAngle(vNorm(vCross(DOWN, toSecond)), turned), rock.pose.orientation);
+    const here = frameAt(vSub(rock.point(bar), quatRotate(orientation, carabinerBar("hms", "narrow").centre)), orientation);
+    const inside = (v: Vec3): Vec3 => quatRotate([-orientation[0], -orientation[1], -orientation[2], orientation[3]], v);
+    const ways = { brake: inside(DOWN), load: vNorm(vLerp(DOWN, inside(toSecond), led)) };
+    const top = carabinerBar("hms", "wide").centre[1] - LEAVES;
+    // The brake end comes first, and hangs on the spine side.
+    const middle = s.rope.findIndex((p) => p[1] > top);
+    const strand = (p: Vec3, load: boolean) => ledOff(p, top, load ? ways.load : ways.brake);
     // The rope comes up in the hand before it goes over the bar.
     const up = bring([0, -0.36, 0.12], [0, 0, 0], on("munter") / 0.045);
-    const rope = s.rope.map((p) => here.point(vAdd(p, up)));
+    const rope = s.rope.map((p, i) => here.point(vAdd(strand(p, i > middle), up)));
     m.items.hms = { pose: here.pose, params: [s.gateOpen * easeInOut(on("munter") / 0.045), s.locked] };
     m.strands.rope = { points: rope, slide: s.drawn };
-    m.grips = here.grips(belay.grips);
-    m.grips = Object.fromEntries(Object.entries(m.grips).map(([k, g]) => [k, { ...g, position: vAdd(g.position, here.turn(up)) }]));
+    const holds = Object.fromEntries(Object.entries(belay.grips).map(([k, g]) => [k, { ...g, position: vAdd(strand(g.position, k === "right"), up) }]));
+    m.grips = here.grips(holds);
     // Brake end first: that is the leader's own side.
     m.ropeOut = rope[0];
     m.ropeIn = rope[rope.length - 1];

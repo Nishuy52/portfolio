@@ -51,7 +51,7 @@ declare global {
 
 const RIDGE = new Set<StopId>(["simul-ridge", "ridge-placement-1", "ridge-placement-2", "last-belay"]);
 
-function View({ id, progress, tod, marks, draftsman, looking }: { id: StopId; progress: number; tod: number; marks: boolean; draftsman: Draftsman; looking: { yaw: number; pitch: number; back: number } }) {
+function View({ id, progress, tod, marks, draftsman, looking }: { id: StopId; progress: number; tod: number; marks: boolean; draftsman: Draftsman; looking: { yaw: number; pitch: number; back: number; right: number; up: number } }) {
   const invalidate = useThree((s) => s.invalidate);
   const get = useThree((s) => s.get);
   const uniforms = useMemo(() => createSceneUniforms(), []);
@@ -152,6 +152,9 @@ function View({ id, progress, tod, marks, draftsman, looking }: { id: StopId; pr
     away.applyAxisAngle(new Vector3(0, 1, 0), looking.yaw);
     away.applyAxisAngle(new Vector3().crossVectors(away, new Vector3(0, 1, 0)).normalize(), looking.pitch);
     camera.position.set(...pose.position).addScaledVector(away, -looking.back * STAGE_SCALE);
+    // And a step aside or down, to try what the scene might do.
+    camera.position.addScaledVector(new Vector3().crossVectors(away, new Vector3(0, 1, 0)).normalize(), looking.right * STAGE_SCALE);
+    camera.position.y += looking.up * STAGE_SCALE;
     camera.lookAt(camera.position.clone().add(away));
     camera.fov = pose.fov;
     camera.near = pose.near;
@@ -229,7 +232,7 @@ export function RigPreview({ initial }: { initial: Record<string, string> }) {
     return () => made.dispose();
   }, []);
   const frame = sampleRig(id, progress);
-  const looking = { yaw: Number(initial.yaw ?? 0), pitch: Number(initial.pitch ?? 0), back: Number(initial.back ?? 0) };
+  const looking = { yaw: Number(initial.yaw ?? 0), pitch: Number(initial.pitch ?? 0), back: Number(initial.back ?? 0), right: Number(initial.right ?? 0), up: Number(initial.up ?? 0) };
   return (
     <div className={styles.page} data-lenis-prevent>
       <div className={styles.canvas}>

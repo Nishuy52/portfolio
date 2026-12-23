@@ -19,4 +19,5 @@ export * from "./munter";
 export * from "./tricam";
 export * from "./hex";
 export * from "./progressCapture";
+export * from "./guidePlate";
 export { ANODISED, GEAR_COLORS, GEAR_LIGHT, INK, PAPER, ICE_TINT, outlineMaterial, toonMaterial } from "./style";
