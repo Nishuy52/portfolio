@@ -283,11 +283,9 @@ const SPIKES: readonly SpikeSpec[] = [
 
 /** Boulders split by a crack: [middle x, s, crack width at the top,
  *  narrowing per metre down, block widths, height]. */
-const CRACKED: readonly { x: number; s: number; width: number; taper: number; left: number; right: number; height: number; root?: number }[] = [
+const CRACKED: readonly { x: number; s: number; width: number; taper: number; left: number; right: number; height: number }[] = [
   { x: 1.15, s: 9.6, width: 0.05, taper: 0.008, left: 0.6, right: 0.7, height: 1.3 },
   { x: 1.2, s: 15.0, width: 0.046, taper: 0.006, left: 0.66, right: 0.75, height: 1.55 },
-  // Rooted down the flank, which is steep here.
-  { x: -1.0, s: 18.7, width: 0.034, taper: 0.004, left: 0.42, right: 0.5, height: 0.6, root: 4.6 },
 ];
 
 /** Where the crest has to reach out to them, `half` past their middle. */
@@ -530,22 +528,22 @@ export function createRidge(): Ridge {
   const zOf = (s: number) => -s;
 
   /** Two blocks either side of a crack. Listed every 0.2 m up it. */
-  const crackPair = (id: string, x: number, s: number, bottom: number, height: number, width: number, taper: number, depth: number, l: number, r: number, seed: number, sink = ROOT) => {
+  const crackPair = (id: string, x: number, s: number, bottom: number, height: number, width: number, taper: number, depth: number, l: number, r: number, seed: number) => {
     const half = (t: number) => (width - taper * height * (1 - t)) / 2;
     // Extend the taper down into the ground.
-    const below = Math.max(0.004, half(0) - (taper * sink) / 2);
+    const below = Math.max(0.004, half(0) - (taper * ROOT) / 2);
     solids.push(
-      box({ id: `${id}-l`, left: [x - l * (sink > ROOT ? 0.72 : 1.08), x - l], right: [x - below, x - half(1)], front: s, back: s + depth, bottom: bottom - sink, top: bottom + height, seed, broken: "left" }),
-      box({ id: `${id}-r`, left: [x + below, x + half(1)], right: [x + r * 1.08, x + r], front: s, back: s + depth, bottom: bottom - sink, top: bottom + height * 0.93, seed: seed + 1, broken: "right" }),
+      box({ id: `${id}-l`, left: [x - l * 1.08, x - l], right: [x - below, x - half(1)], front: s, back: s + depth, bottom: bottom - ROOT, top: bottom + height, seed, broken: "left" }),
+      box({ id: `${id}-r`, left: [x + below, x + half(1)], right: [x + r * 1.08, x + r], front: s, back: s + depth, bottom: bottom - ROOT, top: bottom + height * 0.93, seed: seed + 1, broken: "right" }),
     );
     for (let y = 0.2; y < height * 0.88; y += 0.2) {
-      const t = (y + sink) / (height + sink);
+      const t = (y + ROOT) / (height + ROOT);
       const w = lerp(2 * below, 2 * half(1), t);
       const front = zOf(s + 0.04 * t);
-      cracks.push({ kind: "crack", id: `${id}@${y.toFixed(1)}`, position: [x, bottom + y, front], normal: [0, 0, 1], width: w, depth: depth * 0.8, orientation: [0, 1], taper: -(2 * half(1) - 2 * below) / (height + sink), flare: 0 });
+      cracks.push({ kind: "crack", id: `${id}@${y.toFixed(1)}`, position: [x, bottom + y, front], normal: [0, 0, 1], width: w, depth: depth * 0.8, orientation: [0, 1], taper: -(2 * half(1) - 2 * below) / (height + ROOT), flare: 0 });
     }
   };
-  CRACKED.forEach((c, i) => crackPair(`ridge-crack-${i}`, c.x + crestX(c.s), c.s, CREST_Y + crestRise(c.s) - 0.1, c.height, c.width, c.taper, 1.1, c.left, c.right, 40 + i * 2, c.root));
+  CRACKED.forEach((c, i) => crackPair(`ridge-crack-${i}`, c.x + crestX(c.s), c.s, CREST_Y + crestRise(c.s) - 0.1, c.height, c.width, c.taper, 1.1, c.left, c.right, 40 + i * 2));
 
   const spikes = SPIKES.map((h, i) => {
     const made = spike({ ...h, x: h.x + crestX(h.s) }, i);
