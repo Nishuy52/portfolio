@@ -17,7 +17,7 @@ import {
 } from "@/lib/gear/iceScrew";
 import { GEAR_COLORS, tubeGeometry } from "@/lib/gear/style";
 import { buildTube } from "@/lib/gear/tube";
-import { Part, Rod, type GroupProps } from "./Part";
+import { Part, Rod, bone, type GroupProps } from "./Part";
 
 export interface IceScrewProps extends GroupProps {
   size: IceScrewSize | string | number;
@@ -46,7 +46,7 @@ export function IceScrew({ size, crankOpen = 0, ...group }: IceScrewProps) {
       <Part shape="screw-rim" build={buildIceScrewRimGeometry} color={GEAR_COLORS.screwTube} metal />
       <Part shape="screw-ring" build={buildIceScrewRingGeometry} color={s.color} metal />
       <Part shape="screw-loop" build={buildIceScrewLoopGeometry} color={s.color} metal />
-      <group position={[...pin]} rotation={[crankAngle, 0, 0]}>
+      <group position={[...pin]} rotation={[crankAngle, 0, 0]} {...bone("crank")}>
         <Rod from={[-pinHalf, 0, 0]} to={[pinHalf, 0, 0]} radius={0.0012} color={GEAR_COLORS.steel} metal />
         {([1, -1] as const).map((side) => (
           <Part

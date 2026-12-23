@@ -125,6 +125,95 @@ export function tautLoop(rock: Rock, seat: Vec3, along: Vec3, bar: Vec3, ends: r
   return { points, normals, contact, angle: Math.acos(clamp(vDot(d0, d1), -1, 1)), length: lengths(points).at(-1)! };
 }
 
+/**
+ * The same for rock that spreads below the sling line, as a blade does
+ * towards its foot. There a loop in one plane would have to go round the wide
+ * part. A real one stays seated level behind, in the bottom of the notch, and
+ * from the back corners takes the shortest way over each edge to the bar.
+ */
+export function seatedLoop(rock: Rock, seat: Vec3, bar: Vec3, ends: readonly [Vec3, Vec3], lift: number): TautLoop | null {
+  if (!(bar[1] < seat[1] - 0.05)) return null;
+  const ring = (y: number): Vec2[] => rock.cut([0, y, 0], [0, 1, 0]).map((p) => [p[0], p[2]]);
+  const n = ring(seat[1]).length;
+  /** The rock's edge `k` at height `y`, `lift` clear of both its faces. */
+  const edgeAt = (k: number, y: number): Vec3 => {
+    const o = ring(y), [p, q, r] = [o[(k + n - 1) % n], o[k], o[(k + 1) % n]];
+    const out = (u: Vec2, v: Vec2): Vec2 => {
+      const l = Math.hypot(v[0] - u[0], v[1] - u[1]);
+      return [(v[1] - u[1]) / l, -(v[0] - u[0]) / l];
+    };
+    const [m0, m1] = [out(p, q), out(q, r)];
+    const turn = o.reduce((sum, v, i) => sum + v[0] * o[(i + 1) % n][1] - v[1] * o[(i + 1) % n][0], 0) > 0 ? 1 : -1;
+    const s = (lift * turn) / (1 + m0[0] * m1[0] + m0[1] * m1[1]);
+    return [q[0] + (m0[0] + m1[0]) * s, y, q[1] + (m0[1] + m1[1]) * s];
+  };
+  // Looked up from a table: the search below asks for the same edges over and over.
+  const STEP = 0.01;
+  const table = new Map<number, Vec3>();
+  const known = (k: number, i: number) => {
+    const key = i * n + k;
+    let p = table.get(key);
+    if (!p) table.set(key, (p = edgeAt(k, seat[1] - i * STEP)));
+    return p;
+  };
+  const edge = (k: number, y: number): Vec3 => {
+    const i = (seat[1] - y) / STEP, whole = Math.floor(i + 1e-9);
+    return i - whole < 1e-6 ? known(k, whole) : vLerp(known(k, whole), known(k, whole + 1), i - whole);
+  };
+  const level = ring(seat[1]);
+  const back = level.map((_, k) => k).filter((k) => level[k][1] < seat[2] + 2 * lift);
+  const corner = (s: 1 | -1) => back.reduce((m, k) => (level[k][0] * s > level[m][0] * s ? k : m));
+  // No lower than the bar, nor than the rock goes.
+  let foot = bar[1];
+  while (ring(foot - 2 * STEP).length !== n && foot < seat[1]) foot += STEP;
+  /** From one back corner round to the bar, over the edges it bears on. */
+  const side = (s: 1 | -1, end: Vec3): Vec3[] => {
+    const from = corner(s), step = back.includes((from + 1) % n) ? -1 : 1;
+    const start = edge(from, seat[1]);
+    let best: Vec3[] = [];
+    const over: number[] = [];
+    // Another edge is met as long as the line would otherwise go through the rock beyond the last.
+    for (let k = (from + step + n) % n; over.length < n - back.length; k = (k + step + n) % n) {
+      over.push(k);
+      const ys = over.map((_, i) => lerp(seat[1], foot, (i + 1) / (over.length + 1)));
+      const line = () => [start, ...over.map((e, i) => edge(e, ys[i])), end];
+      for (let pass = 0; pass < 40; pass++)
+        over.forEach((e, i) => {
+          const [p, , q] = line().slice(i, i + 3);
+          let lo = foot, hi = seat[1];
+          for (let t = 0; t < 26; t++) {
+            const [a, b] = [lerp(lo, hi, 0.4), lerp(lo, hi, 0.6)];
+            const [la, lb] = [a, b].map((y) => vDist(p, edge(e, y)) + vDist(edge(e, y), q));
+            if (la < lb) hi = b;
+            else lo = a;
+          }
+          ys[i] = (lo + hi) / 2;
+        });
+      best = line();
+      const last = best[best.length - 2];
+      if (Array.from({ length: 19 }, (_, i) => vLerp(last, end, (i + 1) / 20)).every((p) => vDist(rock.push(p, lift), p) < 5e-4)) return best.slice(0, -1);
+    }
+    return best.slice(0, -1);
+  };
+  const [a, b] = [vAdd(bar, ends[0]), vAdd(bar, ends[1])];
+  // Left to right, as the plane one runs.
+  const left = side(-1, a), right = side(1, b);
+  const middle = back.filter((k) => k !== corner(1) && k !== corner(-1)).sort((p, q) => level[p][0] - level[q][0]).map((k) => edge(k, seat[1]));
+  const corners = [...left.reverse(), ...middle, ...right];
+  const on = pointsAt(corners, Array.from({ length: 121 }, (_, i) => i / 120)).map((p) => rock.push(p, lift));
+  const free = (from: Vec3, to: Vec3) => Array.from({ length: FREE - 1 }, (_, i) => vLerp(from, to, (i + 1) / FREE));
+  const points = [a, ...free(a, on[0]), ...on, ...free(on[on.length - 1], b), b];
+  const real = on.map((p) => rock.normal(p));
+  const d0 = vNorm(vSub(on[0], a)), d1 = vNorm(vSub(on[on.length - 1], b));
+  return {
+    points,
+    normals: points.map((_, i) => real[clamp(i - FREE, 0, on.length - 1)]),
+    contact: [FREE, FREE + on.length - 1],
+    angle: Math.acos(clamp(vDot(d0, d1), -1, 1)),
+    length: lengths(points).at(-1)!,
+  };
+}
+
 /** Let the bar out along `barAt` until the strand is `length` long. Null if even the nearest bar is too far. */
 export function tautLoopOfLength(wrap: (bar: Vec3) => TautLoop | null, barAt: (d: number) => Vec3, length: number): { loop: TautLoop; bar: Vec3 } | null {
   // Too close in, the bar is under the rock and there is no loop: that counts as short.

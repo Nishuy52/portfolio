@@ -17,7 +17,7 @@ import { figureEight, pathLength, type FigureEight } from "./figureEight";
 import { MAX_STRAND_ANGLE, bandAcross, chipped, held, hornRock, type Horn } from "./horn";
 import { clamp, easeInOut, lerp, secant, smoothstep, spans, vAdd, vDist, vLerp, vNorm, vScale, vSub } from "./math";
 import { CORDELETTE_RADIUS } from "./sling";
-import { lengths, pointsAt, tautLoop, tautLoopOfLength, type RockSection, type TautLoop } from "./taut";
+import { lengths, pointsAt, seatedLoop, tautLoop, tautLoopOfLength, type RockSection, type TautLoop } from "./taut";
 import { grip, timelineFrame } from "./timeline";
 import { polylineLength } from "./tube";
 import type { PlacementFrame, Vec2, Vec3 } from "./types";
@@ -76,7 +76,7 @@ export function flakeHorn({ width, depth, height, gap, lean = 0, root = 0.85 * h
 }
 
 /** Cord lengths to choose from, metres, before tying. */
-export const FLAKE_CORDS = [6, 7, 8, 10] as const;
+export const FLAKE_CORDS = [6, 7, 8, 8.5, 10] as const;
 /** What the double fisherman's that joins the loop uses. */
 const JOIN = 0.45;
 const R = CORDELETTE_RADIUS;
@@ -88,7 +88,7 @@ const ENDS = [[0, 0, LANE], [0, 0, -LANE]] as const satisfies readonly [Vec3, Ve
 const LEAST_HEIGHT = 0.15;
 
 export type FlakeFit =
-  | { fits: true; /** Cord used, metres. */ cord: number; /** Between the strands at the knot. */ angle: number }
+  | { fits: true; /** Cord used, metres. */ cord: number; /** Between the strands at the knot. */ angle: number; /** The flake spreads below, so the loop does not lie in one plane. */ seated?: true }
   | { fits: false; reason: "no-gap" | "too-short" | "too-big" };
 
 interface Rig {
@@ -109,13 +109,14 @@ function masterKnot() {
   return knots[0];
 }
 
-const rigs = new WeakMap<Horn, Map<number, Rig | null>>();
+const rigs = new WeakMap<Horn, Map<string, Rig | null>>();
 
 /** A loop of this much cord weighted, or null if it cannot go round. */
-function rigFor(flake: Horn, cord: number): Rig | null {
+function rigFor(flake: Horn, cord: number, seated = false): Rig | null {
   let byCord = rigs.get(flake);
   if (!byCord) rigs.set(flake, (byCord = new Map()));
-  let rig = byCord.get(cord);
+  const key = `${cord}|${seated}`;
+  let rig = byCord.get(key);
   if (rig === undefined) {
     const { knot, inKnot } = masterKnot();
     const each = (cord - JOIN - inKnot.reduce((a, b) => a + b)) / 2;
@@ -124,8 +125,16 @@ function rigFor(flake: Horn, cord: number): Rig | null {
     const seat: Vec3 = [0, 1.5 * LANE, Math.min(...zs) - LIFT];
     // The knot hangs clear in front of the rock.
     const front = Math.max(...zs) + Math.max(...knot.strands.flat().map((p) => -p[2])) + R + 0.004;
-    const found = each > 0 ? tautLoopOfLength((bar) => tautLoop(hornRock(flake), seat, [1, 0, 0], bar, ENDS, LIFT), (d) => [0, -d, front], each) : null;
-    byCord.set(cord, (rig = found && { knot, inKnot, taut: found.loop, knotAt: found.bar }));
+    const rock = hornRock(flake);
+    const draw = (bar: Vec3) => (seated ? seatedLoop(rock, seat, bar, ENDS, LIFT) : tautLoop(rock, seat, [1, 0, 0], bar, ENDS, LIFT));
+    const barAt = (d: number): Vec3 => [0, -d, front];
+    const letOut = () => {
+      const d = secant((x) => (draw(barAt(x))?.length ?? 0) - each, 0.34 * each, 0.37 * each, 8);
+      const loop = draw(barAt(d));
+      return loop && d > 0.1 && Math.abs(loop.length - each) < 1e-3 ? { loop, bar: barAt(d) } : null;
+    };
+    const found = each <= 0 ? null : seated ? letOut() : tautLoopOfLength(draw, barAt, each);
+    byCord.set(key, (rig = found && { knot, inKnot, taut: found.loop, knotAt: found.bar }));
   }
   return rig;
 }
@@ -134,10 +143,11 @@ function rigFor(flake: Horn, cord: number): Rig | null {
 export function fitFlake(flake: Horn, cords: readonly number[] = FLAKE_CORDS): FlakeFit {
   if (flake.gap < 4 * R) return { fits: false, reason: "no-gap" };
   if (flake.height < LEAST_HEIGHT) return { fits: false, reason: "too-short" };
-  for (const cord of [...cords].sort((a, b) => a - b)) {
-    const rig = rigFor(flake, cord);
-    if (rig && rig.taut.angle <= MAX_STRAND_ANGLE) return { fits: true, cord, angle: rig.taut.angle };
-  }
+  for (const seated of [false, true])
+    for (const cord of [...cords].sort((a, b) => a - b)) {
+      const rig = rigFor(flake, cord, seated);
+      if (rig && rig.taut.angle <= MAX_STRAND_ANGLE) return { fits: true, cord, angle: rig.taut.angle, ...(seated && { seated }) };
+    }
   return { fits: false, reason: "too-big" };
 }
 
@@ -186,7 +196,7 @@ function partTied(path: readonly Vec3[], f: number, foot: Vec3, rest: number): V
 export function flakePlacement(progress: number, flake: Horn = DEFAULT_FLAKE, cords: readonly number[] = FLAKE_CORDS): PlacementFrame<FlakePhase, FlakeState> {
   const fit = fitFlake(flake, cords);
   return timelineFrame<FlakePhase, FlakeState>(FLAKE_PHASES, progress, (at) => {
-    const rig = fit.fits ? rigFor(flake, fit.cord) : null;
+    const rig = fit.fits ? rigFor(flake, fit.cord, fit.seated) : null;
     if (!rig) return { state: { fit, strands: [], knot: [], masterPoint: null } };
     const { taut, knot, inKnot, knotAt } = rig;
     const raise = easeInOut(at("raise")), drop = easeInOut(at("drop")), settle = easeInOut(at("settle")), tie = easeInOut(at("tie")), tension = easeInOut(at("tension"));
