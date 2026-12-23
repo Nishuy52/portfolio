@@ -61,7 +61,11 @@ export function inkSolid(b: StrokeBuilder, rings: readonly Vec3[][], id: string,
     const size = Math.hypot(q[0] - p[0], q[2] - p[2]);
     const tall = top[k][1] - rings[0][k][1];
     const lines = Math.min(46, Math.round(tall / (0.03 * dist)));
+    // Each face has a slant of its own, and is hatched in loose bunches.
+    const slant = 0.55 + 0.75 * hash01(seed + k, 201, SEED);
     for (let i = 0; i < lines; i++) {
+      const bunch = Math.floor(i / 5 + hash01(seed + k, 202, SEED));
+      if (lines > 8 && hash01(seed + k, 210 + bunch, SEED) < 0.45) continue;
       const h = hash01(seed + k, i, SEED);
       const at = (t: number, across: number): Vec3 => {
         const f = clamp(t, 0, 1) * (rings.length - 1);
@@ -73,7 +77,7 @@ export function inkSolid(b: StrokeBuilder, rings: readonly Vec3[][], id: string,
       const t = 0.12 + (0.85 * (i + h)) / lines;
       // Short on a big face: the pen works from the wrist.
       const reach = (0.35 + 0.6 * hash01(seed + k, i + 60, SEED)) * Math.min(1, (0.42 * Math.max(1, dist)) / size);
-      const fall = Math.min(0.3, (size / tall) * 0.7);
+      const fall = Math.min(0.3, (size / tall) * slant);
       const start = 0.04 + (size > 0.45 ? (0.9 - 0.9 * reach) * hash01(seed + k, i + 120, SEED) ** 2 : 0);
       b.add([at(t, start), at(t - fall * reach * 0.5, start + reach * 0.45), at(t - fall * reach, start + reach * 0.9)], outward, { width: w(0.004), rank: 1.05 * h - 0.12, alpha: 0.9 });
     }
@@ -82,8 +86,9 @@ export function inkSolid(b: StrokeBuilder, rings: readonly Vec3[][], id: string,
 
 /** Pen work for big flat faces seen from close by: strokes in loose bunches,
  *  each face with a slant of its own, and a crack or two that wanders down
- *  it. The edges are heavier than anything on the faces. */
-export function inkFacets(b: StrokeBuilder, rings: readonly Vec3[][], id: string): void {
+ *  it. The edges are heavier than anything on the faces. `busy`: how much of
+ *  it there is. */
+export function inkFacets(b: StrokeBuilder, rings: readonly Vec3[][], id: string, busy = 1): void {
   const n = rings[0].length;
   const seed = [...id].reduce((a, c) => (a * 31 + c.charCodeAt(0)) | 0, 11);
   const mix = (p: Vec3, q: Vec3, t: number) => p.map((v, c) => lerp(v, q[c], t)) as Vec3;
@@ -117,7 +122,7 @@ export function inkFacets(b: StrokeBuilder, rings: readonly Vec3[][], id: string
       if (run.length > 1) b.add(run, out, { width: typeof width === "number" ? width : run.map((_, i) => width(i)), rank, alpha: 0.9 });
     };
     const slant = 1.25 + 0.7 * (hash01(seed, k + 3, SEED) - 0.5);
-    const bunches = Math.min(190, Math.round(46 * size * (high - low) + 2));
+    const bunches = Math.min(190, Math.round(busy * 46 * size * (high - low) + 2));
     for (let i = 0; i < bunches; i++) {
       const r = (m: number) => hash01(seed + 57 * k, i * 40 + m, SEED);
       const [x0, y0] = [size * r(1), lerp(low, high, r(2))];

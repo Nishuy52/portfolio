@@ -49,16 +49,27 @@ export const LANDMARKS: readonly Landmark[] = [
   { id: "serac", side: "left", min: [SERAC.x - 4, SERAC.foot, SERAC.z - 4], max: [SERAC.x + 4, SERAC.top, SERAC.z + 4] },
 ];
 
+/** Goes on without a seam where the angle comes round again. */
+const TURN = 2 * Math.PI;
+function closing(radius: (h: number, a: number, y: number) => number): typeof radius {
+  return (h, angle, y) => {
+    const a = angle - TURN * Math.floor(angle / TURN);
+    const near = smoothstep(TURN - 0.7, TURN, a);
+    return near ? lerp(radius(h, a, y), radius(h, a - TURN, y), near) : radius(h, a, y);
+  };
+}
+
 /** A standing shape given by its radius at each height and angle. */
 function column(
   mesh: MeshLists,
   at: { x: number; z: number; from: number; to: number },
   rows: number,
   cols: number,
-  radius: (h: number, a: number, y: number) => number,
+  girth: (h: number, a: number, y: number) => number,
   shift: (h: number) => [number, number],
   cover: (p: Vec3, n: Vec3, h: number) => Vec3,
 ): (h: number, a: number) => Vec3 {
+  const radius = closing(girth);
   const point = (h: number, a: number): Vec3 => {
     const y = lerp(at.from, at.to, h);
     const r = radius(h, a, y);
@@ -67,11 +78,16 @@ function column(
   };
   addGrid(
     cols + 1,
-    rows + 1,
-    (i, j) => {
-      const h = j / rows;
+    rows + 3,
+    (i, row) => {
+      const h = clamp01((row - 1) / rows);
       const a = Math.PI * 2 * (1 - i / cols);
       const p = point(h, a);
+      // Closed at both ends.
+      if (row === 0 || row === rows + 2) {
+        const [sx, sz] = shift(h);
+        return { p: [at.x + sx, p[1], at.z + sz], cover: cover(p, [0, row ? 1 : -1, 0], h) };
+      }
       return { p, cover: cover(p, facetNormal(p, point(h, a - 0.06), point(Math.min(1, h + 0.012), a)), h) };
     },
     mesh,
@@ -141,7 +157,7 @@ export function needleEdge(y: number, out: Vec3): Vec3 {
     const [sx, sz] = needleShift(h);
     const ring = Array.from({ length: cols }, (_, i): Vec3 => {
       const a = Math.PI * 2 * (1 - i / cols);
-      const r = needleRadius(h, a, high);
+      const r = closing(needleRadius)(h, a, high);
       return [NEEDLE.x + sx + Math.cos(a) * r, high, NEEDLE.z + sz + Math.sin(a) * r];
     });
     return ring.reduce((m, p) => (p[0] * out[0] + p[2] * out[2] > m[0] * out[0] + m[2] * out[2] ? p : m));
