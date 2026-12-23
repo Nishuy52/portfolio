@@ -29,25 +29,41 @@ export interface WallSite {
   back?: number;
 }
 
-/** Where the climber looks during a stop: share of the stop, tilt in radians.
- *  Down at the hands as they work, and back up. */
-export type Glance = readonly (readonly [share: number, pitch: number])[];
+/** Where the climber looks during a stop: share of the stop, tilt in radians,
+ *  and on a wall the turn of the head to the left. Down at the hands as they
+ *  work, and back up. */
+export type Glance = readonly (readonly [share: number, pitch: number, yaw?: number])[];
 /** Leaning in to the work, crouching to it where it is low: share of the stop,
  *  and how far the eye moves, metres, in the axes of the look: right, up and
  *  (-) forward. It starts from upright, keeps the last to the end of the stop,
  *  and straightens up on the way on. */
 export type Lean = readonly (readonly [share: number, right: number, up: number, z: number])[];
 const downTo = (pitch: number): Glance => [[0, -0.06], [0.14, -0.08], [0.55, pitch], [1, pitch]];
+/** The first part of a stop: what comes after it has the rest. */
+const upTo = <T extends readonly [number, ...number[]]>(share: number, steps: readonly T[]) => steps.map(([s, ...rest]) => [s * share, ...rest]) as unknown as T[];
+/** At the belay plate: tilt, and turn to the left. (Where the card is on the
+ *  right the head starts back a little before the end.) */
+const PLATE_LOOK = [-0.38, 0.54] as const;
 /** (The pieces above P1 and P4 are within half a metre as it is.) */
 const LOOKS: Readonly<Record<string, { glance?: Glance; lean?: Lean }>> = {
   "p1-protection": { glance: downTo(-0.6), lean: [[0.1, 0, 0, 0], [0.45, -0.02, -0.08, -0.17], [0.68, -0.02, -0.1, -0.17], [0.86, 0, -0.26, -0.16]] },
-  "p1-belay": { glance: [[0, 0.35], [0.4, 0.35], [0.61, -0.35], [1, -0.35]], lean: [[-0.04, 0, 0, 0], [0.09, 0, 0, -0.11], [0.36, 0, 0, -0.11], [0.62, -0.03, -0.05, -0.17]] },
+  // Then down to the plate, seen past the climber's own sling.
+  "p1-belay": {
+    glance: [...upTo(0.59, [[0, 0.35], [0.4, 0.35], [0.61, -0.35], [1, -0.35]]), [0.7, ...PLATE_LOOK], [1, ...PLATE_LOOK]],
+    lean: [...upTo(0.59, [[-0.04, 0, 0, 0], [0.09, 0, 0, -0.11], [0.36, 0, 0, -0.11], [0.62, -0.03, -0.05, -0.17], [1, -0.03, -0.05, -0.17]]), [0.7, 0.196, -0.344, -0.25]],
+  },
   "p2-protection": { glance: downTo(-0.5) },
-  "p2-belay": { glance: [[0, 0.02], [0.14, -0.02], [0.3, -0.1], [0.7, -0.15], [0.82, -0.26], [1, -0.26]], lean: [[-0.06, 0, 0, 0], [0.08, -0.03, 0.02, -0.26], [0.17, -0.03, 0.02, -0.26], [0.5, -0.03, 0, -0.19]] },
+  "p2-belay": {
+    glance: [...upTo(0.7, [[0, 0.02], [0.14, -0.02], [0.3, -0.1], [0.7, -0.15], [0.82, -0.26], [1, -0.26]]), [0.86, ...PLATE_LOOK], [0.92, ...PLATE_LOOK], [1, -0.36, 0.2]],
+    lean: [...upTo(0.7, [[-0.06, 0, 0, 0], [0.08, -0.03, 0.02, -0.26], [0.17, -0.03, 0.02, -0.26], [0.5, -0.03, 0, -0.19], [1, -0.03, 0, -0.19]]), [0.86, 0.137, -0.194, -0.17]],
+  },
   "p3-protection": { glance: downTo(-0.25), lean: [[0, 0, 0, 0], [0.2, -0.04, 0, -0.2], [0.45, -0.04, -0.03, -0.28], [0.68, -0.04, -0.04, -0.28], [0.86, -0.04, -0.15, -0.26]] },
   "simul-glacier": { lean: [[0.05, 0, 0, 0], [0.5, -0.02, 0.05, -0.1]] },
   "p4-protection": { glance: downTo(-0.45), lean: [[0.1, 0, 0, 0], [0.55, -0.02, -0.06, -0.11]] },
-  "p4-belay": { glance: [[0, 0.1], [0.42, 0.1], [0.6, -0.27], [1, -0.28]], lean: [[-0.07, 0, 0, 0], [0.06, -0.02, 0, -0.16], [0.42, -0.02, 0, -0.16], [0.62, -0.02, -0.1, -0.18]] },
+  "p4-belay": {
+    glance: [...upTo(0.7, [[0, 0.1], [0.42, 0.1], [0.6, -0.27], [1, -0.28]]), [0.86, ...PLATE_LOOK], [0.92, ...PLATE_LOOK], [1, -0.36, 0.2]],
+    lean: [...upTo(0.7, [[-0.07, 0, 0, 0], [0.06, -0.02, 0, -0.16], [0.42, -0.02, 0, -0.16], [0.62, -0.02, -0.1, -0.18], [1, -0.02, -0.1, -0.18]]), [0.86, 0.252, -0.418, -0.27]],
+  },
   "p5-protection": { glance: downTo(-0.4) },
   "simul-ridge": { lean: [[-0.16, 0, 0, 0], [0.12, 0.08, -0.22, -0.72], [0.36, 0.08, -0.22, -0.72], [0.47, 0.06, -0.26, -0.84], [0.7, 0.06, -0.26, -0.84], [1, 0.04, -0.08, -0.3]] },
   "ridge-placement-1": { glance: [[0, -0.5], [1, -0.5]], lean: [[-0.14, 0, 0, 0], [0.05, 0, -0.12, -0.33]] },

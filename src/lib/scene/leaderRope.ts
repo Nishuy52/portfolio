@@ -127,10 +127,10 @@ const OVER_ICE = { from: SCRAMBLE.to - 0.6, to: SCRAMBLE.to - 8 } as const;
 
 /* ---------- at the last belay ---------- */
 
-/** The rope taken in lies in a heap on the ledge, by the leader's right
+/** The rope taken in lies in a heap on the ledge, by the leader's left
  *  foot; in their own axes from the eye. `before`: metres of it when the
  *  second sets off. */
-const HEAP = { at: [0.2, 0, 0.2] as Vec3, loops: 12, reach: 0.17, before: 3 } as const;
+const HEAP = { at: [-0.26, 0, 0.14] as Vec3, loops: 12, reach: 0.17, before: 3 } as const;
 let piled: { key: string; line: Vec3[]; long: number } | undefined;
 function heapBy({ eye, heading, leaning }: Pick<Journey, "eye" | "heading" | "leaning">): { line: Vec3[]; long: number } {
   const feet = eye.map((v, i) => v - leaning[i]);
