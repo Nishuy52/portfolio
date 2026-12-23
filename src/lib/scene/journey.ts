@@ -28,7 +28,7 @@ import { EYE_HEIGHT, GLACIER_WAY, READING_DISTANCE, cardStand } from "./glacier"
 import { BELAY_AT, RIDGE_HEADING, RIDGE_WAY, SCRAMBLE, SUMMIT, crestX, fromRidge, wayHeightAt } from "./massif";
 import { type Vec3, clamp, clamp01, lerp, lerp3, normalize3, progressIn, smoothstep, turnBy } from "./math";
 import { BELAY_FLAKE } from "./ridge";
-import { type RidgeSite, WALL_SITES, type WallSiteId, crestHeightAt, SECOND_WAY, gazeAt, glanceOf, isStop, leadSide, leanOf, ridgePlan, wallSite, workAt } from "./placements";
+import { type RidgeSite, WALL_SITES, type WallSiteId, crestHeightAt, SECOND_WAY, gazeAt, glanceOf, isStop, leadSide, leanOf, ridgePlan, wallSite } from "./placements";
 import { type RouteLayout, SEGMENT_IDS, type SegmentId, layoutFromBoxes } from "./route";
 import { type Knot, along, createTrack } from "./track";
 import { type Trail, keyOf } from "./trail";
@@ -51,7 +51,8 @@ export interface Journey {
   /** The climber's eye, stage metres (x right, y up, -z into the mountain).
    *  On the walls it is `onStage` of a point off the face (face.ts). */
   eye: Vec3;
-  /** How much of that is leaning in to the work at a stop. */
+  /** How much of that is leaning in to the work at a stop: without it, the
+   *  eye is where it is standing. */
   leaning: Vec3;
   /** Distance along the way: from the lip on the glacier, from where it is
    *  gained on the ridge. 0 elsewhere. */
@@ -407,18 +408,17 @@ function plan(layout: RouteLayout) {
   const leans = s.placements.flatMap(({ id, from, to }, i) => {
     const lean = leanOf(id);
     if (!lean) return [];
+    const last = lean[lean.length - 1];
+    const held = lerp(from, to, last[0]);
     const next = s.placements[i + 1]?.from ?? s.lookUp[1];
-    // The last one is a step up to the flake and back.
-    const out = id === "last-belay" ? s.lookUp[1] : Math.min(to + 0.12 * layout.screen, lerp(to, next, 0.9));
-    const back = id === "last-belay" ? to : to - 0.08 * layout.screen;
-    const work = workAt(id, s.leads.length);
-    return [{ from, out, work, metres: createTrack([[lerp(from, to, lean[1]), 0], [lerp(from, to, lean[2]), lean[0]], [Math.max(back, lerp(from, to, lean[2])), lean[0]], [out, 0]]) }];
+    // The last one is a step up to the flake, and back for the summit.
+    const [back, out] = id === "last-belay" ? [to, s.lookUp[1]] : [Math.max(held, to - 0.08 * layout.screen), Math.min(to + 0.14 * layout.screen, lerp(to, next, 0.95))];
+    const axis = (k: 1 | 2 | 3) => createTrack([...lean.map((q): Knot => [lerp(from, to, q[0]), q[k]]), [back, last[k]], [out, 0]]);
+    return [{ from: lerp(from, to, lean[0][0]), out, x: axis(1), y: axis(2), z: axis(3) }];
   });
-  const leaning = (p: number, eye: Vec3): Vec3 => {
+  const leaning = (p: number, yaw: number): Vec3 => {
     const at = leans.find((q) => p > q.from && p < q.out);
-    const metres = at ? at.metres(p) : 0;
-    if (!at || !metres) return [0, 0, 0];
-    return normalize3(at.work.map((v, i) => v - eye[i]) as Vec3).map((v) => v * metres) as Vec3;
+    return at ? turnBy(yaw, [at.x(p), at.y(p), at.z(p)]) : [0, 0, 0];
   };
   return { schedule: s, leaning, u, y, z, onward, round, tilt, turn, aside, work: (p: number) => shifted(p) + over(p), crouch, sway };
 }
@@ -476,7 +476,8 @@ export function journeyAt(progress: number, layout: RouteLayout): Journey {
   const facing = turn(p);
   const lean = ground === "lower-wall" || ground === "upper-wall" ? Math.abs(facing) : 0;
   const upright: Vec3 = onRidge ? ridgeEye(s2, sway(p), crouch(p)) : [lerp(x, Math.sign(facing) * LEAN.u, lean), onSnow ? snowEye(-eyeZ) : y(p), eyeZ + LEAN.z * lean];
-  const inwards = leaning(p, upright);
+  const heading = round(p) + (onRidge ? RIDGE_WAY.turn(s2) : onSnow ? GLACIER_WAY.turn(-eyeZ) * smoothstep(3.45, 5.5, -eyeZ) : 0);
+  const inwards = leaning(p, heading + (onRidge ? aside(p) : 0));
   return {
     firstPerson: Math.min(PACE(progressIn(...s.flyIn, p)), PACE(1 - progressIn(...s.pullOut, p))),
     trail,
@@ -486,7 +487,7 @@ export function journeyAt(progress: number, layout: RouteLayout): Journey {
     eye: upright.map((v, i) => v + inwards[i]) as Vec3,
     leaning: inwards,
     along: onRidge ? s2 : onSnow ? -eyeZ : 0,
-    heading: round(p) + (onRidge ? RIDGE_WAY.turn(s2) : onSnow ? GLACIER_WAY.turn(-eyeZ) * smoothstep(3.45, 5.5, -eyeZ) : 0),
+    heading,
     pitch: tilt(p) + (onSnow ? steepening(-eyeZ) : 0),
     turn: facing,
     aside: onRidge ? aside(p) : 0,
