@@ -353,7 +353,7 @@ export function planHands(): HandsPlan {
         if (!best || deep < best.deep) best = { next, end: e, deep };
         if (deep < 0.012) break;
       }
-      if (best && best.deep > 0.03) best = null;
+      if (best && best.deep > 0.022) best = null;
       if (!best) last.to = before;
       if (best) {
         list.push(best.next);
@@ -455,7 +455,7 @@ function arcFor(side: Side, from: Stay, to: Stay, at: (s: number) => Journey): {
   let [best, least] = [0.07, Infinity];
   for (const arc of [0.07, 0.11, 0.15, 0.2, 0.26, 0.34]) {
     let deep = 0;
-    for (let t = 0.04; t < 0.98; t += 0.04) {
+    for (let t = 0.025; t < 1; t += 0.025) {
       const j = at(from.to + (to.from - from.to) * t);
       const eye = V(...j.eye);
       const { view, body } = facingOf(j, turnFor(VIEW, j.ground).yaw);
