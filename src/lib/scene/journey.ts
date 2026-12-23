@@ -150,9 +150,12 @@ export function scheduleOf(layout: RouteLayout): Schedule {
   place("p1-protection", ...(split(flyIn[1], cards.p1.out, 0.14, 0.9) as [number, number]));
 
   // Between two cards of the climb: the belay at the top of one pitch, then
-  // the first piece on the next.
+  // the first piece on the next. In screens, where the page leaves room for
+  // it: the climb up, the belay, the climb on, the piece, and out.
+  const BETWEEN = [0.13, 0.9, 0.11, 0.5, 0.08];
+  const ends = BETWEEN.map((_, i) => BETWEEN.slice(0, i + 1).reduce((x, y) => x + y) / BETWEEN.reduce((x, y) => x + y));
   const upTo = (belay: WallSiteId, a: number, piece: WallSiteId, b: number) => {
-    const [b0, b1, p0, p1] = split(a, b, 0.13, 0.47, 0.58, 0.92);
+    const [b0, b1, p0, p1] = split(a, b, ...ends);
     place(belay, b0, b1);
     place(piece, p0, p1);
   };
@@ -167,10 +170,10 @@ export function scheduleOf(layout: RouteLayout): Schedule {
     });
   };
   const items = holds(layout.items);
-  const [b0, b1, t0, t1, l0, l1, l2, l3] = split(cards.p3.back, items[0][0], 0.09, 0.21, 0.23, 0.47, 0.44, 0.6, 0.67, 0.89);
+  const [b0, b1, t0, t1, l0, l1, l2, l3] = split(cards.p3.back, items[0][0], 0.082, 0.278, 0.297, 0.516, 0.488, 0.635, 0.698, 0.9);
   place("simul-glacier", b0, b1);
 
-  const [atScramble, midScramble, atUpperWall, q0, q1] = split(items[items.length - 1][1], cards.p4.out, 0.22, 0.42, 0.63, 0.8, 0.96);
+  const [atScramble, midScramble, atUpperWall, q0, q1] = split(items[items.length - 1][1], cards.p4.out, 0.193, 0.369, 0.554, 0.703, 0.966);
   place("p4-protection", q0, q1);
   upTo("p4-belay", cards.p4.back, "p5-protection", cards.p5.out);
 
