@@ -2,7 +2,7 @@
 
 import { type RefObject, useEffect, useMemo, useRef } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
-import { type BufferGeometry, Group, Mesh, MeshBasicMaterial, type Object3D, PlaneGeometry } from "three";
+import { BufferAttribute, BufferGeometry, Group, Mesh, MeshBasicMaterial, type Object3D, PlaneGeometry, Sphere, Vector3 } from "three";
 import { getJourney } from "@/lib/scene/climbView";
 import type { Draftsman } from "@/lib/scene/draftsman";
 import { FACE_V, WALL_BREAK, wallRise, wallSetback } from "@/lib/scene/face";
@@ -13,6 +13,7 @@ import { type GroundSet, groundInView } from "@/lib/scene/inView";
 import type { Surface } from "@/lib/scene/mountain";
 import type { SceneDetail } from "@/lib/scene/sceneMode";
 import { type StrokeArrays, StrokeBuilder } from "@/lib/scene/strokes";
+import { tilesOf } from "@/lib/scene/tiles";
 import {
   type SceneUniforms,
   type Subject,
@@ -26,6 +27,12 @@ import {
 /** Chunks further than this from the eye (metres) are not drawn. */
 const VIEW_RANGE = 5.2;
 
+/** From across the glacier the upper wall is drawn from coarser chunks, until
+ *  the eye is this near to it, metres. */
+const FAR_WALL = { from: 9, step: 0.1, hatch: 0.07, grain: 40 } as const;
+/** And the ridge, as a skyline, this much coarser. */
+const FAR_RIDGE = 2.4;
+
 /** The scenery is a ring kilometres across; it stays centred on the eye, so
  *  it can be drawn small. World units per metre. */
 export const SCENERY_SCALE = 0.15;
@@ -35,14 +42,31 @@ export const SCENERY_SCALE = 0.15;
 const ORDER = { scenery: 7, ground: 11, wall: 14 } as const;
 
 
+/** Each way across the ground plan. */
+const TILES = 6;
+
+/** The same vertices in several geometries, for the culling. */
+function tiled(whole: BufferGeometry, made: { dispose(): void }[]): BufferGeometry[] {
+  const position = whole.getAttribute("position").array as Float32Array;
+  return tilesOf(position, whole.index!.array as Uint32Array, TILES).map(({ index, centre, radius }) => {
+    const tile = new BufferGeometry();
+    for (const [name, attribute] of Object.entries(whole.attributes)) tile.setAttribute(name, attribute);
+    tile.setIndex(new BufferAttribute(index, 1));
+    tile.boundingSphere = new Sphere(new Vector3(...centre), radius);
+    made.push(tile);
+    return tile;
+  });
+}
+
 const isLandmark = (kind: GroundSet): kind is LandmarkId => LANDMARKS.some((l) => l.id === kind);
 
 function showGround(root: Group, sets: Partial<Record<GroundSet, Object3D>>): void {
   const j = getJourney();
   const seen = groundInView(j);
+  const across = seen.upperWall && j.eye[2] + WALL_BREAK.setback > FAR_WALL.from;
   for (const c of root.children) {
     const v = c.userData.v as number;
-    c.visible = (v > seen.wallFrom && v < seen.wallTo && Math.abs(v + wallRise(v) - j.eye[1]) < VIEW_RANGE) || (seen.upperWall && v > WALL_BREAK.v);
+    c.visible = c.userData.far ? across : (v > seen.wallFrom && v < seen.wallTo && Math.abs(v + wallRise(v) - j.eye[1]) < VIEW_RANGE) || (seen.upperWall && !across && v > WALL_BREAK.v);
   }
   for (const [kind, set] of Object.entries(sets)) set.visible = seen[kind as GroundSet];
 }
@@ -90,7 +114,8 @@ export function FirstPersonGround({
     const made: { dispose(): void }[] = [];
     const middle = (i: number) => FACE_V.from + (i + 0.5) * CHUNK_HEIGHT;
     const chunks = Array.from({ length: CHUNK_COUNT }, (_, i) => i);
-    const others: GroundSet[] = ["foot", "scenery", ...LANDMARKS.map((l) => l.id), "glacier", "massif", "ridge"];
+    const farChunks = chunks.filter((i) => middle(i) > WALL_BREAK.v);
+    const others: GroundSet[] = ["foot", "scenery", ...LANDMARKS.map((l) => l.id), "glacier", "massif", "ridge-far", "ridge"];
     let live = true;
     let told = false;
 
@@ -100,11 +125,13 @@ export function FirstPersonGround({
       made.push(surface, ink);
       const group = new Group();
       const add = (geometry: BufferGeometry, part: "wash" | "outline" | "strokes", order: number) => {
-        const mesh = new Mesh(geometry, materials[kit][part]);
-        mesh.renderOrder = order;
-        // Always around the viewer, and visible exactly when it is needed.
-        mesh.frustumCulled = kit === "wall";
-        group.add(mesh);
+        // The ground lies all round the viewer: only the part in the frame
+        // is drawn.
+        for (const tile of kit === "wall" ? [geometry] : tiled(geometry, made)) {
+          const mesh = new Mesh(tile, materials[kit][part]);
+          mesh.renderOrder = order;
+          group.add(mesh);
+        }
       };
       add(surface, "wash", ORDER[kit]);
       add(surface, "outline", ORDER[kit] + 1);
@@ -126,16 +153,26 @@ export function FirstPersonGround({
       const chunkIsNear = chunks.length > 0 && Math.abs(middle(chunks[0]) - v) < VIEW_RANGE;
       if (!chunkIsNear && others.length) {
         const kind = others.shift()!;
-        const group = build(await (isLandmark(kind) ? draftsman.request("landmark", { id: kind, coarse: detail.ground }) : draftsman.request(kind, { coarse: detail.ground })), kind === "scenery" ? "scenery" : "ground");
+        const coarse = detail.ground;
+        const drawing = isLandmark(kind)
+          ? draftsman.request("landmark", { id: kind, coarse })
+          : kind === "ridge-far"
+            ? draftsman.request("ridge", { coarse: Math.max(coarse, FAR_RIDGE) })
+            : draftsman.request(kind, { coarse });
+        const group = build(await drawing, kind === "scenery" ? "scenery" : "ground");
         if (!(await ready(group))) return;
         group.name = kind;
         (kind === "scenery" ? sceneryRoot : groundRoot).add(group);
         sets.current[kind] = group;
       } else {
-        const i = chunks.shift();
+        const far = !chunkIsNear && farChunks.length > 0;
+        const i = far ? farChunks.shift() : chunks.shift();
         if (i === undefined) return;
-        const group = build(await draftsman.request("chunk", { chunk: i, detail: detail.face }), "wall");
+        const { step, hatch, grain } = detail.face;
+        const face = far ? { step: Math.max(step, FAR_WALL.step), hatch: Math.max(hatch, FAR_WALL.hatch), grain: Math.min(grain, FAR_WALL.grain) } : detail.face;
+        const group = build(await draftsman.request("chunk", { chunk: i, detail: face }), "wall");
         if (!(await ready(group))) return;
+        group.userData.far = far;
         group.userData.v = middle(i);
         group.position.set(0, wallRise(middle(i)), -wallSetback(middle(i)));
         wallRoot.add(group);

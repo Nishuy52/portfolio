@@ -115,7 +115,9 @@ or *Progression*; it is kept in localStorage and restored before first paint as
   snow and scramble between the walls, the crevasses and the way round them, the ridge,
   the ranges around, and what stands beside the climbing cards.
 - Pen strokes are draped on the mesh that is shown. `inView.ts` decides which parts are
-  drawn, mesh and strokes together.
+  drawn, mesh and strokes together; `tiles.ts` splits them so that what is out of the frame
+  is skipped, and the upper wall and the ridge have coarser versions for the view from
+  across the glacier.
 
 **Camera.** `journeyAt(progress, layout)` is a pure function of scroll, so it reverses
 exactly: `scheduleOf(layout)` says when, from the measured edges of the cards (`route.ts`),

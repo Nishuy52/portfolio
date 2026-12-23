@@ -5,7 +5,7 @@ import { FACE_V, WALL_BREAK, WALL_TOP } from "./face";
 import type { Journey } from "./journey";
 import type { LandmarkId } from "./landmarks";
 
-export type GroundSet = "scenery" | "foot" | "glacier" | "massif" | "ridge" | LandmarkId;
+export type GroundSet = "scenery" | "foot" | "glacier" | "massif" | "ridge" | "ridge-far" | LandmarkId;
 
 /** The lip of a wall can be in view from this far below it. */
 const LIP_IN_VIEW = 3.2;
@@ -27,8 +27,9 @@ export function groundInView({ ground, eye, turn }: Readonly<Journey>) {
     // Behind the climber on the upper wall, and below the ridge.
     glacier: ground === "glacier" || (ground === "lower-wall" && lipShows) || (ground === "upper-wall" && turn !== 0) || footShows || ground === "ridge",
     massif: ground === "glacier" || lipShows || footShows || (ground === "upper-wall" && turn !== 0) || ground === "ridge",
-    // From the glacier it is the skyline.
-    ridge: ground === "ridge" || ground === "glacier" || lipShows,
+    ridge: ground === "ridge" || (ground === "upper-wall" && lipShows),
+    // From the glacier it is the skyline, drawn with fewer strokes.
+    "ridge-far": ground === "glacier" || (ground === "lower-wall" && lipShows),
     // Each landmark only while its own look can show it.
     aiguille: ground === "lower-wall" && turn < 0,
     "ice-dagger": ground === "upper-wall" && turn < 0,

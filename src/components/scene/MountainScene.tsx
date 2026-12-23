@@ -2,7 +2,7 @@
 
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
-import { type Group, MathUtils, type Mesh, type PerspectiveCamera, SphereGeometry, Vector3 } from "three";
+import { type Group, MathUtils, type Mesh, type PerspectiveCamera, type RenderItem, SphereGeometry, Vector3 } from "three";
 import { getPageProgress, getTimeOfDay, skyColorAt, subscribePageProgress } from "@/lib/timeOfDay";
 import { setClimbSegment } from "@/lib/scene/climbSegment";
 import { setJourney } from "@/lib/scene/climbView";
@@ -129,6 +129,10 @@ function useContextLossGuard(onContextLost: () => void) {
 
 /** Waits for the worker to draw the mountain; the CSS backdrop is on screen
  *  until the first frame of it (onReady). */
+/** Everything here keeps to its `renderOrder`; within one, the nearest first,
+ *  so that what is hidden is not painted. */
+const nearestFirst = (a: RenderItem, b: RenderItem) => a.groupOrder - b.groupOrder || a.renderOrder - b.renderOrder || a.z - b.z || a.id - b.id;
+
 function ClimbScene({ onContextLost, ...props }: SceneProps) {
   useContextLossGuard(onContextLost);
   const { detail } = props.config;
@@ -429,6 +433,7 @@ export default function MountainScene({
       flat
       gl={{ antialias: true, alpha: false, powerPreference: "default" }}
       camera={{ fov: WIDE_FOV, near: 1, far: 4000 }}
+      onCreated={({ gl }) => gl.setTransparentSort(nearestFirst)}
       aria-hidden="true"
     >
       <ClimbScene

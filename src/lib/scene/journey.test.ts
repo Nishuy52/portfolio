@@ -202,7 +202,7 @@ describe("what is in view", () => {
 
   it("has both sides of a hand-over drawn before and after it", () => {
     const [[a0, a1], [c0, c1]] = s.topOuts;
-    for (const p of [a0, (a0 + a1) / 2, a1]) expect(seen(p), `onto the glacier, ${p}`).toMatchObject({ glacier: true, massif: true, scenery: true });
+    for (const p of [a0, (a0 + a1) / 2, a1]) expect(seen(p), `onto the glacier, ${p}`).toMatchObject({ "ridge-far": true, glacier: true, massif: true, scenery: true });
     for (const d of [-0.01, 0.01]) expect(seen(s.atUpperWall + d * layout.screen), "onto the upper wall").toMatchObject({ glacier: true, massif: true });
     for (const p of [c0, (c0 + c1) / 2, c1]) expect(seen(p), `onto the ridge, ${p}`).toMatchObject({ ridge: true, massif: true, scenery: true });
   });

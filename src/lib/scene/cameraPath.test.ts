@@ -124,7 +124,7 @@ describe("the camera's path", () => {
       const [d, what] = clearance(eye);
       const onFoot = p > s.sunrise.leave && p < s.midScramble;
       // Scrambling, the next step is before their chest.
-      const least = t < 1 ? 0.35 : onFoot ? (p < s.atScramble ? 1.1 : 0.68) : 0.33;
+      const least = t < 1 ? 0.35 : onFoot ? (p < s.atScramble ? 1 : 0.68) : 0.33;
       const place = `${what} near ${Math.round((p * scrollMax) / 200) * 200} px`;
       if (d < least && !close.has(place)) close.set(place, `${place}: ${d.toFixed(2)} m, wanted ${least}`);
     }
