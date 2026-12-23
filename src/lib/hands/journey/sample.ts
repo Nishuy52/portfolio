@@ -105,7 +105,9 @@ function freeHand(side: Side, j: Moment["journey"], view: Quaternion, back: numb
   const low = ease(way, 19, 21) * (1 - ease(way, 82, 84)) + ease(way, ON_RIDGE, ON_RIDGE + 2);
   const wrist = V(s * FREE.wrist.x, FREE.wrist.y - UNDER_CARDS * low - DROP * easeInOut(clamp01(card)), FREE.wrist.z + back);
   const grip = V(s * pose.grip.x, pose.grip.y, pose.grip.z).applyQuaternion(hand).add(wrist);
-  return { position: grip.applyQuaternion(view), quaternion: view.clone().multiply(hand), pose, loose: 1, tool: null, thing: "tool", on: "nothing" };
+  // Leaning in to the work, an idle hand stays back.
+  const behind = V(...j.leaning).clampLength(0, 0.3);
+  return { position: grip.applyQuaternion(view).sub(behind), quaternion: view.clone().multiply(hand), pose, loose: 1, tool: null, thing: "tool", on: "nothing" };
 }
 
 const hipTool = (side: Side, body: Quaternion): RigidPose => ({
@@ -291,7 +293,7 @@ export function spansOf(rig: SampleRig, id: StopId): Spans | null {
  *  fingertips on its strand and the palm outside: never between the eye and
  *  the hitch. In the frame of the shoulders, right hand. While it ties, the
  *  right hand turns as the rig has it. */
-const ON_STRAND = handFacing(V(-0.8, 0, 0.6), V(-0.6, 0.18, -0.78));
+const ON_STRAND = handFacing(V(-0.95, 0, -0.3), V(0.2, 0.2, -0.95));
 const ON_SLEEVE = handFacing(V(-0.75, 0.1, -0.65), V(-0.45, 0.85, -0.3));
 const TYING = ["clip", "reach", "loop", "turn", "clipLoop"];
 const MUNTER = [...TYING, "dress", "lock", "flip", "flipBack", "ready", "takeIn"];
@@ -299,7 +301,7 @@ const MUNTER = [...TYING, "dress", "lock", "flip", "flipBack", "ready", "takeIn"
 /** Held round its length, so it may be held from any side of it. */
 const ROUND: readonly PoseName[] = ["slingPinch", "slingTug", "ropeFist", "nutPinch"];
 /** About where the forearm comes from, right side, from the eye. */
-const ELBOW = V(0.3, -0.5, 0.0);
+const ELBOW = V(0.32, -0.55, 0.35);
 
 /** Turned about the rope or sling in the fingers until the hand goes on from
  *  the forearm; the rig says only how the rope runs, and where the thumb is. */
