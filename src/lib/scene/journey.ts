@@ -22,7 +22,7 @@
  * together and with weight.
  */
 
-import { CLIMBER_EYE } from "./climberModel";
+import { CLIMBER_EYE, LEADER_AT_FOOT } from "./climberModel";
 import { ARETE_U, WALL_BREAK, WALL_TOP, onStage } from "./face";
 import { EYE_HEIGHT, GLACIER_WAY, READING_DISTANCE, cardStand } from "./glacier";
 import { BELAY_AT, RIDGE_HEADING, RIDGE_WAY, SCRAMBLE, SUMMIT, crestX, fromRidge, wayHeightAt } from "./massif";
@@ -199,12 +199,8 @@ export function scheduleOf(layout: RouteLayout): Schedule {
 export const EYE_DISTANCE = 1.4;
 /** And while climbing and placing gear: the wall is within arm's reach. */
 export const WORK_DISTANCE = 0.75;
-/** At the start, standing at the foot with both gloves on the rock; and at
- *  the head of the scramble. */
-const WALL_STANCE = 1.12;
+/** At the head of the scramble. */
 const UPPER_STANCE = 1.7;
-/** The eye's place across the wall. */
-const LINE_U = 0.25;
 /** Looking out, the climber leans in and right: more of the valley shows
  *  past the edge of the wall. (Mirrored for a look to the right.) */
 const LEAN = { u: 0.9, z: -0.5 } as const;
@@ -291,7 +287,7 @@ function plan(layout: RouteLayout) {
     [lip2[1], gained[1]],
   ]);
   const z = createTrack([
-    [s.flyIn[1], WALL_STANCE],
+    [s.flyIn[1], LEADER_AT_FOOT[2]],
     ...work("p1-protection"),
     ...card(c.p1),
     ...work("p1-belay"),
@@ -358,7 +354,7 @@ function plan(layout: RouteLayout) {
   const sway = swing((q) => q.lean, 0);
   const crouch = swing((q) => RIDGE_EYE - q.eye, 0);
   const u = createTrack([
-    [s.flyIn[1], LINE_U],
+    [s.flyIn[1], LEADER_AT_FOOT[0]],
     ...(Object.keys(WALL_SITES) as WallSiteId[]).flatMap(across),
   ]);
   const tilt = createTrack([
@@ -406,6 +402,9 @@ function planOf(layout: RouteLayout) {
   if (!made) plans.set(layout, (made = plan(layout)));
   return made;
 }
+
+/** `scheduleOf`, worked out once for each layout. */
+export const plannedOf = (layout: RouteLayout): Schedule => planOf(layout).schedule;
 
 /** The move between the wide view and first person, 0..1. Distance shrinks by
  *  a steady share for every part of it (closingIn), so an even pace here
@@ -462,7 +461,7 @@ export function journeyAt(progress: number, layout: RouteLayout): Journey {
     turn: facing,
     aside: onRidge ? aside(p) : 0,
     work: onRidge ? work(p) : 0,
-    second: p > s.lookUp[1] ? lerp(SECOND_WAY.from, SECOND_WAY.to, smoothstep(0, 0.92, progressIn(...s.pullOut, p))) : null,
+    second: p > s.lookUp[1] ? lerp(SECOND_WAY.from, SECOND_WAY.to, smoothstep(0, 0.78, progressIn(...s.pullOut, p))) : null,
     ground,
   };
 }
@@ -608,7 +607,7 @@ export function lensShift(width: number): number {
 
 /** Right edge of the cards from the page's CSS (72rem column, 1.5rem
  *  gutter, 34rem cards), when it has not been measured. */
-function cardRightOf({ width, cardRight }: Viewport): number {
+export function cardRightOf({ width, cardRight }: Viewport): number {
   return cardRight ?? (Math.max(0, (width - 1152) / 2) + 24 + Math.min(544, width - 48)) / width;
 }
 
@@ -642,7 +641,7 @@ export function turnFor(view: Viewport, ground: Ground): { yaw: number; shift: n
 /** Where the climber stands while the camera comes and goes: their eye, at
  *  the foot of the wall and at the last belay. */
 function standAt(end: boolean): Vec3 {
-  return end ? ridgeEye(BELAY_AT) : [LINE_U, CLIMBER_EYE, WALL_STANCE];
+  return end ? ridgeEye(BELAY_AT) : LEADER_AT_FOOT;
 }
 
 /** Where the stage stands: so that the climber's feet are where the figure

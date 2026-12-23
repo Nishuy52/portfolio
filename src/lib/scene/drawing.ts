@@ -4,17 +4,20 @@
  * thread where workers exist (draftsman.ts has the fallback).
  */
 
-import { type ClimberPose, drawClimber } from "./climberModel";
+import type { ClimberPose } from "./climberModel";
 import { type Face, createFace } from "./face";
 import { type FaceChunk, type FaceDetail, buildFaceChunk } from "./faceMesh";
 import { drawFoot } from "./foot";
 import { drawGlacier } from "./glacier";
+import { drawHeadlamp } from "./headlamp";
 import { drawMassif } from "./massif";
 import { type LandmarkId, drawLandmark } from "./landmarks";
-import { type MountainDrawing, drawMountain } from "./mountain";
+import { type MountainDrawing, type Surface, drawMountain } from "./mountain";
 import type { InkDetail } from "./mountainInk";
+import { type Party, drawParty } from "./party";
 import { createRidge, drawRidge } from "./ridge";
 import { type Drawing, drawScenery } from "./scenery";
+import { type SecondRig, drawSecond } from "./second";
 
 export interface DrawJobs {
   mountain: { ask: { terrainStep: number; ink: InkDetail }; answer: MountainDrawing };
@@ -25,7 +28,11 @@ export interface DrawJobs {
   glacier: { ask: { coarse: number }; answer: Drawing };
   massif: { ask: { coarse: number }; answer: Drawing };
   ridge: { ask: { coarse: number }; answer: Drawing };
-  climber: { ask: { pose: ClimberPose }; answer: Drawing };
+  climber: { ask: { pose: ClimberPose }; answer: Party };
+  /** The second on the ridge, in pieces to be posed. */
+  second: { ask: Record<string, never>; answer: SecondRig };
+  /** The rock lit by the headlamps at the foot of the wall. */
+  headlamp: { ask: Record<string, never>; answer: Surface };
   landmark: { ask: { id: LandmarkId; coarse: number }; answer: Drawing };
 }
 export type DrawKind = keyof DrawJobs;
@@ -42,10 +49,12 @@ export function draw(request: DrawRequest): DrawReply {
   if (request.kind === "mountain") return { id, answer: drawMountain(request.ask.terrainStep, request.ask.ink) };
   if (request.kind === "scenery") return { id, answer: drawScenery(request.ask.coarse) };
   if (request.kind === "landmark") return { id, answer: drawLandmark(request.ask.id, request.ask.coarse) };
-  if (request.kind === "climber") return { id, answer: drawClimber(request.ask.pose) };
+  if (request.kind === "climber") return { id, answer: drawParty(request.ask.pose) };
+  if (request.kind === "second") return { id, answer: drawSecond() };
   if (request.kind === "massif") return { id, answer: drawMassif(request.ask.coarse) };
   if (request.kind === "ridge") return { id, answer: drawRidge(createRidge(), request.ask.coarse) };
   face ??= createFace();
+  if (request.kind === "headlamp") return { id, answer: drawHeadlamp(face) };
   if (request.kind === "foot") return { id, answer: drawFoot(face, request.ask.coarse) };
   if (request.kind === "glacier") return { id, answer: drawGlacier(face, request.ask.coarse) };
   return { id, answer: buildFaceChunk(face, request.ask.chunk, request.ask.detail) };

@@ -6,8 +6,9 @@
  */
 
 import { BOLT_AT, type Face, type FaceFeature } from "./face";
-import { type Vec3, lerp, normalize3, smoothstep, turnBy } from "./math";
+import { type Vec3, normalize3, turnBy } from "./math";
 import { BELAY_AT, CREST_Y, RIDGE_HEADING, crestRise, crestX, fromRidge, toRidge, turnFromRidge } from "./massif";
+import { ropeOverCrest } from "./tautRope";
 import { type FlakeFeature, type HornShapeData, type Ridge, type RidgeFeature, type RidgeHornFeature, createRidge, ridgeHeight } from "./ridge";
 
 export type PlacementKind = "protection" | "progress-capture" | "belay";
@@ -186,6 +187,9 @@ export interface ScramblePath {
   at(s: number): { position: Vec3; heading: number; slope: number };
   /** Top of the rock, blocks and all. */
   heightAt(x: number, z: number): number;
+  /** The rope from their knot to the leader's hitch, in `n` parts, `sag`
+   *  deep. */
+  rope(from: Vec3, to: Vec3, n: number, sag: number): Vec3[];
 }
 export const SECOND_PATH: ScramblePath = {
   length: SECOND_WAY.to - SECOND_WAY.from,
@@ -200,19 +204,13 @@ export const SECOND_PATH: ScramblePath = {
     };
   },
   heightAt: (x, z) => getRidge().topAt(x, z),
+  rope: ropeOverCrest,
 };
 
 /** The rope from the Munter to the second at `s`: straight where it can be,
  *  and otherwise laid over the crest. Stage metres. */
 export function ropeToSecond(s: number): Vec3[] {
-  const from = toRidge(getRidge().stance.masterPoint);
-  const n = 40;
-  return Array.from({ length: n + 1 }, (_, i) => {
-    const at = lerp(-from[2], s, i / n);
-    // Over to the crest first, then along it.
-    const x = lerp(crestX(at), from[0], smoothstep(-from[2] - 1.6, -from[2], at));
-    return fromRidge([x, Math.max(lerp(from[1], crestHeightAt(s) + 1, i / n), ridgeHeight(x, at) + 0.04), -at]);
-  });
+  return ropeOverCrest(getRidge().stance.masterPoint, fromRidge([crestX(s), crestHeightAt(s) + 1, -s]), 40);
 }
 
 /* ---------- ropes ---------- */
