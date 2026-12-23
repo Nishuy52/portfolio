@@ -19,7 +19,7 @@ import type { Quat, Vec3 } from "@/lib/gear/types";
 import { WALL_SITES } from "@/lib/scene/placements";
 import { frameAt, type Moment, type Stop } from "../model";
 import type { StopId } from "../contract";
-import { bring, finished, hipOf, moved, movedGrips, phasesOf } from "./common";
+import { bring, finished, hipOf, moved, movedGrips, phasesOf, settled } from "./common";
 import { eyeAt } from "./eyes";
 import { hookOver } from "./lastBelay";
 import { iceNear, intoBasket, placeCam, placeNut, placeScrew, rockUnder, type Placed } from "./wall";
@@ -51,9 +51,6 @@ const LEG = 20;
 /** How far the master point is held up while it is tied, and how much higher it hangs before it is loaded, metres. */
 const HELD = 0.015, HUNG = 0.008;
 const DOWN: Vec3 = [0, -1, 0], OUT: Vec3 = [0, 0, 1];
-
-/** 0 to 1 the way something hanging does when it is pulled: a little past, and back. */
-const settle = (t: number): number => (t <= 0 ? 0 : t >= 1 ? 1 : 1 - Math.exp(-5 * t) * Math.cos(8 * t) * (1 - t * t));
 
 const direction = (from: Vec3, to: Vec3) => vNorm(vSub(to, from));
 /** Hanging along `pull`, with its Z as near `through` as that lets it be. */
@@ -112,7 +109,7 @@ export function belayRig(id: BelayId): BelayRig {
   });
   const biner = (k: number, swing: number) => {
     const { piece, way, rest, through } = arms[k];
-    const now = vNorm(vLerp(rest, way, settle(swing)));
+    const now = vNorm(vLerp(rest, way, settled(swing)));
     const orientation = hanging(now, through);
     const clip = piece.clipWhen?.(now) ?? piece.clip;
     // It hangs from the middle of the strand.
