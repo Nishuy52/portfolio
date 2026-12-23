@@ -117,9 +117,13 @@ function addHorn(face: Face, form: HornForm, out: MeshLists): void {
       const t = lerp(form.slingAt - 0.05, 0.97, k / LEVELS);
       const ring = form.ring(t);
       const edge = side < 0 ? Math.min(...ring.map((p) => p[0])) : Math.max(...ring.map((p) => p[0]));
-      const v = mid(ring)[1] - 0.25 * form.gap;
+      const [middle, height] = mid(ring);
+      const v = height - 0.25 * form.gap;
+      // Comes up out of nothing at the bottom, and starts well behind the
+      // horn: from the side one looks in there.
+      const deep = smoothstep(0, 0.3, k / LEVELS);
       const open = reach * shade * smoothstep(0, 0.25, k / LEVELS) * (1 - 0.6 * smoothstep(0.7, 1, k / LEVELS));
-      for (const [u, dark] of [[edge - side * 0.03, 0.62], [edge + side * open * 0.5, 0.42], [edge + side * open, 0]]) {
+      for (const [u, dark] of [[middle, 0.62 * deep], [edge + side * open * 0.5, 0.42 * deep], [edge + side * open, 0]]) {
         const w = Math.max(face.hullHeightAt(u, v), face.hullHeightAt(u, v + 0.02), face.hullHeightAt(u, v - 0.02));
         out.position.push(u, v, w + 0.01);
         out.normal.push(0, 0, 1);
