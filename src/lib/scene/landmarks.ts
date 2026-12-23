@@ -4,8 +4,8 @@
  * (P4, right), and a tottering serac over the glacier far below (P5, left).
  * The other looks have the mountains and the sunrise.
  *
- * Stage metres. Each stands at LANDMARK_BEARING from the eye that looks at
- * it: between the card and the edge of the wall, whatever the window.
+ * Stage metres. Each stands at about LANDMARK_BEARING from the eye that
+ * looks at it: between the card and the edge of the wall, whatever the window.
  */
 
 import { WALL_BREAK } from "./face";
@@ -34,12 +34,12 @@ export interface Landmark {
 }
 
 /** The aiguille stands on its own out over the valley. */
-const NEEDLE = { x: 42, z: -11, top: 19.5, base: -75 } as const;
+const NEEDLE = { x: 42, z: -3.6, top: 19.5, base: -75 } as const;
 const back = -WALL_BREAK.setback;
 /** The roof juts out past the right edge of the upper wall. */
 const ROOF = { x: 3.75, y: 23.72, z: back + 0.4 } as const;
 const DAGGER = { x: 3.5, z: back + 0.8, length: 2.1, radius: 0.19 } as const;
-const SERAC = { x: -30, z: back - 7, top: 34, foot: 23 } as const;
+const SERAC = { x: -30, z: back - 2.4, top: 34, foot: 23 } as const;
 
 export const LANDMARKS: readonly Landmark[] = [
   { id: "aiguille", side: "right", min: [NEEDLE.x - 4, 0, NEEDLE.z - 4], max: [NEEDLE.x + 4, NEEDLE.top, NEEDLE.z + 4] },

@@ -215,6 +215,7 @@ function plan(layout: RouteLayout) {
   };
   const rise = (id: WallSiteId) => at(id, (w) => w.eyeV, 0.03);
   /** At arm's length from the wall, except while looking out at a card. */
+  const across = (id: WallSiteId) => at(id, (w) => w.u + 0.14);
   const work = (id: WallSiteId, wall = 0): Knot[] => at(id, () => wall + WORK_DISTANCE);
   const card = (w: CardWindow, wall = 0): Knot[] => [
     [w.out, wall + lerp(WORK_DISTANCE, near, 0.12)],
@@ -291,6 +292,10 @@ function plan(layout: RouteLayout) {
   const aside = swing((q) => q.aside, 0);
   const sway = swing((q) => q.lean, 0);
   const crouch = swing((q) => RIDGE_EYE - q.eye, 0);
+  const u = createTrack([
+    [s.flyIn[1], LINE_U],
+    ...(Object.keys(WALL_SITES) as WallSiteId[]).flatMap(across),
+  ]);
   const tilt = createTrack([
     [s.flyIn[1], PITCH.wall],
     ...gaze("p1-protection"),
@@ -327,7 +332,7 @@ function plan(layout: RouteLayout) {
     [c.p4, facing("p4")], [c.p5, facing("p5")],
   ];
   const turn = createTrack(looks.flatMap(([w, to]): Knot[] => [[w.out, 0], [w.read, to], [w.leave, to], [w.back, 0]]));
-  return { schedule: s, y, z, tilt, turn, aside, crouch, sway };
+  return { schedule: s, u, y, z, tilt, turn, aside, crouch, sway };
 }
 
 const plans = new WeakMap<RouteLayout, ReturnType<typeof plan>>();
@@ -354,7 +359,7 @@ function gaitAt(trail: number): Journey["gait"] {
 /** The journey in first person. */
 export function journeyAt(progress: number, layout: RouteLayout): Journey {
   const p = clamp01(progress);
-  const { schedule: s, y, z, tilt, turn, aside, crouch, sway } = planOf(layout);
+  const { schedule: s, u, y, z, tilt, turn, aside, crouch, sway } = planOf(layout);
   const [lip1, lip2] = s.topOuts;
   const ground: Ground = p < lerp(...lip1, 0.6) ? "lower-wall" : p < s.atUpperWall ? "glacier" : p < lerp(...lip2, 0.6) ? "upper-wall" : "ridge";
 
@@ -362,7 +367,7 @@ export function journeyAt(progress: number, layout: RouteLayout): Journey {
   const along2 = RIDGE_START.z - eyeZ;
   const onRidge = p >= lip2[1];
   const onSnow = p > lip1[1] && p < s.atUpperWall;
-  const x = ground === "ridge" ? lerp(LINE_U, crestX(along2), smoothstep(-0.5, 3, along2)) + sway(p) : LINE_U * (1 - glacierWalk(eyeZ));
+  const x = ground === "ridge" ? lerp(LINE_U, crestX(along2), smoothstep(-0.5, 3, along2)) + sway(p) : u(p) * (1 - glacierWalk(eyeZ));
   const trail = along(
     [
       [0, START],

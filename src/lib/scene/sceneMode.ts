@@ -55,13 +55,13 @@ const DETAIL: Record<"full" | "lite", SceneDetail> = {
   full: {
     terrainStep: 1.7,
     mountain: { hatchSpacing: 2.3, ridgeThreshold: 4.6 },
-    face: { step: 0.033, hatch: 0.03 },
+    face: { step: 0.033, hatch: 0.03, grain: 170 },
     ground: 1,
   },
   lite: {
     terrainStep: 2.8,
     mountain: { hatchSpacing: 4, ridgeThreshold: 3.8 },
-    face: { step: 0.06, hatch: 0.055 },
+    face: { step: 0.06, hatch: 0.055, grain: 45 },
     ground: 1.7,
   },
 };

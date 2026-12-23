@@ -223,8 +223,8 @@ const LEDGES: readonly { v: number; from: number; to: number; depth: number; bel
 const BOLT_SITES: readonly { name?: BoltFeature["name"]; u: number; v: number; clearance: number }[] = [
   // Just below each top-out, right of the line: the rope runs up to the
   // bolt and on over the lip.
-  { name: "simul-glacier", ...BOLT_AT["simul-glacier"], clearance: 0.3 },
-  { name: "simul-ridge", ...BOLT_AT["simul-ridge"], clearance: 0.32 },
+  { name: "simul-glacier", ...BOLT_AT["simul-glacier"], clearance: 0.18 },
+  { name: "simul-ridge", ...BOLT_AT["simul-ridge"], clearance: 0.2 },
   { u: 0.48, v: 22.7, clearance: 0.34 },
   { u: 0.34, v: 25.0, clearance: 0.22 },
   { u: 0.72, v: 25.02, clearance: 0.22 },

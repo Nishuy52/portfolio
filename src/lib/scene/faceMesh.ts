@@ -25,6 +25,9 @@ export interface FaceDetail {
   step: number;
   /** Spacing of hatching lines, metres. */
   hatch: number;
+  /** Grain of the rock and ice, for an eye within arm's reach: strokes per
+   *  square metre around the line of the climb. */
+  grain: number;
 }
 
 export interface FaceChunk {
@@ -720,6 +723,60 @@ function addFeatureLines(b: StrokeBuilder, face: Face, own: Block[], from: numbe
   }
 }
 
+/** Half the width of the strip that is ever seen from arm's reach. */
+const GRAIN_HALF_WIDTH = 1.5;
+
+/** Hairline cracks, ticks and pits in the rock, flow lines in the ice: too
+ *  fine to show until the wall is close. */
+function addGrain(b: StrokeBuilder, face: Face, from: number, to: number, perMetre: number): void {
+  const count = Math.round((to - from) * GRAIN_HALF_WIDTH * 2 * perMetre);
+  for (let i = 0; i < count; i++) {
+    const h = (k: number) => hash01(i + Math.round(from * 100) * 7, k, SEED + 31);
+    const [u, v] = [(h(1) * 2 - 1) * GRAIN_HALF_WIDTH, lerp(from, to, h(2))];
+    // In patches, with plain rock between.
+    if (wave(u * 2.6 + 3, v * 2.2) + 0.9 * h(3) < 0.28) continue;
+    const ice = face.iceThicknessAt(u, v);
+    if (ice > 0.07) {
+      if (face.snowAt(u, v) > -0.02) continue;
+      const long = 0.08 + 0.3 * h(4) ** 2;
+      const bubble = h(5) < 0.25;
+      const pts = [0, 1, 2, 3, 4].map((k): Vec3 =>
+        bubble
+          ? face.pointAt(u + 0.03 * Math.cos(k * 0.8 + h(6) * 6), v + 0.018 * Math.sin(k * 0.8 + h(6) * 6), 0.003)
+          : face.pointAt(u + 0.012 * wave(v * 3 + k * 0.5, i), v + long * (k / 4 - 0.5), 0.003),
+      );
+      b.add(pts, [0, 0, 1], { width: 0.0011 + 0.0016 * h(7), alpha: 0.7 });
+      continue;
+    }
+    const lean = face.blockAt(u, v);
+    const slant = 1.1 + 0.9 * hash01(lean.i + 50, lean.j + 50, SEED);
+    const [du, dv] = [Math.cos(slant), Math.sin(slant)];
+    const kind = h(8);
+    if (kind < 0.3) {
+      // A hairline crack that wanders.
+      let [a, c] = [u, v];
+      const n = 3 + Math.floor(4 * h(9));
+      for (let k = 0; k < n; k++) {
+        const turn = (h(20 + k) - 0.5) * 1.5;
+        const step = 0.02 + 0.05 * h(30 + k);
+        const [p, q] = [a + step * Math.cos(slant + turn + kind * 5), c + step * Math.sin(slant + turn + kind * 5)];
+        wallLine(b, face, [a, c], [p, q], [0, 0, 1], { width: 0.0018 + 0.0016 * h(10), alpha: 0.85, wobble: 0.004 }, i + k);
+        [a, c] = [p, q];
+      }
+    } else if (kind < 0.8) {
+      const ticks = 2 + Math.floor(4 * h(11));
+      for (let k = 0; k < ticks; k++) {
+        const [p, q] = [u + k * 0.011 * dv, v - k * 0.011 * du];
+        const long = 0.02 + 0.045 * h(12 + k);
+        wallLine(b, face, [p, q], [p + du * long, q + dv * long], [0, 0, 1], { width: 0.0014 + 0.001 * h(13), alpha: 0.75, wobble: 0.001 }, i + k);
+      }
+    } else {
+      wallLine(b, face, [u - 0.008, v + 0.003], [u, v - 0.003], [0, 0, 1], { width: 0.0032, alpha: 0.8 }, i);
+      wallLine(b, face, [u, v - 0.003], [u + 0.009, v + 0.002], [0, 0, 1], { width: 0.0022, alpha: 0.8 }, i);
+    }
+  }
+}
+
 function drawInk(face: Face, from: number, to: number, detail: FaceDetail): StrokeArrays {
   const b = new StrokeBuilder();
   const blocks = new Map<Block, true>();
@@ -737,6 +794,7 @@ function drawInk(face: Face, from: number, to: number, detail: FaceDetail): Stro
   addCracks(b, face, from, to);
   addEdges(b, face, from, to);
   addPatches(b, face, from, to);
+  addGrain(b, face, from, to, detail.grain);
   face.horns.forEach((h, i) => {
     if (h.sling.v >= from && h.sling.v < to) addHornInk(b, face.hornForms[i], h.shape === "block", i + 1);
   });
