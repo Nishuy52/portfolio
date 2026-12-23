@@ -20,8 +20,9 @@ const GAINED = CREST_Y + CLIMBER_EYE;
  *  the lip on the glacier, at a height on the upper wall, along the ridge. */
 export const ON_RIDGE = GAINED + ACROSS;
 
-export function routeAt({ eye, along, ground }: Pick<Journey, "eye" | "along" | "ground">): number {
+export function routeAt({ eye, leaning, along, ground }: Pick<Journey, "eye" | "leaning" | "along" | "ground">): number {
   if (ground === "ridge" && along > 0) return ON_RIDGE + along;
-  return Math.min(eye[1], GAINED) + clamp(-eye[2], 0, ACROSS);
+  // Leaning in to the work is no way gained.
+  return Math.min(eye[1] - leaning[1], GAINED) + clamp(leaning[2] - eye[2], 0, ACROSS);
 }
 export const upperRoute = (y: number) => y + ACROSS;

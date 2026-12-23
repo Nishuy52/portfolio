@@ -10,7 +10,7 @@
  * axes of the stage: the group the hands are drawn in is not turned.
  */
 
-import { Euler, Quaternion, Vector3 } from "three";
+import { Euler, Matrix4, Quaternion, Vector3 } from "three";
 import type { GripPoint } from "@/lib/gear";
 import type { SampleRig, StopId } from "@/lib/rigs/contract";
 import type { Journey } from "@/lib/scene/journey";
@@ -18,7 +18,7 @@ import { type ToolHold, arriveOnHold, leaveHold, mixPose, toolOnHold } from "../
 import { ELBOW_AT } from "../geometry";
 import { fromGripPoint, handFacing } from "../grips";
 import { type ArmSpec, DEFAULT_ARM, type GripTarget, type HandPlacement, placeHand } from "../ik";
-import { type PoseSample, blendPoses, easeInOut, getPose } from "../poses";
+import { type PoseName, type PoseSample, blendPoses, easeInOut, getPose } from "../poses";
 import type { Side } from "../skeleton";
 import { type RigidPose, handOnTool } from "../tool";
 import type { CarriedThing } from "../walking";
@@ -36,7 +36,7 @@ export interface JourneyHand {
 }
 
 export interface Moment {
-  journey: Pick<Journey, "eye" | "along" | "heading" | "pitch" | "turn" | "aside" | "work" | "ground">;
+  journey: Pick<Journey, "eye" | "leaning" | "along" | "heading" | "pitch" | "turn" | "aside" | "work" | "ground">;
   /** How far the view turns for a card, radians (`turnFor`). */
   turnYaw: number;
   /** How far a stop is, 0 before it to 1 after it. */
@@ -251,9 +251,11 @@ const TO_GEAR: Record<Side, readonly [number, number]> = { right: [0.09, 0.035],
 /** The plan keeps both hands still this far either side of a stop. */
 export const STOP_REACH = 0.15;
 /** Share of the stop over which a hand goes over to gear, or comes back. */
-const HAND_OVER = 0.06;
-/** The hand turns over three times this, either side. */
+const HAND_OVER = 0.1;
+/** The fingers change over three times this, either side. */
 const FINGERS = 0.007;
+/** ... and the wrist turns over six times this. */
+const WRIST = 0.009;
 /** A hand that is on the gear this near the start of the stop goes to it
  *  before; near the end, comes back after. */
 const EDGE = 0.07;
@@ -294,17 +296,36 @@ const ON_SLEEVE = handFacing(V(-0.75, 0.1, -0.65), V(-0.45, 0.85, -0.3));
 const TYING = ["clip", "reach", "loop", "turn", "clipLoop"];
 const MUNTER = [...TYING, "dress", "lock", "flip", "flipBack", "ready", "takeIn"];
 
-function heldAt(id: StopId, grip: GripPoint, side: Side, body: Quaternion): GripTarget {
+/** Held round its length, so it may be held from any side of it. */
+const ROUND: readonly PoseName[] = ["slingPinch", "slingTug", "ropeFist", "nutPinch"];
+/** About where the forearm comes from, right side, from the eye. */
+const ELBOW = V(0.3, -0.5, 0.0);
+
+/** Turned about the rope or sling in the fingers until the hand goes on from
+ *  the forearm; the rig says only how the rope runs, and where the thumb is. */
+function onFromArm({ position, quaternion }: GripTarget, side: Side, eye: Vector3, body: Quaternion): Quaternion {
+  const x = X.clone().applyQuaternion(quaternion), given = Y.clone().applyQuaternion(quaternion);
+  const y = position.clone().sub(eye).sub(ELBOW.clone().setX(signOf(side) * ELBOW.x).applyQuaternion(body)).normalize().add(V(0, 0.5, 0));
+  y.addScaledVector(x, -y.dot(x));
+  // A rope along the arm says nothing of the way round it.
+  const clear = ease(y.length(), 0.15, 0.5);
+  y.normalize().multiplyScalar(clear).addScaledVector(given, 1 - clear);
+  y.addScaledVector(x, -y.dot(x)).normalize();
+  return new Quaternion().setFromRotationMatrix(new Matrix4().makeBasis(x, y, new Vector3().crossVectors(x, y)));
+}
+
+function heldAt(id: StopId, grip: GripPoint, side: Side, { eye, body }: Now): GripTarget {
   const target = fromGripPoint(grip, { side });
+  if (ROUND.includes(target.pose)) target.quaternion.copy(onFromArm(target, side, eye, body));
   if (id !== "last-belay" || !MUNTER.includes(grip.phase) || (side === "right" && TYING.includes(grip.phase))) return target;
   const locks = side === "right" && grip.phase === "lock";
   return { ...target, quaternion: body.clone().multiply(mirrored(locks ? ON_SLEEVE : ON_STRAND, side)), pose: locks ? "sleeveTwist" : "slingPinch" };
 }
 
-function gripAt(rig: SampleRig, id: StopId, side: Side, p: number, { eye, body }: Now): Pick<Held, "position" | "quaternion" | "pose"> | null {
+function gripAt(rig: SampleRig, id: StopId, side: Side, p: number, now: Now): Pick<Held, "position" | "quaternion" | "pose"> | null {
   const grip = rig(id, p).grips[side];
   if (!grip) return null;
-  const target = heldAt(id, grip, side, body);
+  const target = heldAt(id, grip, side, now);
   // The rig names a pose for each phase, and turns the hand quickly: the
   // fingers and the wrist go from one to the next over a little of the stop.
   let pose = getPose(target.pose);
@@ -313,12 +334,15 @@ function gripAt(rig: SampleRig, id: StopId, side: Side, p: number, { eye, body }
     for (const q of [p - k * FINGERS, p + k * FINGERS]) {
       const near = rig(id, clamp01(q)).grips[side];
       if (!near) continue;
-      const next = heldAt(id, near, side, body);
-      const share = q < p ? 1 / (2 * k) : 1 / (2 * k + 1);
-      pose = blendPoses(pose, getPose(next.pose), share);
-      quaternion.slerp(next.quaternion, share);
+      pose = blendPoses(pose, getPose(heldAt(id, near, side, now).pose), q < p ? 1 / (2 * k) : 1 / (2 * k + 1));
     }
-  return { position: target.position.sub(eye), quaternion, pose };
+  let turns = 1;
+  for (let k = 1; k <= 6; k++)
+    for (const q of [p - k * WRIST, p + k * WRIST]) {
+      const near = rig(id, clamp01(q)).grips[side];
+      if (near) quaternion.slerp(heldAt(id, near, side, now).quaternion, 1 / ++turns);
+    }
+  return { position: target.position.sub(now.eye), quaternion, pose };
 }
 
 /** The stop whose gear the hands may be on here. */
@@ -345,26 +369,20 @@ function atGear(m: Moment, plan: HandsPlan, s: number, now: Now): { grip: Pick<H
   const after = p >= 1 ? ease(s - stop.at, far, near) : 1;
   const [first, last] = [spans[0][0], spans[spans.length - 1][1]];
   const [early, late] = [first < EDGE, last > 1 - EDGE];
+  const held = spans.find(([a, b]) => p >= a && p <= b);
+  const next = spans.find(([a]) => a > p), done = spans.findLast(([, b]) => b < p);
   let from = p, share = 0;
-  for (const [i, [a, b]] of spans.entries()) {
-    const starts = i === 0 && early ? 0 : a, ends = i === spans.length - 1 && late ? 1 : b;
-    if (p >= starts && p <= ends) {
-      from = Math.min(b, Math.max(a, p));
-      share = 1;
-      break;
-    }
-    const next = spans[i + 1];
-    if (p > b && next && p < next[0] && next[0] - b < 2 * HAND_OVER) {
-      // Straight on to the next thing it holds.
-      const [g, h] = [gripAt(m.rig, stop.id, side, b, now), gripAt(m.rig, stop.id, side, next[0], now)];
-      if (!g || !h) return null;
-      const u = ease(p, b, next[0]);
-      return { grip: { position: g.position.lerp(h.position, u), quaternion: g.quaternion.slerp(h.quaternion, u), pose: blendPoses(g.pose, h.pose, u) }, share: 1 };
-    }
-    if (p < a && p > a - HAND_OVER) [from, share] = [a, ease(p, a - HAND_OVER, a)];
-    else if (p > b && p < b + HAND_OVER) [from, share] = [b, ease(p, b + HAND_OVER, b)];
-    if (share > 0) break;
-  }
+  if (held) share = 1;
+  else if (!done && early) [from, share] = [first, 1];
+  else if (!next && late) [from, share] = [last, 1];
+  else if (done && next && next[0] - done[1] < 2 * HAND_OVER) {
+    // Straight on to the next thing it holds.
+    const [g, h] = [gripAt(m.rig, stop.id, side, done[1], now), gripAt(m.rig, stop.id, side, next[0], now)];
+    if (!g || !h) return null;
+    const u = ease(p, done[1], next[0]);
+    return { grip: { position: g.position.lerp(h.position, u), quaternion: g.quaternion.slerp(h.quaternion, u), pose: blendPoses(g.pose, h.pose, u) }, share: 1 };
+  } else if (next && p > next[0] - HAND_OVER) [from, share] = [next[0], ease(p, next[0] - HAND_OVER, next[0])];
+  else if (done && p < done[1] + HAND_OVER) [from, share] = [done[1], ease(p, done[1] + HAND_OVER, done[1])];
   const grip = gripAt(m.rig, stop.id, side, from, now);
   return grip && share > 0 ? { grip, share: share * before * after * easeInOut(m.ready?.(stop.id) ?? 1) } : null;
 }
