@@ -16,6 +16,7 @@ import { pointsAt } from "@/lib/gear/taut";
 import { grip } from "@/lib/gear/timeline";
 import { polylineLength } from "@/lib/gear/tube";
 import type { Quat, Vec3 } from "@/lib/gear/types";
+import { WALL_SITES } from "@/lib/scene/placements";
 import { frameAt, type Moment, type Stop } from "../model";
 import type { StopId } from "../contract";
 import { bring, finished, hipOf, moved, movedGrips, phasesOf } from "./common";
@@ -74,7 +75,8 @@ export interface BelayRig {
 export function belayRig(id: BelayId): BelayRig {
   const pieces = BELAYS[id]();
   const { eye, yaw } = eyeAt(id);
-  const hip = hipOf(eye, yaw);
+  // Leaning back to look at it all, their hips stay where they are.
+  const site: { back?: number } = WALL_SITES[id], hip = hipOf(eye, yaw, 0.72, 0.12 + (site.back ?? 0));
   const { knot, inKnot } = masterKnot();
 
   // The knot is on the line from between the pieces to the harness: then each arm takes its share.
@@ -82,7 +84,8 @@ export function belayRig(id: BelayId): BelayRig {
   const between = (p: Vec3) => Math.acos(clamp(vDot(direction(p, pieces[0].clip), direction(p, pieces[1].clip)), -1, 1));
   let h = 0.1, top = middle;
   do top = vAdd(middle, vScale(pull, (h += 0.005)));
-  while (between(top) > WIDEST || pieces.some((p) => vDist(p.clip, top) < 0.2 || Math.acos(vDot(direction(p.clip, top), p.holds.along)) > p.holds.within));
+  while (h < 1 && (between(top) > WIDEST || pieces.some((p) => vDist(p.clip, top) < 0.2 || Math.acos(vDot(direction(p.clip, top), p.holds.along)) > p.holds.within)));
+  if (h >= 1) throw new Error(`The pieces at ${id} do not hold the way they are pulled`);
   const loaded = hanging(pull, OUT);
   // What hangs loose hangs plumb, unless there is a ledge in the way: then it is held out over it.
   const upper = eye[2] < -20;
@@ -147,7 +150,11 @@ export function belayRig(id: BelayId): BelayRig {
         });
       if (slack < 1.00002) return line(0).slice(0, -1);
       const long = vDist(a, b) * slack;
-      return line(bisect((size) => pathLength(line(size)) - long, 0, 0.6 * long, 26)).slice(0, -1);
+      // What it bows takes up grows with its square, near enough.
+      const straight = long / slack;
+      let size = 0.5 * Math.sqrt(straight * (long - straight));
+      for (let i = 0; i < 6; i++) size *= Math.sqrt((long - straight) / Math.max(1e-9, pathLength(line(size)) - straight));
+      return line(size).slice(0, -1);
     };
     // The joining knot holds the two strands apart.
     const eased = leg(back, round[12], -1).map((p, i) => {
