@@ -199,10 +199,13 @@ const SPIKES: readonly SpikeSpec[] = [
   { shape: "flake", x: -0.92, s: 11.6, width: 0.6, depth: 0.22, height: 1.0, lean: -0.08, waist: 0.5 },
   { shape: "block", x: -1.15, s: 13.2, width: 0.9, depth: 0.8, height: 1.35, lean: 0.04, waist: 0.5 },
   // Handholds for the second, either side in turn.
-  { shape: "spike", x: 0.6, s: 17.3, width: 0.3, depth: 0.26, height: 0.95, lean: 0.1, waist: 0.5 },
-  { shape: "flake", x: -0.62, s: 17.7, width: 0.34, depth: 0.24, height: 0.8, lean: -0.08, waist: 0.5 },
-  { shape: "spike", x: 0.62, s: 19.3, width: 0.32, depth: 0.28, height: 1.05, lean: 0.06, waist: 0.5 },
-  { shape: "flake", x: -0.85, s: 21.1, width: 0.5, depth: 0.2, height: 0.9, lean: 0.12, waist: 0.5 },
+  { shape: "spike", x: 0.44, s: 17.3, width: 0.32, depth: 0.28, height: 0.98, lean: 0.04, waist: 0.5 },
+  { shape: "flake", x: -0.44, s: 17.75, width: 0.36, depth: 0.26, height: 0.86, lean: -0.04, waist: 0.5 },
+  { shape: "spike", x: 0.45, s: 18.3, width: 0.3, depth: 0.3, height: 0.92, lean: 0.06, waist: 0.5 },
+  { shape: "spike", x: 0.46, s: 19.3, width: 0.34, depth: 0.3, height: 1.04, lean: 0.03, waist: 0.5 },
+  { shape: "flake", x: -0.45, s: 19.65, width: 0.34, depth: 0.28, height: 0.9, lean: -0.05, waist: 0.5 },
+  { shape: "spike", x: 0.45, s: 20.25, width: 0.3, depth: 0.26, height: 0.86, lean: 0.05, waist: 0.5 },
+  { shape: "flake", x: -0.48, s: 20.75, width: 0.38, depth: 0.26, height: 0.98, lean: -0.03, waist: 0.5 },
 ];
 
 /** Boulders split by a crack: [middle x, s, crack width at the top,
