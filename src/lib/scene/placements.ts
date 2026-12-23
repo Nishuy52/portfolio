@@ -25,20 +25,43 @@ export interface WallSite {
   v: number;
   /** Height of the eye while the hands are at work. */
   eyeV: number;
+  /** Leaning out this much further than an arm's length, metres. */
+  back?: number;
 }
+
+/** Where the climber looks during a stop: share of the stop, tilt in radians.
+ *  Down at the hands as they work, and back up. */
+export type Glance = readonly (readonly [share: number, pitch: number])[];
+const downTo = (pitch: number): Glance => [[0, -0.06], [0.14, -0.08], [0.55, pitch], [1, pitch]];
+const GLANCES: Readonly<Record<string, Glance>> = {
+  "p1-protection": downTo(-0.6),
+  "p1-belay": [[0, 0.35], [0.2, 0.33], [0.82, -0.35], [1, -0.35]],
+  "p2-protection": downTo(-0.5),
+  "p2-belay": [[0, -0.1], [0.6, -0.1], [0.9, -0.3], [1, -0.3]],
+  "p3-protection": downTo(-0.25),
+  "p4-protection": downTo(-0.45),
+  "p4-belay": [[0, 0.1], [0.4, 0.1], [0.7, -0.05], [1, -0.05]],
+  "p5-protection": downTo(-0.4),
+  "ridge-placement-1": [[0, -0.5], [0.36, -0.5], [0.64, -0.8], [1, -0.8]],
+  // First at the flake, then at the hands.
+  "last-belay": [[0, 0.052], [0.22, 0.052], [0.36, -0.65], [1, -0.65]],
+};
+/** None: the look is straight at the feature all through. */
+export const glanceOf = (id: string): Glance | undefined => GLANCES[id];
 
 export const WALL_SITES = {
   "p1-protection": { kind: "protection", suits: ["nut"], u: 0, v: 2.0, eyeV: 2.05 },
-  "p1-belay": { kind: "belay", suits: ["cam", "cam", "nut"], u: 0, v: 6.2, eyeV: 6.1 },
+  "p1-belay": { kind: "belay", suits: ["cam", "cam", "nut"], u: 0, v: 6.2, eyeV: 6.3, back: 0.3 },
   "p2-protection": { kind: "protection", suits: ["cam"], u: 0, v: 7.2, eyeV: 7.2 },
   "p2-belay": { kind: "belay", suits: ["cam", "nut", "nut"], u: 0, v: 11.4, eyeV: 11.3 },
   "p3-protection": { kind: "protection", suits: ["hex"], u: 0, v: 12.15, eyeV: 12.2 },
   "simul-glacier": { kind: "progress-capture", suits: ["bolt", "progress-capture"], ...BOLT_AT["simul-glacier"], eyeV: 16.95 },
   "p4-protection": { kind: "protection", suits: ["tricam"], u: 0, v: 21.35, eyeV: 21.4 },
-  "p4-belay": { kind: "belay", suits: ["ice-screw", "ice-screw"], u: 0.15, v: 25.5, eyeV: 25.4 },
+  "p4-belay": { kind: "belay", suits: ["ice-screw", "ice-screw"], u: 0.15, v: 25.5, eyeV: 26.2 },
   "p5-protection": { kind: "protection", suits: ["ice-screw"], u: 0.15, v: 26.5, eyeV: 26.5 },
 } as const satisfies Record<string, Omit<WallSite, "id">>;
 export type WallSiteId = keyof typeof WALL_SITES;
+export const wallSite = (id: WallSiteId): Omit<WallSite, "id"> => WALL_SITES[id];
 
 /** The feature a wall site is on: for a belay, the best few near it. */
 export function wallFeatures(face: Face, id: WallSiteId): FaceFeature[] {
@@ -144,7 +167,7 @@ export function ridgePlan(n: number): RidgePlan {
 }
 
 /** How the eye looks at a feature on the ridge: turn from the ridge's axis
- *  (left +), tilt, height over the crest and lean to the side. */
+ *  (left +), tilt as the stop begins, height over the crest and lean to the side. */
 export function gazeAt(site: RidgeSite): { aside: number; pitch: number; eye: number; lean: number } {
   const [x, y, z] = toRidge(site.feature.position);
   // The capture is seen standing, beside the heading of the section.
@@ -155,7 +178,8 @@ export function gazeAt(site: RidgeSite): { aside: number; pitch: number; eye: nu
   const dx = off - lean;
   const dz = Math.max(0.35, -site.eyeAt - z);
   const ground = crestHeightAt(site.eyeAt);
-  return { aside: -Math.atan2(dx, dz) + (standing ? 0.3 : 0), pitch: Math.atan2(y - ground - eye, Math.hypot(dx, dz)), eye, lean };
+  const pitch = glanceOf(site.id)?.[0][1] ?? Math.atan2(y - ground - eye, Math.hypot(dx, dz));
+  return { aside: -Math.atan2(dx, dz) + (standing ? 0.3 : 0), pitch, eye, lean };
 }
 
 
