@@ -14,7 +14,7 @@ import { Euler, Matrix4, Quaternion, Vector3 } from "three";
 import type { GripPoint } from "@/lib/gear";
 import type { SampleRig, StopId } from "@/lib/rigs/contract";
 import type { Journey } from "@/lib/scene/journey";
-import { type ToolHold, arriveOnHold, leaveHold, mixPose, toolOnHold } from "../climb";
+import { SWING, type ToolHold, arriveOnHold, leaveHold, mixPose, toolOnHold } from "../climb";
 import { ELBOW_AT } from "../geometry";
 import { fromGripPoint, handFacing } from "../grips";
 import { type ArmSpec, DEFAULT_ARM, type GripTarget, type HandPlacement, placeHand } from "../ik";
@@ -50,6 +50,9 @@ export interface Moment {
 /** A climber leans further into a move than someone sitting at a table. */
 export const JOURNEY_ARM: ArmSpec = { ...DEFAULT_ARM, lean: 0.4 };
 
+/** Where the elbow points in a swing: ahead, level with the shoulder. */
+const ELBOW_UP = new Vector3(0.2, 0.05, -1);
+
 const V = (x: number, y: number, z: number) => new Vector3(x, y, z);
 const X = V(1, 0, 0), Y = V(0, 1, 0), Z = V(0, 0, 1);
 const clamp01 = (t: number) => Math.min(1, Math.max(0, t));
@@ -82,6 +85,8 @@ interface Held {
   on: JourneyHand["on"];
   /** On gear the hand may turn a little about its grip: see `ArmSpec`. */
   yields?: number;
+  /** 0..1: the elbow up in front of the shoulder, to swing a tool. */
+  raise?: number;
 }
 
 /* ---------- one place ---------- */
@@ -208,10 +213,6 @@ function between(a: Held, b: Held, t: number, out: Vector3, open: number): Held 
   return { position, quaternion, pose: blendPoses(reach, b.pose, ease(t, open > 0 ? 0.55 : 0.1, 1)), loose: a.loose + (b.loose - a.loose) * u, tool: null, thing: "tool", on: "moving" };
 }
 
-/** Most of the time goes to the way there: the body is going up meanwhile,
- *  and the swing itself is short. */
-const onItsWay = (t: number) => (t < 0.55 ? (t / 0.55) * 0.52 : t < 0.75 ? 0.52 + ((t - 0.55) / 0.2) * 0.18 : 0.7 + ((t - 0.75) / 0.25) * 0.3);
-
 /** Where a tool comes from and goes to when it is on no hold. */
 const offHold = (s: Stay, { side, j, view, body }: Now): RigidPose => (s.kind === "ready" ? readyTool(side, j, view, s.lean) : packTool(side, body));
 
@@ -222,7 +223,11 @@ export function moving(a: Stay, b: Stay, t: number, now: Now): Held {
   if (isTool(b)) {
     // From the last hold, or from beside the body.
     const from = isTool(a) ? leaveHold(holdOf(a, eye), 1) : offHold(a, now);
-    return withTool(arriveOnHold(holdOf(b, eye), from, onItsWay(span(t, off, 1))).tool, side, isTool(a) ? 0 : 1 - ease(t, 0, 0.5), "moving");
+    const u = span(t, off, 1);
+    const shoulder = JOURNEY_ARM.shoulder.clone().setX(signOf(side) * JOURNEY_ARM.shoulder.x).applyQuaternion(body);
+    // The elbow comes up to point at the ice, and is down again when the pick is in.
+    const raise = b.kind === "stick" ? ease(u, 0.1, SWING[0]) * (1 - ease(u, SWING[0] + 0.05, SWING[1])) : 0;
+    return { ...withTool(arriveOnHold(holdOf(b, eye), from, u, shoulder).tool, side, isTool(a) ? 0 : 1 - ease(t, 0, 0.5), "moving"), raise };
   }
   if (isTool(a)) {
     const u = ease(t, off, 1);
@@ -263,11 +268,11 @@ const TO_GEAR: Record<Side, readonly [number, number]> = { right: [0.09, 0.035],
 /** The plan keeps both hands still this far either side of a stop. */
 export const STOP_REACH = 0.15;
 /** Share of the stop over which a hand goes over to gear, or comes back. */
-const HAND_OVER = 0.16;
+const HAND_OVER: Record<Side, number> = { left: 0.125, right: 0.16 };
 /** The fingers change over three times this, either side. */
 const FINGERS = 0.007;
 /** ... and the wrist turns over six times this. */
-const WRIST = 0.012;
+const WRIST = 0.0105;
 /** A hand that is on the gear this near the start of the stop goes to it
  *  before; near the end, comes back after. */
 const EDGE = 0.07;
@@ -387,14 +392,14 @@ function atGear(m: Moment, plan: HandsPlan, s: number, now: Now): { grip: Pick<H
   if (held) share = 1;
   else if (!done && early) [from, share] = [first, 1];
   else if (!next && late) [from, share] = [last, 1];
-  else if (done && next && next[0] - done[1] < 2 * HAND_OVER) {
+  else if (done && next && next[0] - done[1] < 2 * HAND_OVER[side]) {
     // Straight on to the next thing it holds.
     const [g, h] = [gripAt(m.rig, stop.id, side, done[1], now), gripAt(m.rig, stop.id, side, next[0], now)];
     if (!g || !h) return null;
     const u = ease(p, done[1], next[0]);
     return { grip: { position: g.position.lerp(h.position, u), quaternion: g.quaternion.slerp(h.quaternion, u), pose: blendPoses(g.pose, h.pose, u) }, share: 1 };
-  } else if (next && p > next[0] - HAND_OVER) [from, share] = [next[0], ease(p, next[0] - HAND_OVER, next[0])];
-  else if (done && p < done[1] + HAND_OVER) [from, share] = [done[1], ease(p, done[1] + HAND_OVER, done[1])];
+  } else if (next && p > next[0] - HAND_OVER[side]) [from, share] = [next[0], ease(p, next[0] - HAND_OVER[side], next[0])];
+  else if (done && p < done[1] + HAND_OVER[side]) [from, share] = [done[1], ease(p, done[1] + HAND_OVER[side], done[1])];
   const grip = gripAt(m.rig, stop.id, side, from, now);
   return grip && share > 0 ? { grip, share: share * before * after * easeInOut(m.ready?.(stop.id) ?? 1) } : null;
 }
@@ -447,14 +452,14 @@ export function armNearEye(p: HandPlacement, view: Quaternion): number {
 }
 
 /** The arm is solved in the frame of the shoulders. */
-export function armFor(h: Pick<Held, "position" | "quaternion" | "pose" | "loose"> & Partial<Pick<Held, "yields">>, side: Side, view: Quaternion, body: Quaternion): HandPlacement {
+export function armFor(h: Pick<Held, "position" | "quaternion" | "pose" | "loose"> & Partial<Pick<Held, "yields" | "raise">>, side: Side, view: Quaternion, body: Quaternion): HandPlacement {
   const frame = body.clone().slerp(view, h.loose);
   const back = frame.clone().invert();
   const position = h.position.clone().applyQuaternion(back);
   // Reaching up, the shoulder opens: the arm goes past the head, not through it.
   const up = ease(position.y, 0.15, 0.7);
   const shoulder = JOURNEY_ARM.shoulder.clone().add(V(0.2 * up, 0, 0.1 * up));
-  const p = placeHand({ position, quaternion: back.multiply(h.quaternion) }, h.pose, side, { ...JOURNEY_ARM, shoulder, lean: JOURNEY_ARM.lean + 0.15 * (h.yields ?? 0), yields: h.yields ?? 0 });
+  const p = placeHand({ position, quaternion: back.multiply(h.quaternion) }, h.pose, side, { ...JOURNEY_ARM, shoulder, pole: JOURNEY_ARM.pole.clone().lerp(ELBOW_UP, h.raise ?? 0), lean: JOURNEY_ARM.lean + 0.15 * (h.yields ?? 0), yields: h.yields ?? 0 });
   for (const q of [p.wrist, p.arm.wrist, p.arm.elbow, p.arm.shoulder, p.body]) q.applyQuaternion(frame);
   for (const q of [p.hand, p.forearm]) q.premultiply(frame);
   return p;

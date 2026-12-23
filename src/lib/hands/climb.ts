@@ -174,8 +174,14 @@ export function leaveHold(h: ToolHold, t: number): RigidPose {
   return pitched(base, tip, -7 * rock);
 }
 
-/** Bring a tool from `from` onto its hold. t 0..1. */
-export function arriveOnHold(h: ToolHold, from: RigidPose, t: number): { tool: RigidPose; phase: ClimbPhase; impact: number; load: number } {
+/** Shares of a swing by which the tool is drawn back, and is in. */
+export const SWING = [0.5, 0.74] as const;
+/** The tool points this far back over the shoulder before it, degrees. */
+const COCKED = 105;
+
+/** Bring a tool from `from` onto its hold. t 0..1. A swing starts from beside
+ *  the head, over `shoulder`. */
+export function arriveOnHold(h: ToolHold, from: RigidPose, t: number, shoulder: Vector3): { tool: RigidPose; phase: ClimbPhase; impact: number; load: number } {
   const n = (h.normal ?? Z).clone().normalize();
   const base = toolOnHold(h);
   const tip = tipOf(h);
@@ -189,17 +195,23 @@ export function arriveOnHold(h: ToolHold, from: RigidPose, t: number): { tool: R
     const tool = pitched(base, tip.clone().addScaledVector(Y, lift).addScaledVector(n, 0.03 * (1 - down)), -4 * (1 - down) + 5 * down * (1 - pull));
     return { tool, phase: down < 1 ? "place" : "pull", impact: 0, load: pull };
   }
-  // Swing: the hand stays near the shoulder's line; the head arcs back over
-  // and flicks forward, the pick arriving square.
-  const cocked = swung(base, 58, 0.1);
-  if (t < 0.52) return { tool: mixPose(from, cocked, easeInOut(t / 0.52)), phase: "draw", impact: 0, load: 0 };
-  if (t < 0.7) {
-    const u = span(t, 0.52, 0.7) ** 2; // speeds up all the way in
-    return { tool: swung(base, 58 * (1 - u), 0.1 * (1 - u)), phase: "swing", impact: 0, load: 0 };
+  // The swing: the hand drawn back beside the head with the elbow up, the
+  // tool behind the shoulder; the forearm comes over, the wrist flicks last
+  // and the pick goes in nearly level. All in one plane, square to the ice.
+  const [DRAWN, IN] = SWING;
+  const cocked: RigidPose = { position: shoulder.clone().add(new Vector3(0, 0.27, 0)).addScaledVector(n, 0.16), quaternion: base.quaternion.clone().multiply(axis(X, COCKED)) };
+  if (t < DRAWN) return { tool: mixPose(from, cocked, easeInOut(t / DRAWN)), phase: "draw", impact: 0, load: 0 };
+  if (t < IN) {
+    const u = span(t, DRAWN, IN) ** 1.7; // speeds up all the way in
+    const via = base.position.clone().addScaledVector(n, 0.24).addScaledVector(Y, 0.02);
+    const position = cocked.position.clone().multiplyScalar((1 - u) ** 2).addScaledVector(via, 2 * u * (1 - u)).addScaledVector(base.position, u * u);
+    // The hand leads, the head follows.
+    return { tool: { position, quaternion: base.quaternion.clone().multiply(axis(X, COCKED * (1 - u ** 2.2))) }, phase: "swing", impact: 0, load: 0 };
   }
-  const s = span(t, 0.7, 1);
-  const ring = settle(s) * (1 - s);
-  return { tool: pitched(base, tip, 1.6 * ring + 1.5 * (1 - easeInOut(s))), phase: "stick", impact: Math.exp(-9 * s) * (1 - s), load: easeInOut(s) };
+  // Dead stop with a shiver, a pull to try it, and weight.
+  const s = span(t, IN, 1);
+  const pull = Math.sin(Math.PI * span(s, 0.35, 0.7)) ** 2;
+  return { tool: pitched(base, tip, 1.3 * settle(s) * (1 - s) + 2 * pull), phase: "stick", impact: Math.exp(-9 * s) * (1 - s), load: Math.max(0.5 * pull, easeInOut(span(s, 0.65, 1))) };
 }
 
 export function planClimb(steps: readonly ClimbStep[], opts: ClimbOptions): ClimbPlan {
@@ -288,7 +300,7 @@ export function planClimb(steps: readonly ClimbStep[], opts: ClimbOptions): Clim
         return { moving: { target, pose, phase: "take", tool: beltAt(m), holding: false }, impact: 0, load: 0, lift };
       }
       const start = isTool(from) ? leaveHold(from, 1) : beltAt(m);
-      const a = arriveOnHold(step, start, span(k, LEAVE, 0.8));
+      const a = arriveOnHold(step, start, span(k, LEAVE, 0.8), middle(m.before).sub(origin).add(new Vector3(hand === "right" ? 0.19 : -0.19, -0.24, 0.1)));
       const state = k >= 0.8 ? settled(step, hand) : holdingTool(a.tool, hand, a.phase);
       return { moving: state, impact: k >= 0.8 ? 0 : a.impact, load: k >= 0.8 ? 1 : a.load, lift };
     }
@@ -389,14 +401,4 @@ export function planClimb(steps: readonly ClimbStep[], opts: ClimbOptions): Clim
     return moves.flatMap((m, step) => (m.step.kind === "gear" ? [{ step, work: span((at - m.from) / (m.to - m.from), ...GEAR_WORK) }] : []));
   };
   return { steps, sample, gear };
-}
-
-/** The tool swung back from its placement about a point behind the hand:
- *  `deg` of rotation, and `back` metres drawn away from the wall. */
-function swung(base: RigidPose, deg: number, back: number): RigidPose {
-  // The pivot is a flexed wrist and elbow below and behind the handle.
-  const pivot = new Vector3(0, -0.16, 0.2).applyQuaternion(base.quaternion).add(base.position);
-  const turn = new Quaternion().setFromAxisAngle(X.clone().applyQuaternion(base.quaternion), deg * DEG);
-  const position = base.position.clone().sub(pivot).applyQuaternion(turn).add(pivot).addScaledVector(Z.clone().applyQuaternion(base.quaternion), back);
-  return { position, quaternion: turn.multiply(base.quaternion) };
 }
