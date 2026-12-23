@@ -20,8 +20,9 @@ const STEP = 3;
 /** The climber stands still: a hand moves at most this far for a pixel, metres. */
 const FASTEST = 0.03;
 /** ... and turns this far, radians. */
-const ROUND = [[0, 0], [0.025, 0], [-0.025, 0], [0, 0.025], [0, -0.025]].map(([x, z]) => new Vector3(x, 0, z));
 const TURNS = 0.12;
+/** Here, and a little to each side. */
+const ROUND = [[0, 0], [0.025, 0], [-0.025, 0], [0, 0.025], [0, -0.025]].map(([x, z]) => new Vector3(x, 0, z));
 
 const Y = new Vector3(0, 1, 0);
 const view = { width: 1440, height: 900 };
