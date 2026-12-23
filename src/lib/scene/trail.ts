@@ -75,7 +75,7 @@ const WAYPOINTS: readonly Waypoint[] = [
 ];
 
 /** Height of the drawn trail above the ground (world units). */
-export const TRAIL_LIFT = 0.35;
+export const TRAIL_LIFT = 0.1;
 
 export interface Trail {
   /** Densely sampled, draped points from valley to summit (for drawing). */

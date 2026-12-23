@@ -37,14 +37,15 @@ const GLANCES: Readonly<Record<string, Glance>> = {
   "p1-protection": downTo(-0.6),
   "p1-belay": [[0, 0.35], [0.4, 0.35], [0.61, -0.35], [1, -0.35]],
   "p2-protection": downTo(-0.5),
-  "p2-belay": [[0, -0.1], [0.6, -0.1], [0.9, -0.3], [1, -0.3]],
+  "p2-belay": [[0, 0.02], [0.14, -0.02], [0.3, -0.1], [0.7, -0.15], [0.82, -0.26], [1, -0.26]],
   "p3-protection": downTo(-0.25),
   "p4-protection": downTo(-0.45),
-  "p4-belay": [[0, 0.1], [0.4, 0.1], [0.7, -0.05], [1, -0.05]],
+  "p4-belay": [[0, 0.1], [0.42, 0.1], [0.6, -0.27], [1, -0.28]],
   "p5-protection": downTo(-0.4),
   "ridge-placement-1": [[0, -0.5], [0.36, -0.5], [0.64, -0.8], [1, -0.8]],
-  // First at the flake, then at the hands.
-  "last-belay": [[0, 0.052], [0.22, 0.052], [0.36, -0.65], [1, -0.65]],
+  // Up as the cord goes over the flake; the flake and the summit together;
+  // then the hands.
+  "last-belay": [[0, 0.48], [0.1, 0.46], [0.2, 0.052], [0.3, 0.052], [0.42, -0.65], [1, -0.65]],
 };
 /** None: the look is straight at the feature all through. */
 export const glanceOf = (id: string): Glance | undefined => GLANCES[id];
@@ -57,7 +58,7 @@ export const WALL_SITES = {
   "p3-protection": { kind: "protection", suits: ["hex"], u: 0, v: 12.15, eyeV: 12.2 },
   "simul-glacier": { kind: "progress-capture", suits: ["bolt", "progress-capture"], ...BOLT_AT["simul-glacier"], eyeV: 16.95 },
   "p4-protection": { kind: "protection", suits: ["tricam"], u: 0, v: 21.35, eyeV: 21.4 },
-  "p4-belay": { kind: "belay", suits: ["ice-screw", "ice-screw"], u: 0.15, v: 25.5, eyeV: 26.2 },
+  "p4-belay": { kind: "belay", suits: ["ice-screw", "ice-screw"], u: 0.15, v: 25.5, eyeV: 26.2, back: 0.4 },
   "p5-protection": { kind: "protection", suits: ["ice-screw"], u: 0.15, v: 26.5, eyeV: 26.5 },
 } as const satisfies Record<string, Omit<WallSite, "id">>;
 export type WallSiteId = keyof typeof WALL_SITES;
