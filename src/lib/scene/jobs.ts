@@ -41,7 +41,7 @@ export const PARTS: readonly Part[] = (() => {
   const upper = Array.from({ length: CHUNK_COUNT }, (_, i) => i).findIndex(isUpper);
   return [
     ...wall(0, 4),
-    ...sets("foot", "scenery", "aiguille"),
+    ...sets("foot", "flanks", "scenery", "aiguille"),
     ...wall(4, upper),
     ...sets("glacier", "massif"),
     ...wall(upper, CHUNK_COUNT, true),
@@ -69,6 +69,7 @@ export function openingJobs(detail: SceneDetail): Job[] {
     { kind: "headlamp", ask: {} },
     ...[0, 1, 2, 3].map((chunk): Job => ({ kind: "chunk", ask: { chunk, detail: faceDetail(detail, false) } })),
     groundJob("foot", detail),
+    groundJob("flanks", detail),
     // On a phone's connection the valley can wait.
     ...(detail === DETAIL.full ? [groundJob("scenery", detail)] : []),
   ];

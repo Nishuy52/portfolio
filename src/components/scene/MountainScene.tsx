@@ -382,7 +382,7 @@ function Journey({
     const walked = journey.second === null ? null : SECOND_PATH.at(journey.second - SECOND_WAY.from).position;
     figures.current = {
       opacity: figureAlpha(pose),
-      scale: iconScale(pose.distance / STAGE_SCALE, journey.frame === "end"),
+      scale: iconScale(pose.distance / STAGE_SCALE),
       onStage: stageAlpha > 0,
       second: walked && (walked.map((v, i) => pose.stage[i] + v * STAGE_SCALE) as Vec3),
     };

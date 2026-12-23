@@ -36,7 +36,7 @@ const ORDER = { scenery: 7, ground: 11, wall: 14 } as const;
 
 /** The drawings that go in here. */
 const GROUND_KINDS: ReadonlySet<string> = new Set(PARTS.map((part) => jobOf(part, DETAIL.full).kind));
-type GroundJob = Extract<Job, { kind: "chunk" | "landmark" | "foot" | "scenery" | "glacier" | "massif" | "ridge" }>;
+type GroundJob = Extract<Job, { kind: "chunk" | "landmark" | "foot" | "flanks" | "scenery" | "glacier" | "massif" | "ridge" }>;
 
 /** Each way across the ground plan. */
 const TILES = 6;

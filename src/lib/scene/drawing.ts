@@ -7,6 +7,7 @@
 import type { ClimberPose } from "./climberModel";
 import { type Face, createFace } from "./face";
 import { type FaceChunk, type FaceDetail, buildFaceChunk } from "./faceMesh";
+import { drawFlanks } from "./flanks";
 import { drawFoot } from "./foot";
 import { drawGlacier } from "./glacier";
 import { drawHeadlamp } from "./headlamp";
@@ -25,6 +26,8 @@ export interface DrawJobs {
   /** First-person ground besides the wall. `coarse`: 1 = full detail. */
   scenery: { ask: { coarse: number }; answer: Drawing };
   foot: { ask: { coarse: number }; answer: Drawing };
+  /** The cliff beside the first pitch, for the way in. */
+  flanks: { ask: { coarse: number }; answer: Drawing };
   glacier: { ask: { coarse: number }; answer: Drawing };
   massif: { ask: { coarse: number }; answer: Drawing };
   ridge: { ask: { coarse: number }; answer: Drawing };
@@ -51,6 +54,7 @@ export function draw(request: DrawRequest): DrawReply {
   if (request.kind === "landmark") return { id, answer: drawLandmark(request.ask.id, request.ask.coarse) };
   if (request.kind === "climber") return { id, answer: drawParty(request.ask.pose) };
   if (request.kind === "second") return { id, answer: drawSecond() };
+  if (request.kind === "flanks") return { id, answer: drawFlanks(request.ask.coarse) };
   if (request.kind === "massif") return { id, answer: drawMassif(request.ask.coarse) };
   if (request.kind === "ridge") return { id, answer: drawRidge(createRidge(), request.ask.coarse) };
   face ??= createFace();

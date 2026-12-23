@@ -73,6 +73,10 @@ export function createSceneUniforms() {
     uWide: { value: 1 },
     /** Opacity of the first-person drawing over the wide mountain. */
     uStage: { value: 0 },
+    /** And of the pen lines of either, where the one takes over from the other
+     *  all over the picture: the old ones go before the new ones come. */
+    uWideInk: { value: 1 },
+    uStageInk: { value: 1 },
     /** Before the camera is in the climber's head only a patch of the ground
      *  around them is drawn close-up: its centre, and radii in world units
      *  (0 = everything is). */
@@ -385,6 +389,8 @@ uniform vec3 uSnowLit;
 uniform vec3 uSnowShade;
 uniform float uNegative;
 uniform float uDpr;
+uniform float uWideInk;
+uniform float uStageInk;
 varying vec3 vLocal;
 varying vec3 vWorld;
 varying float vAcross;
@@ -397,8 +403,12 @@ void main() {
   // Paper tooth: the pen skips a little.
   float tooth = 0.7 + 0.5 * vnoise(gl_FragCoord.xy / (uDpr * 4.3)) * vnoise(gl_FragCoord.yx / (uDpr * 2.1) + 7.0) * 2.0;
   float a = cover * vAlpha * min(1.0, tooth) * presence(vWorld);
-#ifdef STAGE
-  a *= fade(vWorld);
+#ifdef CLIMBER
+  a *= FADE;
+#elif defined(STAGE)
+  a *= fade(vWorld) * uStageInk;
+#else
+  a *= uWideInk;
 #endif
   if (a < 0.004) discard;
 #ifdef ERASER
@@ -629,6 +639,9 @@ export function applyPalette(u: SceneUniforms, p: ScenePalette, zenith: string, 
 export function applyView(u: SceneUniforms, gl: WebGLRenderer, pose: CameraPose): void {
   u.uWide.value = pose.wide ? 1 : 0;
   u.uStage.value = pose.stageAlpha;
+  const taking = pose.wide && !pose.patch;
+  u.uWideInk.value = taking ? smoothstep(0.62, 0.08, pose.stageAlpha) : 1;
+  u.uStageInk.value = taking ? smoothstep(0.3, 0.9, pose.stageAlpha) : 1;
   u.uClimber.value = pose.climber;
   u.uCut.value = pose.near;
   u.uPatch.value.set(...(pose.patch?.centre ?? [0, 0, 0]));

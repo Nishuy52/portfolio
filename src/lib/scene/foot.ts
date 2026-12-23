@@ -26,7 +26,7 @@ const LEDGE = 2.7;
 export const LEVEL = { halfWidth: 2, depth: 2.1 } as const;
 
 /** How far out the lip is at x. */
-function lipAt(x: number): number {
+export function lipAt(x: number): number {
   const off = Math.max(0, Math.abs(x) - LEVEL.halfWidth);
   return LEDGE - 0.26 * off + 0.35 * n1(x * 0.42, 3.1) + 0.12 * n1(x * 1.6, 8.8);
 }

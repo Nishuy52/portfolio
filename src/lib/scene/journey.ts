@@ -26,6 +26,7 @@ import { CLIMBER_EYE, LEADER_AT_FOOT } from "./climberModel";
 import { ARETE_U, WALL_BREAK, WALL_TOP, onStage } from "./face";
 import { EYE_HEIGHT, GLACIER_WAY, READING_DISTANCE, cardStand } from "./glacier";
 import { BELAY_AT, RIDGE_HEADING, RIDGE_WAY, SCRAMBLE, SUMMIT, crestX, fromRidge, wayHeightAt } from "./massif";
+import { STAGE_SCALE } from "./scale";
 import { type Vec3, clamp, clamp01, lerp, lerp3, normalize3, progressIn, smoothstep, turnBy } from "./math";
 import { BELAY_FLAKE } from "./ridge";
 import { type RidgeSite, WALL_SITES, type WallSiteId, crestHeightAt, SECOND_WAY, gazeAt, glanceOf, isStop, leadSide, leanOf, ridgePlan, wallSite } from "./placements";
@@ -469,9 +470,9 @@ export const plannedOf = (layout: RouteLayout): Schedule => planOf(layout).sched
 
 /** The move between the wide view and first person, 0..1. Distance shrinks by
  *  a steady share for every part of it (closingIn), so an even pace here
- *  looks even: gently off, a little slower where the climber can be seen
- *  well, and gently in. */
-const PACE = createTrack([[0, 0], [0.12, 0.05], [0.42, 0.43], [0.56, 0.53], [0.88, 0.95], [1, 1]]);
+ *  looks even: gently off, slower while the drawing changes to the wall and
+ *  the climbers come, and gently in. */
+const PACE = createTrack([[0, 0], [0.12, 0.05], [0.38, 0.375], [0.51, 0.465], [0.88, 0.95], [1, 1]]);
 /** On the way out, how much of it is behind: slow for about a screen where the
  *  leader and the second are both large in the picture, quicker beyond. */
 const PACE_OUT = createTrack([[0, 0], [0.11, 0.05], [0.4, 0.465], [0.49, 0.59], [0.74, 0.7], [0.94, 0.955], [1, 1]]);
@@ -623,16 +624,15 @@ export interface CameraPose {
   /** The climber seen from behind: opacity, where their eye is (stage
    *  metres), and the way they face, radians left of -z. */
   climber: number;
+  /** Of the icon that marks them from afar: opacity, before they come. */
+  marker: number;
   climberAt: Vec3;
   climberFacing: number;
   /** Turn from -z to the left, radians. */
   yaw: number;
 }
 
-/** World units per metre, everywhere: the wide mountain is some 140 m of
- *  rock and ice from its foot, and the climber, the climbed walls and the
- *  ridge are to the same scale (SPEC §18, note 14). */
-export const STAGE_SCALE = 0.7;
+export { STAGE_SCALE };
 export const FIRST_PERSON_FOV = 60;
 export const WIDE_FOV = 36;
 
@@ -725,22 +725,21 @@ function stageOrigin(end: boolean, trail: Trail): Vec3 {
  *  in. At `swap` the back of the helmet covers the frame. */
 const THROUGH = { soft: 0.11, swap: 0.25, near: 0.022 } as const;
 /** Where the full drawings come in and go, by distance in metres. On the way
- *  in the wall is all there before the people are; on the way out they stay
- *  until they are quite small, and the rock they stand on with them. */
+ *  in the wall comes when it fills the picture from edge to edge (flanks.ts),
+ *  and is all there before the people are; on the way out they stay until
+ *  they are quite small, and the rock they stand on with them. */
 const CLOSE_UP: Record<"in" | "out", { climber: readonly [number, number]; ground: readonly [number, number] }> = {
-  in: { climber: [26, 20], ground: [70, 28] },
+  in: { climber: [11, 8.5], ground: [16.5, 11.5] },
   out: { climber: [92, 78], ground: [104, 88] },
 };
 /** Beyond that the climber is an icon, and larger than life so that it can
- *  still be seen: it grows by this power of the distance. */
-const ICON = { in: 0.55, out: 0.85 } as const;
+ *  still be seen: always about 16 px in a window 855 px high, until from
+ *  `real` metres on it is as large as they are. On the way in it goes before
+ *  it gets big against the drawn cliff (`gone`). */
+const ICON = { real: 140, gone: [84, 108] } as const;
 
-/** Size of the icon for its true size, from this far away. It is 1 where the
- *  drawn climber takes over. */
-export function iconScale(metres: number, end: boolean): number {
-  const way = end ? "out" : "in";
-  return Math.max(1, metres / CLOSE_UP[way].climber[0]) ** ICON[way];
-}
+/** Size of the icon for its true size, from this far away. */
+export const iconScale = (metres: number): number => Math.max(1, metres / ICON.real);
 
 /** Distance from the climber's eye, metres, at `t` of the move in. */
 export function closingIn(t: number, from: number): number {
@@ -779,9 +778,8 @@ export function cameraPoseAt(j: Journey, trail: Trail, view: Viewport): CameraPo
   const dir = normalize3(lerp3(wide.direction, backward, end ? smoothstep(0.54, 0.93, t) : smoothstep(0, 0.48, t)));
   const distance = metres * STAGE_SCALE;
   const position = target.map((v, i) => v + dir[i] * distance) as Vec3;
-  const patch = end
-    ? { centre: [eye[0], eye[1] - 1.2 * STAGE_SCALE, eye[2]] as Vec3, size: Array(3).fill(STAGE_SCALE * lerp(8, 45, smoothstep(7, 0.6, metres))) as Vec3 }
-    : { centre: [eye[0], stage[1] + 2.3 * STAGE_SCALE, stage[2]] as Vec3, size: [1, 1, 1.3].map((v) => v * STAGE_SCALE * lerp(5, 19, smoothstep(64, 24, metres))) as Vec3 };
+  // The ridge ends in the air: of that only what is around the climber.
+  const patch = end ? { centre: [eye[0], eye[1] - 1.2 * STAGE_SCALE, eye[2]] as Vec3, size: Array(3).fill(STAGE_SCALE * lerp(8, 45, smoothstep(7, 0.6, metres))) as Vec3 } : null;
   return {
     position,
     target: position.map((v, i) => v - dir[i] * 10) as Vec3,
@@ -795,6 +793,7 @@ export function cameraPoseAt(j: Journey, trail: Trail, view: Viewport): CameraPo
     patch: inside ? null : patch,
     // Their arms are the last to go: the reader's own hands take over.
     climber: j.frame === "progression" || t <= 0 || t >= 1 ? 0 : smoothstep(...takeover.climber, metres) * smoothstep(0.004, 0.06, metres),
+    marker: end ? 1 : smoothstep(...ICON.gone, metres),
     climberAt: standAt(end),
     climberFacing: end ? RIDGE_HEADING : 0,
     yaw,
@@ -803,7 +802,8 @@ export function cameraPoseAt(j: Journey, trail: Trail, view: Viewport): CameraPo
 
 /** The small figure on the wide mountain, until the full one takes over. */
 export function figureAlpha(pose: CameraPose): number {
-  return pose.wide ? smoothstep(1, 0.5, pose.climber) : 0;
+  if (!pose.wide) return 0;
+  return pose.marker * smoothstep(1, 0.5, pose.climber);
 }
 
 /* ---------- the cards along the way ---------- */

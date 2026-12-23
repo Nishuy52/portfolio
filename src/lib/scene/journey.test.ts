@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { FACE_PITCHES, onStage } from "./face";
+import { CLIMBER_HEIGHT } from "./climberModel";
 import { FIGURE_LIMBS, climbPose, walkPose } from "./figure";
 import { CREVASSES, GLACIER_WAY, clearOf } from "./glacier";
 import { groundInView } from "./inView";
-import { STAGE_SCALE, STEPS_LAYOUT, cameraPoseAt, clearForWork, figureAlpha, itemPlacementAt, journeyAt, lensShift, progressionAt, scheduleOf, standOf, stepOf } from "./journey";
+import { type CameraPose, STAGE_SCALE, STEPS_LAYOUT, cameraPoseAt, clearForWork, figureAlpha, iconScale, itemPlacementAt, journeyAt, lensShift, progressionAt, scheduleOf, standOf, stepOf } from "./journey";
 import { SCRAMBLE, wayHeightAt } from "./massif";
 import { SECOND_PATH, SECOND_WAY, ridgePlan } from "./placements";
 import { SEGMENT_IDS } from "./route";
@@ -135,9 +136,25 @@ describe.each([800, 900, 1150, 2000])("the walk, in a window %i px high", (vh) =
         if (!pose.wide) expect(metres).toBeLessThanOrEqual(0.25);
         if (pose.wide && metres < 1) expect(pose.climber).toBe(1);
         expect(pose.near).toBeLessThan(Math.max(pose.distance, 0.06));
-        if (pose.wide) expect(figureAlpha(pose) + pose.climber, "someone is there").toBeGreaterThan(0.45);
+        // On the way in the icon goes before it gets big, and the climbers come
+        // once the wall is there.
+        const between = from === s.flyIn[0] && metres > 8.4 && metres < 108;
+        if (pose.wide && !between) expect(figureAlpha(pose) + pose.climber, "someone is there").toBeGreaterThan(0.45);
       }
     }
+  });
+
+  it("keeps the icon small, and never larger than life close by", () => {
+    const px = (pose: CameraPose) => (CLIMBER_HEIGHT * iconScale(pose.distance / STAGE_SCALE) * STAGE_SCALE * 855) / (2 * pose.distance * Math.tan((pose.fov * Math.PI) / 360));
+    for (let i = 0; i <= 600; i++) {
+      for (const [from, to] of [[0, s.flyIn[1]], [s.pullOut[0], 1]]) {
+        const pose = poseAt(from + ((to - from) * i) / 600);
+        if (figureAlpha(pose) < 0.1) continue;
+        expect(px(pose)).toBeGreaterThan(14);
+        expect(px(pose)).toBeLessThan(pose.climber > 0 ? 30 : 27);
+      }
+    }
+    for (const p of [0, s.flyIn[0], 1]) expect(px(poseAt(p))).toBeLessThan(18);
   });
 
   it("shows the second on the ridge only as the view pulls out", () => {

@@ -3,6 +3,8 @@
  * work and the trail. Pure, so it runs in the drawing worker (drawing.ts).
  */
 
+import { createFace } from "./face";
+import { footLines } from "./footLines";
 import type { Vec3 } from "./math";
 import { type InkDetail, drawMountainInk } from "./mountainInk";
 import { type StrokeArrays, StrokeBuilder } from "./strokes";
@@ -36,9 +38,10 @@ export function drawMountain(terrainStep: number, detail: InkDetail): MountainDr
   const survey = surveyTerrain(terrain, terrainStep);
   const trace = traceTrail(drawnTerrain(survey));
   const trail = trailFrom(trace);
+  const foot = trail.at(keyOf("foot"));
   return {
     surface: { ...surveySurface(survey), firstLight: firstLightOn(survey, terrain) },
-    ink: drawMountainInk(survey, detail, { foot: trail.at(keyOf("foot")), belay: trail.at(keyOf("last-belay")) }),
+    ink: drawMountainInk(survey, detail, { foot, belay: trail.at(keyOf("last-belay")) }, footLines(createFace(), foot)),
     trail: drawTrail(trail, 0.36, 0.95),
     trailBed: drawTrail(trail, 1.15, 0.8),
     trace,

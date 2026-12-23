@@ -6,10 +6,11 @@
  * decided in the shader. Deterministic.
  */
 
+import type { FootLines } from "./footLines";
 import { type Vec3, clamp01, lerp, smoothstep } from "./math";
 import { hash01 } from "./noise";
 import { type StrokeArrays, StrokeBuilder } from "./strokes";
-import type { Survey } from "./survey";
+import { type Survey, drawnTerrain } from "./survey";
 import { PEAK_HEIGHT, SHELF } from "./terrain";
 
 const SEED = 9001;
@@ -254,7 +255,7 @@ export interface InkDetail {
  *  nearer to the middle. */
 function addCloseDetail(b: StrokeBuilder, s: Survey, [cx, , cz]: Vec3, coarse: number): void {
   const at = surveySampler(s);
-  for (const [radius, count, long, width] of [[34, 1500, 1.5, 0.028], [22, 2200, 0.8, 0.018], [11, 1800, 0.4, 0.011]] as const) {
+  for (const [radius, count, long, width] of [[34, 1300, 1.5, 0.028], [22, 1950, 0.8, 0.018], [11, 1800, 0.4, 0.011], [7, 1100, 0.3, 0.007]] as const) {
     for (let i = 0; i < count / coarse; i++) {
       const h = (k: number) => hash01(i, k + radius, SEED + 5);
       const [r, a] = [radius * Math.sqrt(h(1)), h(2) * Math.PI * 2];
@@ -276,8 +277,31 @@ function addCloseDetail(b: StrokeBuilder, s: Survey, [cx, , cz]: Vec3, coarse: n
   }
 }
 
+/** The lines of the climbed wall, drawn on the cliff where they are seen from
+ *  close by. */
+function addFootLines(b: StrokeBuilder, s: Survey, { from, lines }: FootLines): void {
+  const at = surveySampler(s);
+  const { heightAt } = drawnTerrain(s);
+  for (const { points, width } of lines) {
+    const line: Vec3[] = [];
+    for (const p of points) {
+      const to = p.map((v, i) => v - from[i]);
+      // From well in front of it to well behind.
+      for (let t = 0.3; t < 3; t += 0.01) {
+        const [x, y, z] = to.map((v, i) => from[i] + v * t);
+        if (heightAt(x, z) < y) continue;
+        line.push([x, y + 0.03, z + 0.03]);
+        break;
+      }
+    }
+    if (line.length < 3) continue;
+    const n = at.normal(line[0][0], line[0][2]);
+    b.add(line, n, { width: line.map((_, k) => width * Math.min(1, (k + 0.5) / 1.5, (line.length - k - 0.5) / 1.5) * (0.7 + 0.6 * hash01(k, 7, SEED))), alpha: 0.95 });
+  }
+}
+
 /** `closeUps`: the foot of the climb and the last belay. */
-export function drawMountainInk(survey: Survey, detail: InkDetail, closeUps?: { foot: Vec3; belay: Vec3 }): StrokeArrays {
+export function drawMountainInk(survey: Survey, detail: InkDetail, closeUps?: { foot: Vec3; belay: Vec3 }, lines?: FootLines): StrokeArrays {
   const b = new StrokeBuilder();
   addHatching(b, survey, detail.hatchSpacing);
   addCrevasses(b, survey);
@@ -287,5 +311,6 @@ export function drawMountainInk(survey: Survey, detail: InkDetail, closeUps?: { 
     addCloseDetail(b, survey, closeUps.foot, detail.hatchSpacing / 2.4);
     addCloseDetail(b, survey, closeUps.belay, detail.hatchSpacing / 2.4);
   }
+  if (lines) addFootLines(b, survey, lines);
   return b.build();
 }
