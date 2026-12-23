@@ -43,7 +43,6 @@ export interface GuideSite {
   /** Out of the rock, there. */
   out: Vec3;
   room: (p: Vec3) => number;
-  hip: Vec3;
   /** Where things come up from. */
   pocket: Vec3;
   /** Down the climber's sling, 0 at its carabiner, 1 at the harness. */
@@ -57,7 +56,7 @@ export interface GuideSite {
 /** Share of fetching the bight in which the hand comes to it. */
 const TAKEN = 0.5;
 
-export function guidePlate({ bar, out, room, hip, pocket, sling, fetch: FETCH, pulls }: GuideSite) {
+export function guidePlate({ bar, out, room, pocket, sling, fetch: FETCH, pulls }: GuideSite) {
   const flat = vNorm([out[0], 0, out[2]]), side = vCross([0, 1, 0], flat);
   const upright = quatFromBasis(side, [0, 1, 0], flat);
   const narrow = carabinerBar("offset-d", "narrow").centre, wide = carabinerBar("offset-d", "wide").centre;

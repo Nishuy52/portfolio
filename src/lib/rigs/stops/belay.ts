@@ -224,7 +224,6 @@ export function belayRig(id: BelayId): BelayRig {
     bar: vAdd(atKnot(inKnotFrame, seat, 0, 1), inKnotFrame.turn([0, 0, -BESIDE])),
     out: inKnotFrame.turn([0, 0, 1]),
     room,
-    hip,
     pocket,
     sling: (t) => vLerp(full.point(wide.centre), hip, t),
     fetch: fetch.plate,

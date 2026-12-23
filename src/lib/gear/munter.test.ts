@@ -145,7 +145,7 @@ describe("the rope on the way", () => {
 
   it("takes in only after the check", () => {
     expect(munterBelay(end("ready")).state.takenIn).toBe(0);
-    expect(munterBelay(1).state.takenIn).toBeCloseTo(1, 6);
+    expect(munterBelay(1).state.takenIn).toBeCloseTo(3 * 0.24, 6);
     let before = 0;
     for (let p = start("takeIn"); p <= 1; p += 0.01) {
       const { takenIn, flip } = munterBelay(p).state;

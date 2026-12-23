@@ -10,7 +10,7 @@ import { frameAt, type ItemState, type Moment, type Stop } from "../model";
 import { along, around, bring, fallingAway, finished, hipOf, moved, movedGrips, onTheRope, phasesOf, pointAlong, settled } from "./common";
 import { eyeAt } from "./eyes";
 
-const { at: phases } = phasesOf<Exclude<CinchPulleyPhase, "open" | "rope" | "close"> | "bring" | "fetch" | "sink">([
+const { at: phases, table } = phasesOf<Exclude<CinchPulleyPhase, "open" | "rope" | "close"> | "bring" | "fetch" | "sink">([
   ["bring", 3.3], ["pass", 4.6], ["girth", 2.9], ["cinch", 3], ["fetch", 3.1], ["clip", 4], ["lock", 1.2], ["release", 1.5], ["draw", 4.8], ["sink", 2.8], ["run", 2.4],
 ]);
 
@@ -40,6 +40,15 @@ export function ridgeCapture(): Stop {
   const [a, b] = sewnOf(cinchPulleyPlacement(1, { boulder: shape, line }).state.sling).rows[0];
   // The other hand steadies the end of the sling while the locker goes in.
   const bar = cinchPulleyPlacement(CINCH_PULLEY_PHASES.find((p) => p.name === "clip")!.end, { boulder: shape, line, fitted: true }).state.pulley!.carabiner.position;
+  // The rope runs through the pulley on the harness from the start, as it does the moment that comes up.
+  let onHarness: Pick<Moment, "ropeIn" | "ropeOut"> | undefined;
+  const harness = () => {
+    if (!onHarness) {
+      const { ropeIn, ropeOut } = at(table.find((p) => p.name === "fetch")!.start + 1e-6);
+      onHarness = { ropeIn, ropeOut };
+    }
+    return onHarness;
+  };
   const at = (progress: number): Moment => {
     const on = phases(progress);
     // The sling lifts into line only while the second's strand is pulled tight, to see that it holds; then it sinks back.
@@ -60,8 +69,8 @@ export function ridgeCapture(): Stop {
     };
     // The end that goes round behind is passed on: nobody reaches after it past the boulder.
     if (m.grips.left && on("pass") < 1 && vDist(m.grips.left.position, eye) > FURTHEST) m.grips = m.grips.right ? { right: m.grips.right } : {};
-    if (on("bring") < 1) return moved(m, vAdd(bring(hip, rock.point([0, 0, 0.3]), on("bring")), [0, 0.12 * Math.sin(Math.PI * easeInOut(on("bring"))), 0]));
-    if (!pulley || on("fetch") <= 0) return m;
+    if (on("bring") < 1) return { ...moved(m, vAdd(bring(hip, rock.point([0, 0, 0.3]), on("bring")), [0, 0.12 * Math.sin(Math.PI * easeInOut(on("bring"))), 0])), ...harness() };
+    if (!pulley || on("fetch") <= 0) return { ...m, ...harness() };
     // The pulley is on the rope already: it comes up from the harness by its own locker.
     const body = rock.place(pulley.pulley), locker = rock.place(pulley.carabiner);
     const off = bring(hip, body.position, on("fetch"));

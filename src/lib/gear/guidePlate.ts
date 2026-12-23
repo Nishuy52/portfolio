@@ -18,8 +18,8 @@
  */
 
 import { ExtrudeGeometry, Path, Shape, type BufferGeometry } from "three";
-import { carabinerBar, carabinerFramePath, carabinerPoints } from "./carabiner";
-import { clamp, easeInOut, lerp, quatFromBasis, smoothstep, vAdd, vLerp, vNorm, vScale, vSub } from "./math";
+import { carabinerFramePath, carabinerPoints } from "./carabiner";
+import { clamp, easeInOut, lerp, quatFromBasis, smoothstep, vAdd, vNorm, vScale, vSub } from "./math";
 import { lengths, pointsAt } from "./taut";
 import type { Pose, Vec3 } from "./types";
 
