@@ -3,8 +3,8 @@
 
 import { mechanismOf, solveLoaded, widestAngleAt } from "./mechanics";
 import { DOWN } from "./pieces";
-import { flatLengthM } from "./features";
-import { MASTER_KNOT_M, RIGGING_GEOMETRY } from "./rules";
+import { flatLengthM, masterKnotM } from "./features";
+import { RIGGING_GEOMETRY } from "./rules";
 import type { Anchor, ArmRole, FixedArm, MasterKnot, MasterPoint, Piece, Rigging, RiggingKind, SoftGood } from "./types";
 import { add, centroid, distance, dot, normalize, scale, sub, type Vec3 } from "./vec";
 
@@ -17,30 +17,30 @@ export function maxSpanM(kind: "quad" | "sliding-x", m: SoftGood, limiters: bool
 }
 
 /** Reach of a slung feature's own sling, which makes up the first part of its arm. */
-const ownReachM = (p: Piece) => (p.type === "horn-sling" || p.type === "chockstone" ? p.slingReachM : 0);
+const ownReachM = (p: Piece) => ("slingReachM" in p ? p.slingReachM : 0);
 
 /** Loop length (laid flat) a pre-equalised rig uses. Opposed arms have their own sling. */
-function flatNeededM(arms: FixedArm[], pieces: Piece[], knot: MasterKnot): number {
+function flatNeededM(arms: FixedArm[], pieces: Piece[], knotM: number): number {
   return arms
     .filter((a) => a.role !== "opposed")
-    .reduce((s, a) => s + Math.max(0, a.lengthM - ownReachM(pieces.find((p) => p.id === a.pieceId)!)) + MASTER_KNOT_M[knot], 0);
+    .reduce((s, a) => s + Math.max(0, a.lengthM - ownReachM(pieces.find((p) => p.id === a.pieceId)!)) + knotM, 0);
 }
 
 /** Why this rig cannot be tied from its sling or cord, or null if it can. */
 export function materialProblem(anchor: Anchor): string | null {
   const r = anchor.rigging;
-  const name = `${r.material.kind === "sling" ? `${Math.round(r.material.lengthM * 100)} cm sling` : `${r.material.lengthM} m cordelette`}`;
-  if (r.kind === "slung-chockstone") {
-    const stone = anchor.pieces.find((p) => p.id === r.arms[0]?.pieceId);
-    if (stone?.type !== "chockstone" || r.arms.length !== 1) return "This rig is only for a chockstone on its own.";
-    return r.arms[0].lengthM > stone.slingReachM + 1e-6 ? `The ${name} does not reach round the stone to the master point.` : null;
+  const name = `${r.material.kind === "sling" ? `${Math.round(r.material.lengthM * 100)} cm sling` : `${r.material.lengthM} m of ${r.material.cord === "8mm" ? 8 : 7} mm cord`}`;
+  if (r.kind === "slung-feature") {
+    const feature = anchor.pieces.find((p) => p.id === r.arms[0]?.pieceId);
+    if ((feature?.type !== "chockstone" && feature?.type !== "flake") || r.arms.length !== 1) return "This rig is only for a chockstone or flake on its own.";
+    return r.arms[0].lengthM > feature.slingReachM + 1e-6 ? `The ${name} does not reach round the ${feature.type} to the master point.` : null;
   }
   if ("arms" in r) {
     for (const a of r.arms) {
       const p = anchor.pieces.find((q) => q.id === a.pieceId)!;
       if (ownReachM(p) > a.lengthM + 1e-6) return `The sling on ${p.id} already hangs below the master point: use a shorter one.`;
     }
-    if (flatNeededM(r.arms, anchor.pieces, r.masterPointKnot) > flatLengthM(r.material) + 1e-6) return `The ${name} is too short for these arms and the master-point knot.`;
+    if (flatNeededM(r.arms, anchor.pieces, masterKnotM(r.material, r.masterPointKnot)) > flatLengthM(r.material) + 1e-6) return `The ${name} is too short for these arms and the master-point knot.`;
     return null;
   }
   return r.spanM > maxSpanM(r.kind, r.material, r.limitersM !== null) + 1e-6 ? `The ${name} is too short for this ${r.kind === "quad" ? "quad" : "sliding-X"}.` : null;
@@ -73,7 +73,7 @@ export function aimMasterPoint(pieces: Piece[], loadDirection: Vec3, angle: numb
 export interface RigRequest {
   pieces: Piece[];
   kind: RiggingKind;
-  /** Not used for "slung-chockstone": the stone's own cord is the rig. */
+  /** Not used for "slung-feature": the feature's own cord is the rig. */
   material: SoftGood;
   /** Default straight down. */
   loadDirection?: Vec3;
@@ -126,10 +126,10 @@ export function tieRig(req: RigRequest): Anchor | null {
   }
 
   const masterPointKnot = req.masterPointKnot ?? "figure-eight";
-  if (kind === "slung-chockstone") {
-    const [stone] = pieces;
-    if (pieces.length !== 1 || stone.type !== "chockstone") return null;
-    return make({ kind, arms: [{ pieceId: stone.id, role: "loaded", lengthM: stone.slingReachM }], material: stone.sling, masterPointKnot });
+  if (kind === "slung-feature") {
+    const [feature] = pieces;
+    if (pieces.length !== 1 || (feature.type !== "chockstone" && feature.type !== "flake")) return null;
+    return make({ kind, arms: [{ pieceId: feature.id, role: "loaded", lengthM: feature.slingReachM }], material: feature.sling, masterPointKnot });
   }
 
   const is = (type: Piece["type"]) => main.some((p) => p.type === type);

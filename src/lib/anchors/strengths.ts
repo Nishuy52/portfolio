@@ -17,8 +17,8 @@ export type StrengthBasis =
   | "v-thread"
   | "horn"
   | "horn-small"
-  | "chockstone"
-  | "chockstone-small";
+  | "slung-feature"
+  | "slung-feature-small";
 
 export interface StrengthSource {
   note: string;
@@ -78,14 +78,14 @@ export const STRENGTH_SOURCES: Record<StrengthBasis, StrengthSource> = {
     note: "A spike under 10 cm across is not trusted to 10 kN however good it looks. No source.",
     urls: [],
   },
-  chockstone: {
+  "slung-feature": {
     kind: "judgement",
-    note: "Limited by the cord: four strands of 7 mm at the EN 564 minimum of 9.8 kN, keeping 40% through the knot, rounded down to 15. The stone itself has no rating.",
-    urls: ["https://standards.iteh.ai/catalog/standards/cen/39d7ca9a-5067-43d4-8ef8-b647798eabbc/en-564-2023", "https://eu.blackdiamondequipment.com/blogs/stories/qc-lab-strength-testing-of-the-gear-youve-always-wondered-about"],
+    note: "A chockstone or flake counts as what the knotted sling or cord round it holds: see slungFeatureKn. The rock itself has no rating.",
+    urls: ["https://eu.blackdiamondequipment.com/blogs/stories/qc-lab-sling-strength-in-3-anchor-configurations"],
   },
-  "chockstone-small": {
+  "slung-feature-small": {
     kind: "judgement",
-    note: "A stone under 20 cm in any direction is not trusted to 10 kN. No source.",
+    note: "A stone or flake under 20 cm across is not trusted to 10 kN. No source.",
     urls: [],
   },
 };
@@ -98,6 +98,45 @@ export const NOMINAL_KN = {
   vThread: 10,
   horn: 22,
   smallHorn: 8,
-  chockstone: 15,
-  smallChockstone: 8,
+  smallFeature: 8,
 } as const;
+
+export type CordId = "7mm" | "8mm";
+
+/** Accessory cord, by strength of a single strand. */
+export const CORDS: Record<CordId, { diameterMm: number; strandKn: number; note: string; urls: string[] }> = {
+  "7mm": {
+    diameterMm: 7,
+    strandKn: 9.8,
+    note: "EN 564 minimum for 7 mm cord. Makers list about 11 (nylon) to 13 (polyester).",
+    urls: ["https://standards.iteh.ai/catalog/standards/cen/39d7ca9a-5067-43d4-8ef8-b647798eabbc/en-564-2023", "https://edelrid.com/ch-en/sport/ropes/pes-cord-7mm"],
+  },
+  "8mm": {
+    diameterMm: 8,
+    strandKn: 18,
+    note: "8 mm cord MARKED 18 kN, as listed for Edelrid PES Cord 8 mm and Mammut 8.0 Cord. Cord that only meets the EN 564 minimum of 12.8 is not enough.",
+    urls: ["https://edelrid.com/eu-en/sport/ropes/pes-cord-8mm", "https://www.mammut.com/dk/en/products/2010-06870-5118/8-0-cord-150m"],
+  },
+};
+
+/** One strand of a sewn sling: half the 22 kN EN 566 asks of the loop. */
+const SLING_STRAND_KN = 11;
+
+/**
+ * Share of its strength a strand keeps through a master-point knot. The worst
+ * of the 40-60% loss Black Diamond's lab found; tests on nylon cord alone are
+ * quoted at losing 20-25%.
+ */
+export const KNOT_RETENTION = 0.4;
+/** Two strands go round the feature, so four come into the knot. */
+const LEGS = 4;
+
+/**
+ * What the doubled, knotted sling or cord round a stone or flake holds: four
+ * legs at their knotted strength, less what the angle between them costs.
+ * Assumes the legs share evenly. Rounded down to 0.1 kN.
+ */
+export function slungFeatureKn(material: { kind: "sling" | "cordelette"; cord?: CordId }, strandAngleDeg: number): number {
+  const strand = material.kind === "sling" ? SLING_STRAND_KN : CORDS[material.cord ?? "7mm"].strandKn;
+  return Math.floor(10 * LEGS * strand * KNOT_RETENTION * Math.cos((strandAngleDeg * Math.PI) / 360) + 1e-9) / 10;
+}

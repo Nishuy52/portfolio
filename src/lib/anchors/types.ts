@@ -10,8 +10,8 @@
 // strength in kN. The strength is what the gear is marked or certified to, with
 // its source in strengths.ts; it only counts when the placement is good.
 
-import type { HornShape, StoneShape } from "./features";
-import type { StrengthBasis } from "./strengths";
+import type { FlakeShape, HornShape, StoneShape } from "./features";
+import type { CordId, StrengthBasis } from "./strengths";
 import type { Vec3 } from "./vec";
 
 export type Rating = "good" | "marginal" | "poor";
@@ -94,7 +94,15 @@ export type ChockstonePiece = SlungPiece & {
 };
 export type VThreadPiece = PieceBase & { type: "v-thread"; iceThicknessCm: number; iceQuality: Rating };
 
-export type Piece = NutPiece | CamPiece | HexPiece | TricamPiece | ChockstonePiece | IceScrewPiece | BoltPiece | HornSlingPiece | VThreadPiece;
+export type FlakePiece = SlungPiece & {
+  type: "flake";
+  shape: FlakeShape;
+  /** How solidly its foot is joined to the wall. */
+  attachment: Rating;
+  rockQuality: Rating;
+};
+
+export type Piece = NutPiece | CamPiece | HexPiece | TricamPiece | ChockstonePiece | FlakePiece | IceScrewPiece | BoltPiece | HornSlingPiece | VThreadPiece;
 export type PieceType = Piece["type"];
 
 /**
@@ -123,6 +131,8 @@ export interface FixedArm {
 export interface SoftGood {
   kind: "sling" | "cordelette";
   lengthM: number;
+  /** Which cord a cordelette is made of; default 7 mm. */
+  cord?: CordId;
 }
 
 /** Figure-eight on a bight is the default (SPEC 14 item 5). */
@@ -173,8 +183,8 @@ export type Rigging =
       masterPointKnot: MasterKnot;
     }
   | {
-      /** The cord round a chockstone tied off as the master point: the one rig allowed on a single piece. */
-      kind: "slung-chockstone";
+      /** The cord round a chockstone or flake tied off as the master point: the one rig allowed on a single piece. */
+      kind: "slung-feature";
       arms: FixedArm[];
       material: SoftGood;
       masterPointKnot: MasterKnot;
@@ -210,7 +220,7 @@ export type SereneLetter = "Solid" | "Equalised" | "Redundant" | "Efficient" | "
 export type ErnestLetter = "Equalised" | "Redundant" | "NoExtension" | "Strong" | "Timely";
 /**
  * accepted = the principle is NOT met, and that is tolerated by a named
- * exception (a lone chockstone is not redundant). Never show it as met.
+ * exception (a lone chockstone or flake is not redundant). Never show it as met.
  */
 export type Severity = "pass" | "info" | "accepted" | "warn" | "fail";
 

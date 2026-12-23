@@ -7,6 +7,13 @@
 // for an educational visual, not a standard. Jason reviews every value.
 // "Illustrative, not instruction. Learn anchors from a qualified instructor."
 
+/**
+ * What the rigging on a lone chockstone or flake must hold (kN). It keeps
+ * Jason's 20 kN total instead of waiving it for the exception. OUR PROPOSAL,
+ * told to him but not confirmed (SPEC 18a): change it here only.
+ */
+export const LONE_FEATURE_MIN_KN = 20;
+
 export interface AnchorRules {
   /**
    * Arm angle at the master point (widest pair of loaded arms).
@@ -30,6 +37,8 @@ export interface AnchorRules {
   minStrongKn: number;
   minTotalKn: number;
   minPiecesWhenWeak: number;
+  /** See LONE_FEATURE_MIN_KN. */
+  loneFeatureMinKn: number;
   /**
    * Extension: how far the master point DROPS along the load direction when
    * one piece fails (the distance that turns into a shock load).
@@ -62,6 +71,7 @@ export const DEFAULT_RULES: AnchorRules = {
   minStrongKn: 10,
   minTotalKn: 20,
   minPiecesWhenWeak: 3,
+  loneFeatureMinKn: LONE_FEATURE_MIN_KN,
   extensionWarnM: 0.1,
   extensionFailM: 0.3,
   shareImbalanceWarnRatio: 2,
@@ -94,6 +104,8 @@ export function withRules(overrides?: Partial<AnchorRules>): AnchorRules {
  *  - chockstone: the sling goes right round and the walls trap it, so a big
  *    solid stone holds any pull; any lesser stone is only trusted downward
  *    (60°), because an upward pull could lift it out.
+ *  - flake: as a horn. The sling can be lifted off the top, so it is never
+ *    counted as holding an upward pull.
  *  - V-thread: holds down, sideways and outward (95° of down), not upward.
  *  - ice screw: holds any pull at least 60° away from straight out along its
  *    own axis (loaded in shear), so down, sideways and up along the face.
@@ -145,6 +157,24 @@ export const FEATURE_RULES = {
   strongHornM: 0.1,
   strongStoneM: 0.2,
   largeStone: { width: 0.5, depth: 0.3, height: 0.3 },
+  /**
+   * A flake that may be the whole anchor. Height is what stands ABOVE the
+   * sling: half a metre has to be climbed before the sling could come off.
+   * It must also be slung low: at least as much flake above the sling as below.
+   * Our judgement; no source gives sizes.
+   */
+  largeFlake: { width: 0.5, depth: 0.15, height: 0.5 },
+  /**
+   * Most bending stress at the foot of a lone flake if LONE_FEATURE_MIN_KN
+   * pulled straight out at the sling line. A 50 x 15 cm flake slung 50 cm above
+   * its foot reaches 5.3. Sound granite is assumed to stand about twice this
+   * limit; that is our judgement, not a measured rock strength.
+   */
+  maxFlakeBendingMPa: 6,
+  /** Sideways lean (metres per metre) past which a sling might work its way off. Judgement. */
+  maxFlakeLean: 0.25,
+  /** Least height above the sling for any use of a flake, as in the gear model. */
+  minFlakeHeightM: 0.15,
 } as const;
 
 /** Ice placement rules (illustrative, Jason to review). */
@@ -166,18 +196,20 @@ export const ICE_RULES = {
  * 7 mm cord; the overhand is an estimate.
  */
 export const MASTER_KNOT_M = { "figure-eight": 0.53, overhand: 0.35 } as const;
+/** The same for 8 mm cord. */
+export const MASTER_KNOT_8MM_M = { "figure-eight": 0.6, overhand: 0.4 } as const;
 
 /** Rigging geometry constants (illustrative judgement values, metres). */
 export const RIGGING_GEOMETRY = {
-  /** Cord used up by the bend that joins a cordelette into a loop. */
+  /** Cord used up by the bend that joins a cordelette into a loop, for 7 mm; thicker cord takes more in proportion. */
   cordeletteBendM: 0.45,
   /** Quad and sliding-X: loop length (laid flat) lost to each limiter knot. */
   limiterKnotM: 0.08,
   /** Widest angle between the strands of a sling round a horn or stone (degrees); as for arms. */
   maxStrandAngleDeg: 60,
-  /** Clear space needed behind a horn for a sling, and behind a stone to push a bight of cord down. */
+  /** Clear space needed behind a horn for a sling, and behind a stone or flake for one. Doubled cord needs two diameters. */
   minHornGapM: 0.01,
-  minThreadGapM: 0.015,
+  minSlingThreadGapM: 0.015,
   /** How much further an arm can run past its equalised length before a limiter knot stops it. */
   limiterAllowanceM: 0.05,
   /** Slack left in a backup arm. */

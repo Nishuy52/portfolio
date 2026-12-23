@@ -13,7 +13,7 @@ import { vec } from "./vec";
 
 export const DISCLAIMER = "Illustrative, not instruction. Learn anchors from a qualified instructor.";
 
-export type PresetId = "trad-3" | "bolts-quad" | "ice-thread-screw" | "horn-bolt" | "chockstone-munter" | "bad-wide-angle" | "bad-no-limiters" | "bad-non-locker" | "bad-lone-horn";
+export type PresetId = "trad-3" | "bolts-quad" | "ice-thread-screw" | "horn-bolt" | "chockstone-munter" | "flake-munter" | "bad-wide-angle" | "bad-no-limiters" | "bad-non-locker" | "bad-lone-horn";
 
 export interface Preset {
   id: PresetId;
@@ -26,7 +26,7 @@ export interface Preset {
   build: () => GeneratedAnchor;
 }
 
-const NO_FEATURES: Face = { cracks: [], horns: [], bolts: [], ice: [], chockstones: [], ledgeY: 0 };
+const NO_FEATURES: Face = { cracks: [], horns: [], bolts: [], ice: [], chockstones: [], flakes: [], ledgeY: 0 };
 
 const TRAD_FACE: Face = {
   ...NO_FEATURES,
@@ -48,7 +48,12 @@ const HORN_FACE: Face = {
   horns: [{ id: "horn", position: vec(-0.18, 1.85, 0), quality: "good", shape: hornFromSize(0.18, 0.14, 0.2) }],
   bolts: [{ id: "bolt", position: vec(0.18, 1.75, 0), boltKind: "expansion", condition: "good" }],
 };
-/** The last belay: the gear builder's default stone, the size of a small boulder. */
+/** The journey's last belay: the gear builder's LARGE_FLAKE. */
+const FLAKE_FACE: Face = {
+  ...NO_FEATURES,
+  flakes: [{ id: "flake", position: vec(0, 1.7, 0), shape: { width: 0.66, depth: 0.18, height: 0.9, gap: 0.07, lean: 0.12 }, attachment: "good", rockQuality: "good" }],
+};
+/** The gear builder's default stone, the size of a small boulder. */
 const STONE_FACE: Face = {
   ...NO_FEATURES,
   chockstones: [{ id: "stone", position: vec(0, 2, 0), shape: { width: 0.8, depth: 0.5, height: 0.44, gap: 0.07 }, wedging: "good", rockQuality: "good" }],
@@ -98,6 +103,7 @@ export const PRESETS: readonly Preset[] = [
   good("ice-thread-screw", "V-thread and ice screw", ICE_FACE, { strategy: "ice" }),
   good("horn-bolt", "Slung horn and bolt", HORN_FACE, { strategy: "horn-bolt" }),
   good("chockstone-munter", "Slung chockstone, Munter belay", STONE_FACE, { strategy: "chockstone", belay: "munter" }),
+  good("flake-munter", "Slung flake, Munter belay", FLAKE_FACE, { strategy: "flake", belay: "munter" }),
   bad("bad-wide-angle", "Too wide", "The arms meet at about 100°, so each piece takes far more than half the load.", WIDE_BOLT_FACE, {
     kind: "cordelette",
     material: { kind: "cordelette", lengthM: 7 },

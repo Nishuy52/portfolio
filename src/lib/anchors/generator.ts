@@ -6,7 +6,7 @@
 import { analyseAnchor, type AnalysisOptions, type AnchorAnalysis } from "./analysis";
 import { DEFAULT_RACK, pointOnCrack, type Face, type Rack } from "./face";
 import { flatLengthM } from "./features";
-import { DOWN, makeBolt, makeCam, makeChockstone, makeHex, makeHornSling, makeIceScrew, makeNut, makeTricam, makeVThread, ratingRank } from "./pieces";
+import { DOWN, makeBolt, makeCam, makeChockstone, makeFlake, makeHex, makeHornSling, makeIceScrew, makeNut, makeTricam, makeVThread, ratingRank } from "./pieces";
 import { seededRandom, shuffled } from "./random";
 import { materialProblem, tieRig } from "./rigging";
 import { DIRECTIONAL_TOLERANCE, ICE_RULES, RIGGING_GEOMETRY, withRules, type AnchorRules } from "./rules";
@@ -16,10 +16,10 @@ import { angleDeg, distance, vec, type Vec3 } from "./vec";
 
 /**
  * Kind of anchor to look for. "mixed" is two or more pieces of anything, and
- * covers trad. "chockstone" is a stone on its own, and is only chosen over
- * other rigs when they have real problems.
+ * covers trad. "chockstone" and "flake" are one feature on its own, and are
+ * only chosen over other rigs when those have real problems.
  */
-export type Strategy = "bolts" | "ice" | "horn-bolt" | "mixed" | "chockstone";
+export type Strategy = "bolts" | "ice" | "horn-bolt" | "mixed" | "chockstone" | "flake";
 
 export interface GenerateOptions {
   face: Face;
@@ -69,7 +69,7 @@ interface Site {
   options: Placement[];
 }
 
-/** A stone is tied off with its own cord, so nothing more comes off the rack. */
+/** A stone or flake is tied off with its own cord, so nothing more comes off the rack. */
 const NO_MATERIAL: SoftGood = { kind: "sling", lengthM: 0 };
 
 interface Attempt {
@@ -158,11 +158,14 @@ export function generateAnchor(options: GenerateOptions): GeneratedAnchor {
   const hornSites = face.horns.map((h) =>
     site(h.position, h.id, slings.map((s) => ({ gear: s.gear, make: (id) => makeHornSling({ id, position: h.position, featureId: h.id, hornQuality: h.quality, shape: h.shape, slingM: s.m }) }))),
   );
-  const cords = rack.cordelettesM.map((lengthM, i) => ({ material: { kind: "cordelette" as const, lengthM }, gear: `cord:${i}` })).sort((a, b) => a.material.lengthM - b.material.lengthM);
-  // Anything that goes round a stone will do, shortest first.
+  const cords = rack.cordelettes.map((c, i) => ({ material: { kind: "cordelette" as const, ...c }, gear: `cord:${i}` })).sort((a, b) => a.material.lengthM - b.material.lengthM);
+  // Anything that goes round a stone or flake will do, shortest first.
   const loops = [...slings.map((s) => ({ material: { kind: "sling" as const, lengthM: s.m }, gear: s.gear })), ...cords].sort((a, b) => flatLengthM(a.material) - flatLengthM(b.material));
   const stoneSites = face.chockstones.map((c) =>
     site(c.position, c.id, loops.map((l) => ({ gear: l.gear, make: (id) => makeChockstone({ id, position: c.position, featureId: c.id, shape: c.shape, wedging: c.wedging, rockQuality: c.rockQuality, material: l.material }) }))),
+  );
+  const flakeSites = face.flakes.map((f) =>
+    site(f.position, f.id, loops.map((l) => ({ gear: l.gear, make: (id) => makeFlake({ id, position: f.position, featureId: f.id, shape: f.shape, attachment: f.attachment, rockQuality: f.rockQuality, material: l.material }) }))),
   );
   const canThread = rack.vThreadKit && rack.screwsCm.some((l) => l >= ICE_RULES.vThreadDrillScrewCm);
   const icePairs = face.ice.map((patch) => {
@@ -212,7 +215,7 @@ export function generateAnchor(options: GenerateOptions): GeneratedAnchor {
   /**
    * Failures first, then warnings, then fewer pieces, simpler rigging, gear
    * that suits the ground and a sensible angle. Standing on an accepted
-   * exception costs more than one warning, so a lone stone never beats a
+   * exception costs more than one warning, so a lone feature never beats a
    * redundant anchor that is sound or nearly so.
    */
   function scoreOf(anchor: Anchor, analysis: AnchorAnalysis, preference: number): number {
@@ -240,7 +243,7 @@ export function generateAnchor(options: GenerateOptions): GeneratedAnchor {
     let best: Attempt | null = null;
     // Preferred rigging, shortest material and narrowest angle first: the first pass wins.
     search: for (const [k, kind] of kinds.entries())
-      for (const material of kind === "slung-chockstone" ? [NO_MATERIAL] : materialsLeft(gear, kind)) {
+      for (const material of kind === "slung-feature" ? [NO_MATERIAL] : materialsLeft(gear, kind)) {
         let longEnough = false;
         for (const targetAngleDeg of RIGGING_GEOMETRY.targetArmAnglesDeg) {
           const anchor = tieRig({ pieces, kind, material, loadDirection, masterPoint, targetAngleDeg, roles, belay: options.belay });
@@ -271,7 +274,9 @@ export function generateAnchor(options: GenerateOptions): GeneratedAnchor {
       else if (usable([lowScrew, highScrew]).length === 2) attempt("ice", [lowScrew, highScrew], pairKinds);
     }
 
-  if (wants("chockstone")) for (const s of usable(stoneSites)) attempt("chockstone", [s], ["slung-chockstone"]);
+  // Alone, the strength of the cord matters, so every sling and cord that fits is tried.
+  for (const [lone, sites] of [["chockstone", stoneSites], ["flake", flakeSites]] as const)
+    if (wants(lone)) for (const s of usable(sites)) for (const option of s.options) attempt(lone, [{ ...s, options: [option] }], ["slung-feature"]);
 
   const redundantPass = () => attempts.some((a) => a.analysis.verdict === "pass" && !a.analysis.reliesOn);
   /** If nothing would hold an upward pull, try a nut set for one below the master point. */
@@ -285,7 +290,7 @@ export function generateAnchor(options: GenerateOptions): GeneratedAnchor {
   }
 
   if (wants("mixed") && !redundantPass()) {
-    const sites = shuffled(usable([...crackSites, ...hornSites, ...stoneSites, ...boltSites, ...icePairs.flatMap((p) => [p.lowScrew, p.highScrew])]), random).slice(0, MAX_MIXED_SITES);
+    const sites = shuffled(usable([...crackSites, ...hornSites, ...stoneSites, ...flakeSites, ...boltSites, ...icePairs.flatMap((p) => [p.lowScrew, p.highScrew])]), random).slice(0, MAX_MIXED_SITES);
     for (const n of new Set([options.minPieces ?? 2, 3])) {
       const tried: { sites: Site[]; result: Attempt }[] = [];
       for (const combo of combinations(sites, n)) {

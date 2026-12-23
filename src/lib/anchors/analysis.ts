@@ -3,7 +3,7 @@
 // warning or a failure, never a pass.
 
 import { mechanismOf, solveLoaded, widestAngleAt, withoutPiece, type ArmState, type LoadedState, type Mechanism } from "./mechanics";
-import { UP, holdsDirection, isBomberStone, isIce } from "./pieces";
+import { UP, holdsDirection, isBomberFeature, isIce } from "./pieces";
 import { materialProblem } from "./rigging";
 import { RIGGING_GEOMETRY, withRules, type AnchorRules } from "./rules";
 import type { Anchor, CheckId, ErnestLetter, Finding, Piece, SereneLetter, Severity, Verdict } from "./types";
@@ -118,14 +118,14 @@ export interface StrengthSummary {
   pieces: PieceStrength[];
   totalKn: number;
   /** Which part of the rule is met; null if none. */
-  rule: "two-strong" | "three-or-more" | "lone-chockstone" | null;
+  rule: "two-strong" | "three-or-more" | "lone-feature" | null;
 }
 
-/** Two clips on one bolt, or two slings on one horn or stone, are one piece. */
+/** Two clips on one bolt, or two slings on one horn, stone or flake, are one piece. */
 function uniqueFeatures(pieces: Piece[]): Piece[] {
   const seen = new Set<string>();
   return pieces.filter((p) => {
-    if (p.type !== "bolt" && p.type !== "horn-sling" && p.type !== "chockstone") return true;
+    if (p.type !== "bolt" && !("slingReachM" in p)) return true;
     const key = `${p.type}:${p.featureId}`;
     if (seen.has(key)) return false;
     seen.add(key);
@@ -285,9 +285,18 @@ export function analyseAnchor(anchor: Anchor, options: AnalysisOptions = {}): An
   if (anchor.pieces.every((p) => p.rating === "good" && directionOk.get(p.id)))
     findings.push(finding("piece-strength", "solid", "pass", "Every piece is good and pulled in a direction it holds."));
 
+  // The one exception to needing more than one piece (SPEC 16b, 18a).
+  const countedIds = new Set(counted.map((p) => p.id));
+  const only = anchor.pieces.length === 1 ? anchor.pieces[0] : null;
+  const loneFeature = only && countedIds.has(only.id) && isBomberFeature(only) && r.kind === "slung-feature" ? only : null;
+
   // Upward pull.
   const upward = heldUpwardBy(anchor, mech);
   if (upward.length) findings.push(finding("upward-pull", "solid", "pass", `Upward pull held by ${upward.join(", ")}.`, upward));
+  else if (loneFeature?.type === "flake" && rules.missingUpwardPull !== "fail")
+    findings.push(
+      finding("upward-pull", "solid", "info", `Does not hold a hard upward pull. The cord sits ${Math.round(loneFeature.shape.height * 100)} cm below the top of the flake, so it should not lift off in normal use.`),
+    );
   else findings.push(finding("upward-pull", "solid", rules.missingUpwardPull, "No good piece holds an upward pull: a leader fall could lift this anchor."));
 
   // Load sharing (simplified).
@@ -309,27 +318,35 @@ export function analyseAnchor(anchor: Anchor, options: AnalysisOptions = {}): An
     findings.push(finding("load-share", "equalised", "info", "Pre-equalised: the split only holds for the expected direction. If the pull swings, one arm takes most of it."));
 
   // Redundancy.
-  const countedIds = new Set(counted.map((p) => p.id));
   const strengths = anchor.pieces
     .filter((p) => !opposed.has(p.id))
     .map((p): PieceStrength => ({ pieceId: p.id, nominalKn: p.nominalKn, creditedKn: countedIds.has(p.id) ? p.nominalKn : 0 }));
   const totalKn = strengths.reduce((t, p) => t + p.creditedKn, 0);
   const strong = counted.filter((p) => p.nominalKn >= rules.minStrongKn).length;
-  // The one exception to needing more than one piece (SPEC 16b).
-  const only = anchor.pieces.length === 1 ? anchor.pieces[0] : null;
-  const loneStone = only?.type === "chockstone" && countedIds.has(only.id) && isBomberStone(only) && r.kind === "slung-chockstone";
   const enoughPieces = strong >= 2 || counted.length >= rules.minPiecesWhenWeak;
-  const enoughStrength = totalKn >= rules.minTotalKn - 1e-9;
+  const neededKn = loneFeature ? rules.loneFeatureMinKn : rules.minTotalKn;
+  const enoughStrength = totalKn >= neededKn - 1e-9;
   const strength: StrengthSummary = {
     pieces: strengths,
     totalKn,
-    rule: loneStone ? "lone-chockstone" : !enoughPieces || !enoughStrength ? null : strong >= 2 ? "two-strong" : "three-or-more",
+    rule: !enoughStrength ? null : loneFeature ? "lone-feature" : !enoughPieces ? null : strong >= 2 ? "two-strong" : "three-or-more",
   };
   const kn = (x: number) => `${Number(x.toFixed(1))} kN`;
-  const reliesOn = loneStone ? "Relies on one solid natural feature." : null;
-  if (reliesOn) {
-    findings.push(finding("redundancy", "redundant", "accepted", `${reliesOn} It is not redundant: if the stone moves, everything goes. Accepted only for a large, well-wedged stone in sound rock.`, [only!.id]));
-    findings.push(finding("strength", "strength", "info", `Counted at ${kn(totalKn)}, limited by the knotted cord. The two-piece strength rule cannot apply to one stone.`));
+  const reliesOn = loneFeature ? "Relies on one solid natural feature." : null;
+  if (loneFeature) {
+    const stone = loneFeature.type === "chockstone";
+    findings.push(
+      finding(
+        "redundancy",
+        "redundant",
+        "accepted",
+        `${reliesOn} It is not redundant: if the ${loneFeature.type} moves, everything goes. Accepted only for ${stone ? "a large, well-wedged stone" : "a large, solidly attached flake, slung low,"} in sound rock.`,
+        [loneFeature.id],
+      ),
+      enoughStrength
+        ? finding("strength", "strength", "pass", `The knotted cord round it holds about ${kn(totalKn)} (at least ${kn(neededKn)} needed).`)
+        : finding("strength", "strength", "fail", `The knotted cord round it only holds about ${kn(totalKn)}; a single feature needs rigging good for ${kn(neededKn)}. Use stronger cord.`),
+    );
   } else {
     findings.push(
       enoughPieces
@@ -386,13 +403,13 @@ export function analyseAnchor(anchor: Anchor, options: AnalysisOptions = {}): An
   // Break each piece in turn.
   const breaks = anchor.pieces.map((p) => breakPiece(anchor, p.id, options));
   const failing = breaks.filter((b) => !b.holds);
-  if (loneStone) findings.push(finding("break", "redundant", "accepted", "Nothing backs up the stone."));
+  if (loneFeature) findings.push(finding("break", "redundant", "accepted", `Nothing backs up the ${loneFeature.type}.`));
   else if (failing.length)
     findings.push(finding("break", "redundant", "fail", `If ${failing.map((b) => b.pieceId).join(" or ")} fails, the rest does not hold.`, failing.map((b) => b.pieceId)));
   const worstDropM = breaks.reduce((m, b) => Math.max(m, b.dropM), 0);
   if (r.kind === "sliding-x" && !r.limitersM)
     findings.push(finding("extension", "extension", "fail", "Sliding-X without limiter knots: if one piece fails the master point runs to the end of the sling."));
-  if (loneStone) findings.push(finding("extension", "extension", "info", "One piece, so there is no other piece for the load to drop on to."));
+  if (loneFeature) findings.push(finding("extension", "extension", "info", "One piece, so there is no other piece for the load to drop on to."));
   else if (!Number.isFinite(worstDropM)) findings.push(finding("extension", "extension", "fail", "With one piece gone nothing holds the master point at all."));
   else if (worstDropM > rules.extensionFailM)
     findings.push(finding("extension", "extension", "fail", `A piece failing drops the master point ${(worstDropM * 100).toFixed(0)} cm: a serious shock load.`));

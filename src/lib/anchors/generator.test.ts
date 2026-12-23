@@ -9,6 +9,7 @@ import {
   presetById,
   randomFace,
   hornFromSize,
+  isBomberFlake,
   isBomberStone,
   type Anchor,
   type Face,
@@ -20,7 +21,7 @@ import { holdsDirection } from "./pieces";
 import { seededRandom } from "./random";
 import { vec, type Vec3 } from "./vec";
 
-const EMPTY: Face = { cracks: [], horns: [], bolts: [], ice: [], chockstones: [] };
+const EMPTY: Face = { cracks: [], horns: [], bolts: [], ice: [], chockstones: [], flakes: [] };
 const failing = (g: GeneratedAnchor) => [...new Set(g.findings.filter((f) => f.severity === "fail").map((f) => f.check))].sort();
 
 /**
@@ -45,8 +46,12 @@ function objections(anchor: Anchor): string[] {
   const lone = anchor.pieces.length === 1 ? anchor.pieces[0] : null;
   if (lone) {
     const s = lone.type === "chockstone" ? lone.shape : null;
-    if (!s || lone.type !== "chockstone" || s.width < 0.5 || s.depth < 0.3 || s.height < 0.3 || lone.wedging !== "good" || lone.rockQuality !== "good") out.push("one piece that is not a bomber stone");
-    if (!a.reliesOn || a.serene.Redundant !== "accepted") out.push("a lone stone passed off as redundant");
+    const bomberStone = s && lone.type === "chockstone" && s.width >= 0.5 && s.depth >= 0.3 && s.height >= 0.3 && lone.wedging === "good" && lone.rockQuality === "good";
+    const f = lone.type === "flake" ? lone.shape : null;
+    const bomberFlake = f && lone.type === "flake" && f.width >= 0.5 && f.depth >= 0.15 && f.height >= Math.max(0.5, f.root ?? 0) && lone.attachment === "good" && lone.rockQuality === "good";
+    if (!bomberStone && !bomberFlake) out.push("one piece that is not a bomber feature");
+    if (lone.nominalKn < 20 || r.material.cord !== "8mm") out.push("a lone feature on weak cord");
+    if (!a.reliesOn || a.serene.Redundant !== "accepted") out.push("a lone feature passed off as redundant");
   } else {
     const kn = good.map((p) => p.nominalKn).sort((x, y) => y - x);
     if (kn.length < 2 || (kn[1] < 10 && kn.length < 3)) out.push("not enough pieces");
@@ -62,7 +67,7 @@ function objections(anchor: Anchor): string[] {
   }
   if (!lone) for (const b of a.breaks) if (!b.holds || b.dropM > 0.1) out.push(`breaking ${b.pieceId} is not safe`);
   // Someone must hold an upward pull: a bolt, screw, horizontal cam or an opposed nut.
-  if (!anchor.pieces.some((p) => p.rating === "good" && holdsDirection(p.holds, vec(0, 1, 0)))) out.push("nothing holds upward");
+  if (lone?.type !== "flake" && !anchor.pieces.some((p) => p.rating === "good" && holdsDirection(p.holds, vec(0, 1, 0)))) out.push("nothing holds upward");
   return out;
 }
 
@@ -76,12 +81,35 @@ describe("presets", () => {
 
   it("chockstone-munter relies on one feature, on a figure-eight and a locking HMS", () => {
     const g = presetById("chockstone-munter").build();
-    expect(g.anchor).toMatchObject({ belay: "munter", rigging: { kind: "slung-chockstone", masterPointKnot: "figure-eight" }, masterPoint: { carabiners: [{ locking: true, hms: true }] } });
+    expect(g.anchor).toMatchObject({ belay: "munter", rigging: { kind: "slung-feature", masterPointKnot: "figure-eight", material: { cord: "8mm" } }, masterPoint: { carabiners: [{ locking: true, hms: true }] } });
     expect(g.analysis!.reliesOn).toMatch(/one solid natural feature/);
     expect(g.steps.map((s) => s.kind)).toEqual(["thread-chockstone", "tie-master-point", "clip-master-point", "tie-munter", "lock-gate", "flip-check", "take-in-rope"]);
     expect(g.steps[1].text).toMatch(/figure-eight/);
     expect(g.steps[2].text).toMatch(/locking HMS/);
     expect(g.steps[3].text).toMatch(/one-handed/);
+  });
+
+  it("flake-munter is the last belay: one flake, 8 mm cord, figure-eight, locking HMS, Munter", () => {
+    const g = presetById("flake-munter").build();
+    expect(g.anchor).toMatchObject({
+      belay: "munter",
+      pieces: [{ type: "flake" }],
+      rigging: { kind: "slung-feature", masterPointKnot: "figure-eight", material: { cord: "8mm" } },
+      masterPoint: { carabiners: [{ locking: true, hms: true }] },
+    });
+    expect(g.analysis!.reliesOn).toMatch(/one solid natural feature/);
+    expect(g.steps.map((s) => s.kind)).toEqual(["sling-flake", "tie-master-point", "clip-master-point", "tie-munter", "lock-gate", "flip-check", "take-in-rope"]);
+  });
+
+  it.each([
+    // Phase names as in the gear library's CHOCKSTONE_PHASES, FLAKE_PHASES and MUNTER_PHASES.
+    ["chockstone-munter", "chockstone", ["offer", "thread", "gather", "tie", "tension"]],
+    ["flake-munter", "flake", ["raise", "drop", "settle", "tie", "tension"]],
+  ] as const)("%s steps cover the gear timelines once each, in order", (id, timeline, phases) => {
+    const { steps } = presetById(id).build();
+    const of = (t: string) => steps.flatMap((s) => (s.motion?.timeline === t ? s.motion.phases : []));
+    expect(of(timeline)).toEqual(phases);
+    expect(of("munter")).toEqual(["clip", "reach", "loop", "turn", "clipLoop", "dress", "lock", "flip", "flipBack", "ready", "takeIn"]);
   });
 
   it("are the rigs they claim to be", () => {
@@ -126,7 +154,7 @@ describe("generateAnchor", () => {
     const random = seededRandom(99);
     for (const { seed, face } of faces(terrain, 80)) {
       // A third of the climbers carry a thin rack, or are pulled off to one side.
-      const poorRack: Rack = { ...DEFAULT_RACK, cams: DEFAULT_RACK.cams.filter(() => random() < 0.4), slingsM: [0.6], cordelettesM: [5], lockers: seed % 2, nonLockers: seed % 5, screwsCm: [13, 10] };
+      const poorRack: Rack = { ...DEFAULT_RACK, cams: DEFAULT_RACK.cams.filter(() => random() < 0.4), slingsM: [0.6], cordelettes: [{ lengthM: 5, cord: "7mm" }], lockers: seed % 2, nonLockers: seed % 5, screwsCm: [13, 10] };
       const g = generateAnchor({ face, seed, rack: seed % 3 ? DEFAULT_RACK : poorRack, loadDirection: seed % 4 ? undefined : vec(random() - 0.5, -1, 0) });
       verdicts[g.verdict]++;
       if (!g.anchor) {
@@ -201,6 +229,31 @@ describe("generateAnchor", () => {
     expect(Math.min(seen.pass, seen.fail)).toBeGreaterThan(10);
   });
 
+  it("uses a flake alone only if it is bomber, and prefers a sound redundant anchor", () => {
+    const random = seededRandom(6);
+    const seen = { pass: 0, fail: 0 };
+    for (let i = 0; i < 150; i++) {
+      const pickQuality = () => (random() < 0.85 ? ("good" as const) : ("marginal" as const));
+      const flake = {
+        id: "flake",
+        position: vec(0, 2, 0),
+        shape: { width: 0.4 + 0.4 * random(), depth: 0.1 + 0.2 * random(), height: 0.3 + 0.7 * random(), gap: 0.1 * random(), root: 0.2 + 0.4 * random() },
+        attachment: pickQuality(),
+        rockQuality: pickQuality(),
+      };
+      const g = generateAnchor({ face: { ...EMPTY, flakes: [flake] }, seed: i });
+      if (g.verdict === "pass") {
+        seen.pass++;
+        expect(isBomberFlake(flake)).toBe(true);
+        expect(objections(g.anchor!)).toEqual([]);
+      } else seen.fail++;
+      expect(generateAnchor({ face: { ...presetById("bolts-quad").face, flakes: [flake] }, seed: i }).analysis!.reliesOn).toBeNull();
+      // Without the stronger cord no flake will do.
+      expect(generateAnchor({ face: { ...EMPTY, flakes: [flake] }, seed: i, rack: { ...DEFAULT_RACK, cordelettes: [{ lengthM: 10, cord: "7mm" }] } }).verdict).toBe("fail");
+    }
+    expect(Math.min(seen.pass, seen.fail)).toBeGreaterThan(10);
+  });
+
   it("anchors on two horns, with a sling to suit each", () => {
     const { shape } = presetById("horn-bolt").face.horns[0];
     const face: Face = {
@@ -271,7 +324,7 @@ describe("buildSteps", () => {
       expect(g.steps.map((s) => s.index)).toEqual(g.steps.map((_, i) => i));
       const ids = g.anchor!.pieces.map((p) => p.id);
       for (const s of g.steps) for (const id of s.pieceIds) expect(ids).toContain(id);
-      if (g.anchor!.rigging.kind === "slung-chockstone") continue; // checked step by step above
+      if (g.anchor!.rigging.kind === "slung-feature") continue; // checked step by step above
       for (const id of ids) {
         const mine = g.steps.filter((s) => s.pieceIds[0] === id && (s.kind === "place-piece" || s.kind === "clip-piece"));
         expect(mine.map((s) => s.kind)).toEqual(["place-piece", "clip-piece"]);

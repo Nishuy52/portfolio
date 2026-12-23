@@ -1,9 +1,9 @@
 // What a belay offers (the face) and what the climber carries (the rack).
 
-import { hornFromSize, type HornShape, type StoneShape } from "./features";
+import { hornFromSize, type FlakeShape, type HornShape, type StoneShape } from "./features";
 import type { CamSpec, HexSpec, NutSpec, TricamSpec } from "./pieces";
 import { seededRandom } from "./random";
-import { NOMINAL_KN } from "./strengths";
+import { NOMINAL_KN, type CordId } from "./strengths";
 import type { BoltKind, CrackOrientation, Rating } from "./types";
 import { add, normalize, scale, vec, type Vec3 } from "./vec";
 
@@ -39,6 +39,16 @@ export interface FaceStone {
   rockQuality: Rating;
 }
 
+/** A large flake standing off the wall. */
+export interface FaceFlake {
+  id: string;
+  /** Middle of the flake at the sling line. */
+  position: Vec3;
+  shape: FlakeShape;
+  attachment: Rating;
+  rockQuality: Rating;
+}
+
 export interface FaceBolt {
   id: string;
   position: Vec3;
@@ -65,6 +75,7 @@ export interface Face {
   bolts: FaceBolt[];
   ice: IcePatch[];
   chockstones: FaceStone[];
+  flakes: FaceFlake[];
   /** Height of the ledge the belayer stands on; omit for a hanging belay. */
   ledgeY?: number;
 }
@@ -78,8 +89,8 @@ export interface Rack {
   screwsCm: number[];
   /** Sewn slings, by nominal (laid flat) length. */
   slingsM: number[];
-  /** Untied cord lengths. */
-  cordelettesM: number[];
+  /** Untied cords. */
+  cordelettes: { lengthM: number; cord: CordId }[];
   lockers: number;
   nonLockers: number;
   /** Carries cord and a threading hook for V-threads. */
@@ -152,7 +163,12 @@ export const DEFAULT_RACK: Rack = {
   tricams: TRICAMS,
   screwsCm: [22, 19, 16, 16, 13],
   slingsM: [0.6, 0.6, 1.2, 1.2, 2.4],
-  cordelettesM: [7, 7],
+  // One for joining pieces, and a longer, stronger one that can go round a
+  // stone or flake by itself.
+  cordelettes: [
+    { lengthM: 7, cord: "7mm" },
+    { lengthM: 8, cord: "8mm" },
+  ],
   lockers: 2,
   nonLockers: 12,
   vThreadKit: true,
@@ -192,6 +208,14 @@ export function randomFace(seed: number, terrain: Terrain): Face {
       };
     }),
     horns: many(rock ? int(0, terrain === "mixed" ? 2 : 1) : 0, (i) => ({ id: `horn-${i}`, position: vec(between(-0.8, 0.8), between(1.3, 2.1), 0), quality: quality(), shape: randomHorn() })),
+    // The same for big flakes, some of them thin, loose or slung high.
+    flakes: many(rock && random() < 0.15 ? 1 : 0, (i) => ({
+      id: `flake-${i}`,
+      position: vec(between(-0.5, 0.5), between(1.4, 2), 0),
+      shape: { width: between(0.3, 0.9), depth: between(0.08, 0.3), height: between(0.2, 1), gap: between(0, 0.1), root: between(0.2, 0.9) },
+      attachment: quality(),
+      rockQuality: quality(),
+    })),
     // Now and then a stone wedged in a wide crack, from football-sized to a metre.
     chockstones: many(rock && random() < 0.2 ? 1 : 0, (i) => ({
       id: `stone-${i}`,

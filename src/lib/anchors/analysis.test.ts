@@ -1,15 +1,18 @@
 import { describe, expect, it } from "vitest";
 import { analyseAnchor, breakPiece, type AnchorAnalysis } from "./analysis";
 import { mechanismOf, solveLoaded, type LoadedState } from "./mechanics";
-import { hornFromSize, slingChockstone, slingHorn, type StoneShape } from "./features";
-import { camFitsWidth, hexFitsWidth, holdsDirection, makeBolt, makeCam, makeChockstone, makeHex, makeHornSling, makeIceScrew, makeNut, makeTricam, makeVThread, tricamFitsWidth } from "./pieces";
+import { hornFromSize, slingChockstone, slingFlake, slingHorn, type FlakeShape, type StoneShape } from "./features";
+import { isBomberFlake, camFitsWidth, hexFitsWidth, holdsDirection, makeBolt, makeCam, makeChockstone, makeFlake, makeHex, makeHornSling, makeIceScrew, makeNut, makeTricam, makeVThread, tricamFitsWidth } from "./pieces";
 import { tieRig, type RigRequest } from "./rigging";
+import { CORDS, slungFeatureKn } from "./strengths";
 import type { Anchor, CheckId, MasterPoint, Piece, Rating, SoftGood } from "./types";
 import { add, distance, dot, length, scale, vec, type Vec3 } from "./vec";
 
 const DOWN = vec(0, -1, 0);
 const LOCKER: MasterPoint = { carabiners: [{ locking: true }], gatesOpposed: false };
 const CORD: SoftGood = { kind: "cordelette", lengthM: 8 };
+/** Strong enough to go round a lone feature. */
+const CORD_8MM: SoftGood = { kind: "cordelette", lengthM: 8, cord: "8mm" };
 const SLING_240: SoftGood = { kind: "sling", lengthM: 2.4 };
 
 const bolt = (id: string, x: number, y = 2, condition: Rating = "good", featureId = id) =>
@@ -21,7 +24,10 @@ const thread = (id: string, x: number, y = 2) => makeVThread({ id, featureId: "i
 const horn = (id: string, x: number, y = 2) => makeHornSling({ id, featureId: id, position: vec(x, y, 0), hornQuality: "good", shape: hornFromSize(0.18, 0.14, 0.2), slingM: 0.6 })!;
 const STONE: StoneShape = { width: 0.8, depth: 0.5, height: 0.44, gap: 0.07 };
 const stone = (over: Partial<Parameters<typeof makeChockstone>[0]> = {}) =>
-  makeChockstone({ id: "stone", featureId: "stone", position: vec(0, 2, 0), shape: STONE, wedging: "good", rockQuality: "good", material: CORD, ...over })!;
+  makeChockstone({ id: "stone", featureId: "stone", position: vec(0, 2, 0), shape: STONE, wedging: "good", rockQuality: "good", material: CORD_8MM, ...over })!;
+const FLAKE: FlakeShape = { width: 0.66, depth: 0.18, height: 0.9, gap: 0.07, lean: 0.12 };
+const flake = (over: Partial<Parameters<typeof makeFlake>[0]> = {}) =>
+  makeFlake({ id: "flake", featureId: "flake", position: vec(0, 2, 0), shape: FLAKE, attachment: "good", rockQuality: "good", material: CORD_8MM, ...over })!;
 const withKn = <T extends Piece>(p: T, nominalKn: number): T => ({ ...p, nominalKn });
 
 function tie(kind: RigRequest["kind"], pieces: Piece[], extra: Partial<RigRequest> = {}): Anchor {
@@ -411,13 +417,13 @@ describe("hexes and tricams", () => {
 });
 
 describe("a chockstone on its own", () => {
-  const rig = (p: Piece, extra: Partial<RigRequest> = {}) => tie("slung-chockstone", [p], extra);
+  const rig = (p: Piece, extra: Partial<RigRequest> = {}) => tie("slung-feature", [p], extra);
 
   it("passes when big, well wedged and in sound rock, but is never called redundant", () => {
     const r = analyseAnchor(rig(stone()));
     expect(r.verdict).toBe("pass");
     expect(r.reliesOn).toMatch(/one solid natural feature/);
-    expect(r.strength.rule).toBe("lone-chockstone");
+    expect(r.strength.rule).toBe("lone-feature");
     expect(r.serene.Redundant).toBe("accepted");
     expect(r.ernest.Redundant).toBe("accepted");
     expect(severityOf(r, "redundancy")).toEqual(["accepted"]);
@@ -441,6 +447,15 @@ describe("a chockstone on its own", () => {
     expect(analyseAnchor(rig(stone({ shape: { width: 0.5, depth: 0.3, height: 0.3, gap: 0.05 } }))).verdict).toBe("pass");
   });
 
+  it("fails on 7 mm cord: the rigging has to hold 20 kN", () => {
+    const r = analyseAnchor(rig(stone({ material: { ...CORD_8MM, cord: "7mm" } })));
+    expect(failing(r)).toEqual(["strength"]);
+    expect(r.strength.rule).toBeNull();
+    // Still says what it relies on, and still not redundant.
+    expect(r.reliesOn).toMatch(/one solid natural feature/);
+    expect(r.serene.Redundant).toBe("accepted");
+  });
+
   it("still has to pass every other check", () => {
     expect(failing(analyseAnchor(rig(stone(), { masterPoint: { carabiners: [{ locking: false }], gatesOpposed: false } })))).toEqual(["master-point"]);
     expect(failing(analyseAnchor(rig(stone(), { belay: "munter" })))).toEqual(["belay"]);
@@ -449,10 +464,15 @@ describe("a chockstone on its own", () => {
   });
 
   it("cannot be slung without room behind it or with too little cord", () => {
-    expect(slingChockstone({ ...STONE, gap: 0.014 }, CORD, "figure-eight")).toBeNull();
-    expect(slingChockstone({ ...STONE, gap: 0.015 }, CORD, "figure-eight")).not.toBeNull();
+    expect(slingChockstone({ ...STONE, gap: 0.0139 }, CORD, "figure-eight")).toBeNull();
+    expect(slingChockstone({ ...STONE, gap: 0.014 }, CORD, "figure-eight")).not.toBeNull();
     expect(slingChockstone(STONE, { kind: "cordelette", lengthM: 5 }, "figure-eight")).toBeNull();
     expect(slingChockstone(STONE, CORD, "figure-eight")!.strandAngleDeg).toBeLessThanOrEqual(60);
+  });
+
+  it("needs room behind for both strands of thicker cord", () => {
+    expect(slingChockstone({ ...STONE, gap: 0.0159 }, CORD_8MM, "figure-eight")).toBeNull();
+    expect(slingChockstone({ ...STONE, gap: 0.016 }, CORD_8MM, "figure-eight")).not.toBeNull();
   });
 
   it("is an ordinary piece alongside others", () => {
@@ -460,6 +480,105 @@ describe("a chockstone on its own", () => {
     expect(r.reliesOn).toBeNull();
     expect(r.strength.rule).toBe("two-strong");
     expect(r.serene.Redundant).toBe("pass");
+  });
+});
+
+describe("a flake on its own", () => {
+  const rig = (p: Piece, extra: Partial<RigRequest> = {}) => tie("slung-feature", [p], extra);
+  const least = { width: 0.5, depth: 0.15, height: 0.5, gap: 0.05, root: 0.5 };
+
+  it("passes when large, solid and slung low, but is never called redundant", () => {
+    const r = analyseAnchor(rig(flake()));
+    expect(r.verdict).toBe("pass");
+    expect(r.reliesOn).toMatch(/one solid natural feature/);
+    expect(r.strength.rule).toBe("lone-feature");
+    expect(r.strength.totalKn).toBeGreaterThanOrEqual(20);
+    expect([r.serene.Redundant, r.ernest.Redundant]).toEqual(["accepted", "accepted"]);
+    expect(breakPiece(rig(flake()), "flake").holds).toBe(false);
+  });
+
+  it("passes at exactly the smallest size allowed", () => {
+    expect(analyseAnchor(rig(flake({ shape: least }))).verdict).toBe("pass");
+    expect(analyseAnchor(rig(flake({ shape: { ...least, lean: -0.25 } }))).verdict).toBe("pass");
+    expect(analyseAnchor(rig(flake({ shape: { ...least, height: 0.6, root: 0.56 } }))).verdict).toBe("pass");
+  });
+
+  it.each([
+    ["too narrow", { shape: { ...least, width: 0.49 } }],
+    ["too thin", { shape: { ...least, depth: 0.149 } }],
+    ["too little above the sling", { shape: { ...least, height: 0.49, root: 0.4 } }],
+    ["leaning too far", { shape: { ...least, lean: -0.26 } }],
+    ["likely to snap at the foot", { shape: { ...least, height: 0.6, root: 0.57 } }],
+    ["slung above its middle", { shape: { ...least, root: 0.51 } }],
+    ["poorly attached", { attachment: "marginal" }],
+    ["in poor rock", { rockQuality: "marginal" }],
+  ] as const)("fails when %s", (_, over) => {
+    const r = analyseAnchor(rig(flake(over)));
+    expect(failing(r)).toContain("redundancy");
+    expect(r.reliesOn).toBeNull();
+    expect(r.serene.Redundant).toBe("fail");
+  });
+
+  it("is only bomber with good attachment and good rock", () => {
+    const good = { shape: FLAKE, attachment: "good", rockQuality: "good" } as const;
+    expect(isBomberFlake(good)).toBe(true);
+    expect(isBomberFlake({ ...good, attachment: "marginal" })).toBe(false);
+    expect(isBomberFlake({ ...good, rockQuality: "marginal" })).toBe(false);
+  });
+
+  it("needs rigging good for 20 kN", () => {
+    const at = (kn: number) => failing(analyseAnchor(rig(withKn(flake(), kn))));
+    expect(at(19.9)).toEqual(["strength"]);
+    expect(at(20)).toEqual([]);
+    const long = (cord: "7mm" | "8mm"): SoftGood => ({ kind: "cordelette", lengthM: 10, cord });
+    expect(failing(analyseAnchor(rig(flake({ material: long("7mm") }))))).toEqual(["strength"]);
+    expect(failing(analyseAnchor(rig(flake({ material: long("8mm") }))))).toEqual([]);
+    expect(failing(analyseAnchor(rig(flake({ shape: least, material: { kind: "sling", lengthM: 3 } }))))).toEqual(["strength"]);
+    expect(failing(analyseAnchor(rig(flake()), { rules: { loneFeatureMinKn: 30 } }))).toEqual(["strength"]);
+  });
+
+  it("says it does not hold a hard upward pull, and can be made to fail for it", () => {
+    const r = analyseAnchor(rig(flake()));
+    expect(severityOf(r, "upward-pull")).toEqual(["info"]);
+    expect(failing(analyseAnchor(rig(flake()), { rules: { missingUpwardPull: "fail" } }))).toEqual(["upward-pull"]);
+  });
+
+  it("still has to pass every other check", () => {
+    expect(failing(analyseAnchor(rig(flake(), { masterPoint: { carabiners: [{ locking: false }], gatesOpposed: false } })))).toEqual(["master-point"]);
+    expect(failing(analyseAnchor(rig(flake(), { belay: "munter" })))).toEqual(["belay"]);
+  });
+
+  it("cannot be slung without a gap, enough height or enough cord", () => {
+    expect(flake({ shape: { ...FLAKE, gap: 0.0159 } })).toBeNull();
+    expect(flake({ shape: { ...FLAKE, gap: 0.016 } })).not.toBeNull();
+    expect(flake({ shape: { ...FLAKE, height: 0.149 } })).toBeNull();
+    expect(flake({ shape: { ...FLAKE, height: 0.15 } })).not.toBeNull();
+    expect(slingFlake(FLAKE, { ...CORD_8MM, lengthM: 6 }, "figure-eight")).toBeNull();
+  });
+
+  it("counts as a downward piece alongside others, never an upward one", () => {
+    const r = analyseAnchor(tie("cordelette", [nut("n", -0.5), flake({ position: vec(0.3, 2.4, 0) })], { material: { kind: "cordelette", lengthM: 10 } }));
+    expect(r.reliesOn).toBeNull();
+    expect(r.strength.rule).toBe("two-strong");
+    expect(severityOf(r, "upward-pull")).toEqual(["warn"]);
+  });
+});
+
+describe("strength of the cord round a lone feature", () => {
+  it("is four knotted legs, less the angle between them", () => {
+    expect(slungFeatureKn({ kind: "cordelette" }, 0)).toBe(15.6);
+    expect(slungFeatureKn({ kind: "cordelette", cord: "8mm" }, 0)).toBe(28.8);
+    expect(slungFeatureKn({ kind: "cordelette", cord: "8mm" }, 60)).toBe(24.9);
+    expect(slungFeatureKn({ kind: "sling" }, 0)).toBe(17.6);
+  });
+
+  it("clears 20 kN with 8 mm cord at any angle allowed, and with nothing else", () => {
+    for (let angle = 0; angle <= 60; angle += 5) {
+      expect(slungFeatureKn({ kind: "cordelette", cord: "8mm" }, angle)).toBeGreaterThanOrEqual(20);
+      expect(slungFeatureKn({ kind: "cordelette", cord: "7mm" }, angle)).toBeLessThan(20);
+      expect(slungFeatureKn({ kind: "sling" }, angle)).toBeLessThan(20);
+    }
+    expect(CORDS["8mm"].strandKn).toBe(18);
   });
 });
 

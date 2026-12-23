@@ -1,8 +1,8 @@
 // Piece constructors, qualitative ratings and directional capability.
 
-import { slingChockstone, slingHorn, hornSize, type HornShape, type StoneShape } from "./features";
-import { CAM_EXPANSION_BANDS, CONSTRICTION_TAPER, DIRECTIONAL_TOLERANCE, FEATURE_RULES, ICE_RULES, TRICAM_BANDS } from "./rules";
-import { NOMINAL_KN } from "./strengths";
+import { flakeRoot, slingChockstone, slingFlake, slingHorn, hornSize, type FlakeShape, type HornShape, type StoneShape } from "./features";
+import { CAM_EXPANSION_BANDS, CONSTRICTION_TAPER, DIRECTIONAL_TOLERANCE, FEATURE_RULES, ICE_RULES, LONE_FEATURE_MIN_KN, TRICAM_BANDS } from "./rules";
+import { NOMINAL_KN, slungFeatureKn } from "./strengths";
 import type {
   BoltKind,
   BoltPiece,
@@ -10,6 +10,7 @@ import type {
   ChockstonePiece,
   CrackOrientation,
   Directionality,
+  FlakePiece,
   HexPiece,
   HornSlingPiece,
   IceScrewPiece,
@@ -349,9 +350,58 @@ export function makeChockstone(o: Common & { shape: StoneShape; wedging: Rating;
     rating: worstRating(o.wedging, o.rockQuality),
     ratingReasons: [`${Math.round(o.shape.width * 100)} cm stone`, `${o.wedging} wedging`, `${o.rockQuality} rock`],
     holds: isBomberStone(o) ? { kind: "omni" } : { kind: "cone", axis: DOWN, halfAngleDeg: DIRECTIONAL_TOLERANCE.looseStoneHalfAngleDeg },
-    nominalKn: small ? NOMINAL_KN.smallChockstone : NOMINAL_KN.chockstone,
-    strengthBasis: small ? "chockstone-small" : "chockstone",
+    ...slungStrength(o.material, fit.strandAngleDeg, small),
   };
 }
+
+function slungStrength(material: SoftGood, strandAngleDeg: number, small: boolean): Pick<Piece, "nominalKn" | "strengthBasis"> {
+  const rigKn = slungFeatureKn(material, strandAngleDeg);
+  return small ? { nominalKn: Math.min(rigKn, NOMINAL_KN.smallFeature), strengthBasis: "slung-feature-small" } : { nominalKn: rigKn, strengthBasis: "slung-feature" };
+}
+
+/** Stress at the foot of a flake, taken as a plain rectangular cantilever. */
+const flakeBendingMPa = (f: FlakeShape) => (LONE_FEATURE_MIN_KN * flakeRoot(f)) / ((f.width * f.depth ** 2) / 6) / 1000;
+
+/** A flake that may be a whole anchor by itself: large, solidly attached, in sound rock, and slung low. */
+export function isBomberFlake(p: Pick<FlakePiece, "shape" | "attachment" | "rockQuality">): boolean {
+  const min = FEATURE_RULES.largeFlake;
+  return (
+    p.shape.width >= min.width &&
+    p.shape.depth >= min.depth &&
+    p.shape.height >= min.height &&
+    p.shape.height >= flakeRoot(p.shape) &&
+    Math.abs(p.shape.lean ?? 0) <= FEATURE_RULES.maxFlakeLean &&
+    flakeBendingMPa(p.shape) <= FEATURE_RULES.maxFlakeBendingMPa &&
+    p.attachment === "good" &&
+    p.rockQuality === "good"
+  );
+}
+
+/** Null when the cord cannot get behind the flake, is too short to go round it, or there is too little above it to keep it on. */
+export function makeFlake(o: Common & { shape: FlakeShape; attachment: Rating; rockQuality: Rating; material: SoftGood; knot?: MasterKnot }): FlakePiece | null {
+  if (o.shape.height < FEATURE_RULES.minFlakeHeightM) return null;
+  const fit = slingFlake(o.shape, o.material, o.knot ?? "figure-eight");
+  if (!fit) return null;
+  return {
+    type: "flake",
+    id: o.id,
+    position: o.position,
+    featureId: o.featureId,
+    shape: o.shape,
+    attachment: o.attachment,
+    rockQuality: o.rockQuality,
+    sling: o.material,
+    slingReachM: fit.reachM,
+    strandAngleDeg: fit.strandAngleDeg,
+    rating: worstRating(o.attachment, o.rockQuality),
+    ratingReasons: [`${Math.round(o.shape.width * 100)} cm flake, slung ${Math.round(o.shape.height * 100)} cm below its top`, `${o.attachment} attachment`, `${o.rockQuality} rock`],
+    holds: { kind: "cone", axis: DOWN, halfAngleDeg: DIRECTIONAL_TOLERANCE.hornHalfAngleDeg },
+    // A flake is thin by nature, so only its width counts as small.
+    ...slungStrength(o.material, fit.strandAngleDeg, o.shape.width < FEATURE_RULES.strongStoneM),
+  };
+}
+
+/** The only features that may be an anchor alone (SPEC 14, 16b, 18a). */
+export const isBomberFeature = (p: Piece): boolean => (p.type === "chockstone" && isBomberStone(p)) || (p.type === "flake" && isBomberFlake(p));
 
 export const isIce = (p: Piece) => p.type === "ice-screw" || p.type === "v-thread";
