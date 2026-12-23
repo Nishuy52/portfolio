@@ -1,4 +1,5 @@
 import { beforeAll, describe, expect, it } from "vitest";
+import { strokeVertex } from "@/components/scene/materials";
 import { type DrawJobs, type DrawKind, draw } from "./drawing";
 import { onStage } from "./face";
 import { CHUNK_COUNT } from "./faceMesh";
@@ -6,6 +7,9 @@ import { journeyAt } from "./journey";
 import { LANDMARKS } from "./landmarks";
 import type { Vec3 } from "./math";
 import type { Surface } from "./mountain";
+import { drawParty } from "./party";
+import { SECOND_PATH, getRidge } from "./placements";
+import { drawSecond, posable, poseSecond, secondAt } from "./second";
 import type { StrokeArrays } from "./strokes";
 import { walkPage } from "./testPage";
 
@@ -74,7 +78,41 @@ beforeAll(() => {
   for (const { id } of LANDMARKS) add(id, ask("landmark", { id, coarse: 1 }));
 }, 180_000);
 
+/** A drawing on its own, as a list of loose strokes. */
+function looseOn({ surface, strokes }: { surface: Surface; strokes: StrokeArrays }, allowed: number): string[] {
+  const at = (q: Float32Array, i: number): Vec3 => [q[i * 3], q[i * 3 + 1], q[i * 3 + 2]];
+  const tris: Tri[] = [];
+  for (let i = 0; i < surface.index.length; i += 3) tris.push([0, 1, 2].map((k) => at(surface.position, surface.index[i + k])) as unknown as Tri);
+  const lo = tris.map((t) => [0, 1, 2].map((c) => Math.min(t[0][c], t[1][c], t[2][c]) - allowed));
+  const hi = tris.map((t) => [0, 1, 2].map((c) => Math.max(t[0][c], t[1][c], t[2][c]) + allowed));
+  const out: string[] = [];
+  for (let i = 0; i < strokes.index.length; i += 6) {
+    const mid = mix(at(strokes.position, strokes.index[i]), at(strokes.position, strokes.index[i + 2]), 0.5);
+    if (!tris.some((t, k) => mid.every((v, c) => v >= lo[k][c] && v <= hi[k][c]) && distance(mid, t) <= allowed)) out.push(mid.map((v) => v.toFixed(2)).join(", "));
+  }
+  return out;
+}
+
 describe("pen strokes", () => {
+  it.each(["reach", "belay"] as const)("lie on the people: %s", (pose) => {
+    expect(looseOn(drawParty(pose), 0.03)).toEqual([]);
+  }, 60_000);
+
+  it("lie on the second, all along the ridge", () => {
+    const rig = drawSecond();
+    const hitch = getRidge().stance.masterPoint;
+    const out = posable(rig);
+    for (const progress of [0, 0.3, 0.55, 0.8, 1]) {
+      poseSecond(rig, secondAt(SECOND_PATH, progress, hitch), out);
+      expect(looseOn(out, 0.012), `${progress}`).toEqual([]);
+    }
+  }, 60_000);
+
+  it("stay where they are when they are too faint to see", () => {
+    // A corner moved elsewhere stretches the stroke across the sky.
+    expect(strokeVertex.match(/gl_Position\s*=[^;]+;/g)).toEqual(["gl_Position = clip;"]);
+  });
+
   it("lie on the surface that is shown", () => {
     const loose = new Map<string, { n: number; worst: number; where: string }>();
     for (const { name, strokes, place } of drawings) {
