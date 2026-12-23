@@ -171,6 +171,8 @@ function lookOf({ look, size }: StrandSpec): SoftLook {
       return { section: round(CORDELETTE_RADIUS), color: GEAR_COLORS.cordelette, weave: GEAR_COLORS.dyneema, radial: 10 };
     case "dyneema":
       return { section: WEBBING.dyneema, ...flat };
+    case "alpine":
+      return { section: WEBBING.alpine, ...flat };
     case "dogbone":
       return { section: WEBBING.dogbone, color: GEAR_COLORS.dogbone, radial: 10 };
     case "keeper":

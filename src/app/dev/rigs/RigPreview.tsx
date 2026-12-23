@@ -2,7 +2,7 @@
 
 import { Canvas, createPortal, useFrame, useThree } from "@react-three/fiber";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Group, type Mesh, type PerspectiveCamera, type RenderItem, Scene, SphereGeometry, Vector3 } from "three";
+import { Group, type Mesh, type Object3D, type PerspectiveCamera, type RenderItem, Scene, SphereGeometry, Vector3 } from "three";
 import { Ball, SoftTube } from "@/components/gear";
 import { StopRig } from "@/components/rigs/StopRig";
 import { DepthBreak, FirstPersonGround, SCENERY_SCALE } from "@/components/scene/FirstPersonGround";
@@ -14,7 +14,9 @@ import { BAKED, loadRig, sampleRig } from "@/lib/rigs/sample";
 import { getScene, setScene } from "@/lib/scene/climbView";
 import { createDraftsman, type Draftsman } from "@/lib/scene/draftsman";
 import { STAGE_SCALE, cameraPoseAt, journeyAt, scheduleOf } from "@/lib/scene/journey";
-import { groundInView } from "@/lib/scene/inView";
+import { leaderRope } from "@/lib/scene/leaderRope";
+import { groundInView, isCovered } from "@/lib/scene/inView";
+import { PARTS } from "@/lib/scene/jobs";
 import { scenePaletteAt } from "@/lib/scene/scenePalette";
 import { selectSceneConfig } from "@/lib/scene/sceneMode";
 import { viewerHeight } from "@/lib/scene/scenery";
@@ -28,10 +30,6 @@ const STOPS = Object.keys(BAKED) as StopId[];
 /** Only where the stage stands in the world comes from it. */
 const TRAIL = { at: () => [0, 0, 0] } as unknown as Trail;
 const nearestFirst = (a: RenderItem, b: RenderItem) => a.groupOrder - b.groupOrder || a.renderOrder - b.renderOrder || a.z - b.z || a.id - b.id;
-
-const groundReady = () => {
-  window.rigReady = true;
-};
 
 interface Bench {
   cpu: number;
@@ -50,12 +48,6 @@ declare global {
 }
 
 /** Points on a hanging line from the rig to the tie-in, for want of the scene's own rope. */
-const slack = (a: Vec, b: Vec): Vec[] =>
-  Array.from({ length: 25 }, (_, i) => {
-    const t = i / 24;
-    return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t - 0.12 * Math.sin(Math.PI * t), a[2] + (b[2] - a[2]) * t];
-  });
-type Vec = readonly [number, number, number];
 
 function View({ id, progress, tod, marks, draftsman, looking }: { id: StopId; progress: number; tod: number; marks: boolean; draftsman: Draftsman; looking: { yaw: number; pitch: number; back: number } }) {
   const invalidate = useThree((s) => s.invalidate);
@@ -74,10 +66,13 @@ function View({ id, progress, tod, marks, draftsman, looking }: { id: StopId; pr
   const sceneryRef = useRef<Group>(null);
   const breakRef = useRef<Mesh>(null);
   const now = useRef(progress);
+  const [parts] = useState(() => new Map<string, Object3D>());
   const [frame, setFrame] = useState<RigFrame>(sampleRig(id, progress));
   const layout = useMemo(() => walkPage(window.innerHeight).layout, []);
   const { from, to } = useMemo(() => scheduleOf(layout).placements.find((r) => r.id === id)!, [layout, id]);
   const journey = useMemo(() => journeyAt(from + (to - from) * progress, layout), [layout, from, to, progress]);
+
+  const wanted = useCallback(() => getScene().journey, []);
 
   useEffect(() => {
     let live = true;
@@ -174,13 +169,9 @@ function View({ id, progress, tod, marks, draftsman, looking }: { id: StopId; pr
     gl.autoClear = false;
     gl.render(rigs, camera);
     gl.autoClear = true;
+    if (isCovered(journey, PARTS, (name) => parts.has(name))) window.rigReady = true;
   }, 1);
   const read = useCallback(() => now.current, []);
-  const hip = useMemo((): Vec => {
-    const yaw = journey.heading + journey.aside;
-    return [journey.eye[0] - Math.sin(yaw) * 0.12, journey.eye[1] - 0.72, journey.eye[2] - Math.cos(yaw) * 0.12];
-  }, [journey]);
-
   return (
     <>
       <mesh ref={skyRef} geometry={sky.geometry} material={sky.material} frustumCulled={false} renderOrder={-1} />
@@ -188,13 +179,15 @@ function View({ id, progress, tod, marks, draftsman, looking }: { id: StopId; pr
       <DepthBreak meshRef={breakRef} order={10} />
       <group ref={stageRef} scale={STAGE_SCALE}>
         {config.kind === "webgl" && (
-          <FirstPersonGround detail={config.detail} draftsman={draftsman} uniforms={uniforms} outlinePx={1.5} sceneryRef={sceneryRef} onReady={groundReady} />
+          <FirstPersonGround detail={config.detail} draftsman={draftsman} uniforms={uniforms} outlinePx={1.5} sceneryRef={sceneryRef} parts={parts} wanted={wanted} />
         )}
       </group>
       {createPortal(
         <>
           <StopRig id={id} progress={read} quality="full" />
-          {frame.ropeOut && <SoftTube points={slack(frame.ropeOut, hip)} section={0.00475} color={GEAR_COLORS.rope} weave={GEAR_COLORS.ropeWeave} />}
+          {leaderRope(journey, [frame]).map((points, i) => (
+            <SoftTube key={i} points={points} section={0.00475} color={GEAR_COLORS.rope} weave={GEAR_COLORS.ropeWeave} />
+          ))}
           {marks &&
             [frame.grips.left, frame.grips.right].map(
               (g, i) =>
@@ -225,7 +218,7 @@ export function RigPreview({ initial }: { initial: Record<string, string> }) {
   }, []);
   useEffect(() => {
     const made = createDraftsman();
-    setDraftsman(made);
+    queueMicrotask(() => setDraftsman(made));
     return () => made.dispose();
   }, []);
   const frame = sampleRig(id, progress);
