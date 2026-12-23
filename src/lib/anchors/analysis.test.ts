@@ -11,7 +11,8 @@ import { add, distance, dot, length, scale, vec, type Vec3 } from "./vec";
 const DOWN = vec(0, -1, 0);
 const LOCKER: MasterPoint = { carabiners: [{ locking: true }], gatesOpposed: false };
 const CORD: SoftGood = { kind: "cordelette", lengthM: 8 };
-/** Strong enough to go round a lone feature. */
+/** Goes round either lone feature. */
+const CORD_8M: SoftGood = { kind: "cordelette", lengthM: 8 };
 const CORD_8MM: SoftGood = { kind: "cordelette", lengthM: 8, cord: "8mm" };
 const SLING_240: SoftGood = { kind: "sling", lengthM: 2.4 };
 
@@ -24,10 +25,10 @@ const thread = (id: string, x: number, y = 2) => makeVThread({ id, featureId: "i
 const horn = (id: string, x: number, y = 2) => makeHornSling({ id, featureId: id, position: vec(x, y, 0), hornQuality: "good", shape: hornFromSize(0.18, 0.14, 0.2), slingM: 0.6 })!;
 const STONE: StoneShape = { width: 0.8, depth: 0.5, height: 0.44, gap: 0.07 };
 const stone = (over: Partial<Parameters<typeof makeChockstone>[0]> = {}) =>
-  makeChockstone({ id: "stone", featureId: "stone", position: vec(0, 2, 0), shape: STONE, wedging: "good", rockQuality: "good", material: CORD_8MM, ...over })!;
+  makeChockstone({ id: "stone", featureId: "stone", position: vec(0, 2, 0), shape: STONE, wedging: "good", rockQuality: "good", material: CORD_8M, ...over })!;
 const FLAKE: FlakeShape = { width: 0.66, depth: 0.18, height: 0.9, gap: 0.07, lean: 0.12 };
 const flake = (over: Partial<Parameters<typeof makeFlake>[0]> = {}) =>
-  makeFlake({ id: "flake", featureId: "flake", position: vec(0, 2, 0), shape: FLAKE, attachment: "good", rockQuality: "good", material: CORD_8MM, ...over })!;
+  makeFlake({ id: "flake", featureId: "flake", position: vec(0, 2, 0), shape: FLAKE, attachment: "good", rockQuality: "good", material: CORD_8M, ...over })!;
 const withKn = <T extends Piece>(p: T, nominalKn: number): T => ({ ...p, nominalKn });
 
 function tie(kind: RigRequest["kind"], pieces: Piece[], extra: Partial<RigRequest> = {}): Anchor {
@@ -447,8 +448,10 @@ describe("a chockstone on its own", () => {
     expect(analyseAnchor(rig(stone({ shape: { width: 0.5, depth: 0.3, height: 0.3, gap: 0.05 } }))).verdict).toBe("pass");
   });
 
-  it("fails on 7 mm cord: the rigging has to hold 20 kN", () => {
-    const r = analyseAnchor(rig(stone({ material: { ...CORD_8MM, cord: "7mm" } })));
+  it("needs rigging good for 10 kN, and shows what it really holds", () => {
+    expect(failing(analyseAnchor(rig(withKn(stone(), 10))))).toEqual([]);
+    expect(analyseAnchor(rig(stone())).findings.find((f) => f.check === "strength")!.message).toMatch(/about 15 kN \(at least 10 kN/);
+    const r = analyseAnchor(rig(withKn(stone(), 9.9)));
     expect(failing(r)).toEqual(["strength"]);
     expect(r.strength.rule).toBeNull();
     // Still says what it relies on, and still not redundant.
@@ -492,7 +495,7 @@ describe("a flake on its own", () => {
     expect(r.verdict).toBe("pass");
     expect(r.reliesOn).toMatch(/one solid natural feature/);
     expect(r.strength.rule).toBe("lone-feature");
-    expect(r.strength.totalKn).toBeGreaterThanOrEqual(20);
+    expect(r.strength.totalKn).toBeCloseTo(14.5, 0);
     expect([r.serene.Redundant, r.ernest.Redundant]).toEqual(["accepted", "accepted"]);
     expect(breakPiece(rig(flake()), "flake").holds).toBe(false);
   });
@@ -526,14 +529,14 @@ describe("a flake on its own", () => {
     expect(isBomberFlake({ ...good, rockQuality: "marginal" })).toBe(false);
   });
 
-  it("needs rigging good for 20 kN", () => {
+  it("needs rigging good for 10 kN", () => {
     const at = (kn: number) => failing(analyseAnchor(rig(withKn(flake(), kn))));
-    expect(at(19.9)).toEqual(["strength"]);
-    expect(at(20)).toEqual([]);
+    expect(at(9.9)).toEqual(["strength"]);
+    expect(at(10)).toEqual([]);
     const long = (cord: "7mm" | "8mm"): SoftGood => ({ kind: "cordelette", lengthM: 10, cord });
-    expect(failing(analyseAnchor(rig(flake({ material: long("7mm") }))))).toEqual(["strength"]);
+    expect(failing(analyseAnchor(rig(flake({ material: long("7mm") }))))).toEqual([]);
     expect(failing(analyseAnchor(rig(flake({ material: long("8mm") }))))).toEqual([]);
-    expect(failing(analyseAnchor(rig(flake({ shape: least, material: { kind: "sling", lengthM: 3 } }))))).toEqual(["strength"]);
+    expect(failing(analyseAnchor(rig(flake({ shape: least, material: { kind: "sling", lengthM: 3 } }))))).toEqual([]);
     expect(failing(analyseAnchor(rig(flake()), { rules: { loneFeatureMinKn: 30 } }))).toEqual(["strength"]);
   });
 
@@ -549,8 +552,10 @@ describe("a flake on its own", () => {
   });
 
   it("cannot be slung without a gap, enough height or enough cord", () => {
-    expect(flake({ shape: { ...FLAKE, gap: 0.0159 } })).toBeNull();
-    expect(flake({ shape: { ...FLAKE, gap: 0.016 } })).not.toBeNull();
+    expect(flake({ shape: { ...FLAKE, gap: 0.0139 } })).toBeNull();
+    expect(flake({ shape: { ...FLAKE, gap: 0.014 } })).not.toBeNull();
+    expect(flake({ shape: { ...FLAKE, gap: 0.0159 }, material: CORD_8MM })).toBeNull();
+    expect(flake({ shape: { ...FLAKE, gap: 0.016 }, material: CORD_8MM })).not.toBeNull();
     expect(flake({ shape: { ...FLAKE, height: 0.149 } })).toBeNull();
     expect(flake({ shape: { ...FLAKE, height: 0.15 } })).not.toBeNull();
     expect(slingFlake(FLAKE, { ...CORD_8MM, lengthM: 6 }, "figure-eight")).toBeNull();
@@ -572,11 +577,11 @@ describe("strength of the cord round a lone feature", () => {
     expect(slungFeatureKn({ kind: "sling" }, 0)).toBe(17.6);
   });
 
-  it("clears 20 kN with 8 mm cord at any angle allowed, and with nothing else", () => {
+  it("clears 10 kN with any cord or sling at any angle allowed", () => {
     for (let angle = 0; angle <= 60; angle += 5) {
-      expect(slungFeatureKn({ kind: "cordelette", cord: "8mm" }, angle)).toBeGreaterThanOrEqual(20);
-      expect(slungFeatureKn({ kind: "cordelette", cord: "7mm" }, angle)).toBeLessThan(20);
-      expect(slungFeatureKn({ kind: "sling" }, angle)).toBeLessThan(20);
+      expect(slungFeatureKn({ kind: "cordelette", cord: "8mm" }, angle)).toBeGreaterThanOrEqual(10);
+      expect(slungFeatureKn({ kind: "cordelette", cord: "7mm" }, angle)).toBeGreaterThanOrEqual(10);
+      expect(slungFeatureKn({ kind: "sling" }, angle)).toBeGreaterThanOrEqual(10);
     }
     expect(CORDS["8mm"].strandKn).toBe(18);
   });

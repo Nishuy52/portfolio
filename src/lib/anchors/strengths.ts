@@ -114,7 +114,7 @@ export const CORDS: Record<CordId, { diameterMm: number; strandKn: number; note:
   "8mm": {
     diameterMm: 8,
     strandKn: 18,
-    note: "8 mm cord MARKED 18 kN, as listed for Edelrid PES Cord 8 mm and Mammut 8.0 Cord. Cord that only meets the EN 564 minimum of 12.8 is not enough.",
+    note: "8 mm cord MARKED 18 kN, as listed for Edelrid PES Cord 8 mm and Mammut 8.0 Cord. The EN 564 minimum is 12.8.",
     urls: ["https://edelrid.com/eu-en/sport/ropes/pes-cord-8mm", "https://www.mammut.com/dk/en/products/2010-06870-5118/8-0-cord-150m"],
   },
 };

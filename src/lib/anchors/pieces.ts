@@ -1,7 +1,7 @@
 // Piece constructors, qualitative ratings and directional capability.
 
 import { flakeRoot, slingChockstone, slingFlake, slingHorn, hornSize, type FlakeShape, type HornShape, type StoneShape } from "./features";
-import { CAM_EXPANSION_BANDS, CONSTRICTION_TAPER, DIRECTIONAL_TOLERANCE, FEATURE_RULES, ICE_RULES, LONE_FEATURE_MIN_KN, TRICAM_BANDS } from "./rules";
+import { CAM_EXPANSION_BANDS, CONSTRICTION_TAPER, DIRECTIONAL_TOLERANCE, FEATURE_RULES, ICE_RULES, TRICAM_BANDS } from "./rules";
 import { NOMINAL_KN, slungFeatureKn } from "./strengths";
 import type {
   BoltKind,
@@ -360,7 +360,7 @@ function slungStrength(material: SoftGood, strandAngleDeg: number, small: boolea
 }
 
 /** Stress at the foot of a flake, taken as a plain rectangular cantilever. */
-const flakeBendingMPa = (f: FlakeShape) => (LONE_FEATURE_MIN_KN * flakeRoot(f)) / ((f.width * f.depth ** 2) / 6) / 1000;
+const flakeBendingMPa = (f: FlakeShape) => (FEATURE_RULES.flakeTestPullKn * flakeRoot(f)) / ((f.width * f.depth ** 2) / 6) / 1000;
 
 /** A flake that may be a whole anchor by itself: large, solidly attached, in sound rock, and slung low. */
 export function isBomberFlake(p: Pick<FlakePiece, "shape" | "attachment" | "rockQuality">): boolean {

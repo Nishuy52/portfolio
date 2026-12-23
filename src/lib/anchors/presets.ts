@@ -3,7 +3,7 @@
 // exactly one mistake each, so the analysis has one thing to teach.
 
 import { analyseAnchor } from "./analysis";
-import type { Face } from "./face";
+import { DEFAULT_RACK, type Face, type Rack } from "./face";
 import { generateAnchor, type GeneratedAnchor, type GenerateOptions, type Strategy } from "./generator";
 import { hornFromSize } from "./features";
 import { makeBolt, makeHornSling } from "./pieces";
@@ -53,6 +53,8 @@ const FLAKE_FACE: Face = {
   ...NO_FEATURES,
   flakes: [{ id: "flake", position: vec(0, 1.7, 0), shape: { width: 0.66, depth: 0.18, height: 0.9, gap: 0.07, lean: 0.12 }, attachment: "good", rockQuality: "good" }],
 };
+/** The cord the gear builder ties round it: 7 m, though 8 m would fit too. */
+const STONE_RACK: Rack = { ...DEFAULT_RACK, cordelettes: [{ lengthM: 7, cord: "7mm" }] };
 /** The gear builder's default stone, the size of a small boulder. */
 const STONE_FACE: Face = {
   ...NO_FEATURES,
@@ -102,7 +104,7 @@ export const PRESETS: readonly Preset[] = [
   good("bolts-quad", "Two bolts, quad", BOLT_FACE, { strategy: "bolts" }),
   good("ice-thread-screw", "V-thread and ice screw", ICE_FACE, { strategy: "ice" }),
   good("horn-bolt", "Slung horn and bolt", HORN_FACE, { strategy: "horn-bolt" }),
-  good("chockstone-munter", "Slung chockstone, Munter belay", STONE_FACE, { strategy: "chockstone", belay: "munter" }),
+  good("chockstone-munter", "Slung chockstone, Munter belay", STONE_FACE, { strategy: "chockstone", belay: "munter", rack: STONE_RACK }),
   good("flake-munter", "Slung flake, Munter belay", FLAKE_FACE, { strategy: "flake", belay: "munter" }),
   bad("bad-wide-angle", "Too wide", "The arms meet at about 100°, so each piece takes far more than half the load.", WIDE_BOLT_FACE, {
     kind: "cordelette",

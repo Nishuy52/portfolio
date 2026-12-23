@@ -163,11 +163,10 @@ export const DEFAULT_RACK: Rack = {
   tricams: TRICAMS,
   screwsCm: [22, 19, 16, 16, 13],
   slingsM: [0.6, 0.6, 1.2, 1.2, 2.4],
-  // One for joining pieces, and a longer, stronger one that can go round a
-  // stone or flake by itself.
+  // The longer one goes round a large flake.
   cordelettes: [
     { lengthM: 7, cord: "7mm" },
-    { lengthM: 8, cord: "8mm" },
+    { lengthM: 8, cord: "7mm" },
   ],
   lockers: 2,
   nonLockers: 12,

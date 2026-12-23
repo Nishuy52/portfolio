@@ -8,11 +8,11 @@
 // "Illustrative, not instruction. Learn anchors from a qualified instructor."
 
 /**
- * What the rigging on a lone chockstone or flake must hold (kN). It keeps
- * Jason's 20 kN total instead of waiving it for the exception. OUR PROPOSAL,
- * told to him but not confirmed (SPEC 18a): change it here only.
+ * What the rigging on a lone chockstone or flake must hold (kN): Jason's
+ * minimum for one piece. He accepted 7 mm cord there, so the 20 kN total is
+ * only for anchors of two or more pieces.
  */
-export const LONE_FEATURE_MIN_KN = 20;
+export const LONE_FEATURE_MIN_KN = 10;
 
 export interface AnchorRules {
   /**
@@ -165,12 +165,14 @@ export const FEATURE_RULES = {
    */
   largeFlake: { width: 0.5, depth: 0.15, height: 0.5 },
   /**
-   * Most bending stress at the foot of a lone flake if LONE_FEATURE_MIN_KN
-   * pulled straight out at the sling line. A 50 x 15 cm flake slung 50 cm above
+   * Most bending stress at the foot of a lone flake if
+   * flakeTestPullKn pulled straight out at the sling line. A 50 x 15 cm flake slung 50 cm above
    * its foot reaches 5.3. Sound granite is assumed to stand about twice this
    * limit; that is our judgement, not a measured rock strength.
    */
   maxFlakeBendingMPa: 6,
+  /** Pull that limit is worked out for: about twice LONE_FEATURE_MIN_KN, since rock is harder to judge than cord. */
+  flakeTestPullKn: 20,
   /** Sideways lean (metres per metre) past which a sling might work its way off. Judgement. */
   maxFlakeLean: 0.25,
   /** Least height above the sling for any use of a flake, as in the gear model. */
