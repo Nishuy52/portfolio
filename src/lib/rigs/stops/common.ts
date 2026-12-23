@@ -1,9 +1,11 @@
 /** What the stops share: phases, bringing things up from the harness, easing the hands from hold to hold, and lengths of rope. */
 
-import { easeInOut, lerp, phaseProgress, quatAxisAngle, quatRotate, quatSlerp, smoothstep, spans, vAdd, vCross, vDist, vDot, vLen, vLerp, vNorm, vScale, vSub } from "@/lib/gear/math";
+import { lerp, phaseProgress, quatAxisAngle, quatMul, quatRotate, quatSlerp, smoothstep, spans, vAdd, vCross, vDist, vDot, vLen, vLerp, vNorm, vScale, vSub } from "@/lib/gear/math";
+import { fromGripPoint } from "@/lib/hands/grips";
 import { lengths, pointsAt } from "@/lib/gear/taut";
-import type { GripPoint, Grips, PhaseSpan, Vec3 } from "@/lib/gear/types";
+import type { GripPoint, Grips, PhaseSpan, Quat, Vec3 } from "@/lib/gear/types";
 import type { ItemState, Moment, Stop, StrandState } from "../model";
+import { screensOf } from "./eyes";
 
 export type Phases<P extends string> = (name: P) => number;
 
@@ -33,7 +35,7 @@ export function moved(m: Moment, off: Vec3): Moment {
 }
 
 /** The way from the harness to the work: `t` 0 out of sight at the hip, 1 there. */
-export const bring = (from: Vec3, to: Vec3, t: number): Vec3 => vScale(vSub(from, to), 1 - easeInOut(t));
+export const bring = (from: Vec3, to: Vec3, t: number): Vec3 => vScale(vSub(from, to), 1 - smoothstep(0, 1, t));
 
 /** Points at even shares along a path. */
 export const resample = (path: readonly Vec3[], n: number): Vec3[] => pointsAt(path, Array.from({ length: n }, (_, i) => i / (n - 1)));
@@ -46,37 +48,68 @@ export function around(path: readonly Vec3[], middle: number, before: number, af
 }
 
 const LOOK = 1 / 400;
-const HOP = 0.012;
+/** A hold has changed when a hand is this far on, or turned this much, at once. */
+const HOP = 0.012, TURN = 0.25;
+/** The quickest a hand goes over, for each screen the page moves: metres, radians. */
+const HASTE = { along: 24, about: 60 };
+
+type Hand = "left" | "right";
+const HANDS = ["left", "right"] as const;
+/** The way the hand itself lies on a grip: what a pose makes of it is the hands' business, and they turn between poses. */
+const lieOf = (g: GripPoint, side: Hand): Quat => fromGripPoint(g, { side }).quaternion.toArray() as unknown as Quat;
+/** And back: the grip a hand lying like this would have. */
+function gripLying(g: GripPoint, side: Hand, position: Vec3, lie: Quat): GripPoint {
+  const [x, y, z, w] = fromGripPoint({ ...g, orientation: [0, 0, 0, 1] }, { side }).quaternion.toArray();
+  return { ...g, position, orientation: quatMul(lie, [-x, -y, -z, w]) };
+}
+const turnOf = (p: Quat, q: Quat) => 2 * Math.acos(Math.min(1, Math.abs(p[0] * q[0] + p[1] * q[1] + p[2] * q[2] + p[3] * q[3])));
 
 /**
  * Hands go from one hold to the next instead of being there at once: where a
- * hold changes, the hand eases over within `reach` of progress either side.
- * And at progress 0 nothing is out yet.
+ * hold changes, the hand lets go a little before, goes over, and takes hold a
+ * little after, as long as the way and the turn need. At progress 0 nothing is
+ * out yet.
  */
-export function finished(stop: Stop, reach = 0.018): Stop {
-  const hands = ["left", "right"] as const;
+export function finished(stop: Stop): Stop {
   const inner = stop.at;
-  // Where each hand hops.
-  const hops: Record<(typeof hands)[number], number[]> = { left: [], right: [] };
-  const n = Math.round(1 / LOOK);
+  const screens = screensOf(stop.id);
+  interface Hop {
+    at: number;
+    before: number;
+    after: number;
+  }
+  const hops: Record<Hand, Hop[]> = { left: [], right: [] };
+  const apart = (p: GripPoint, q: GripPoint, h: Hand) => Math.max(vDist(p.position, q.position) / HOP, turnOf(lieOf(p, h), lieOf(q, h)) / TURN);
   let last = inner(0).grips;
-  for (let i = 1; i <= n; i++) {
+  for (let i = 1; i <= 1 / LOOK; i++) {
     const now = inner(i * LOOK).grips;
-    for (const h of hands) {
+    for (const h of HANDS) {
       const [a, b] = [last[h], now[h]];
-      if (!a || !b || vDist(a.position, b.position) < HOP) continue;
+      if (!a || !b || apart(a, b, h) < 1) continue;
       // Is it a step, or only quick?
       let lo = (i - 1) * LOOK, hi = i * LOOK, p = a, q = b;
-      for (let k = 0; k < 20 && vDist(p.position, q.position) > HOP * 0.7; k++) {
+      for (let k = 0; k < 20 && apart(p, q, h) > 0.7; k++) {
         const mid = (lo + hi) / 2, m = inner(mid).grips[h];
         if (!m) break;
-        if (vDist(m.position, p.position) < vDist(m.position, q.position)) [lo, p] = [mid, m];
+        if (apart(m, p, h) < apart(m, q, h)) [lo, p] = [mid, m];
         else [hi, q] = [mid, m];
       }
-      if (vDist(p.position, q.position) > HOP * 0.7) hops[h].push((lo + hi) / 2);
+      if (apart(p, q, h) <= 0.7) continue;
+      // Eased in and out, the middle is half as quick again as the whole.
+      const half = (0.75 * Math.max(vDist(p.position, q.position) / HASTE.along, turnOf(lieOf(p, h), lieOf(q, h)) / HASTE.about, 0.01)) / screens;
+      hops[h].push({ at: (lo + hi) / 2, before: half, after: half });
     }
     last = now;
   }
+  // Two close together share the time between them.
+  for (const h of HANDS)
+    hops[h].forEach((x, k) => {
+      const next = hops[h][k + 1];
+      if (!next || next.at - x.at >= x.after + next.before) return;
+      const share = (next.at - x.at) / (x.after + next.before);
+      x.after *= share;
+      next.before *= share;
+    });
   const at = (progress: number): Moment => {
     const m = inner(progress);
     if (progress <= 0) {
@@ -84,18 +117,13 @@ export function finished(stop: Stop, reach = 0.018): Stop {
       return { items: only(m.items), strands: only(m.strands), grips: {}, ropeIn: null, ropeOut: null };
     }
     const grips: { left?: GripPoint; right?: GripPoint } = { ...m.grips };
-    for (const h of hands) {
-      const list = hops[h];
-      const k = list.findIndex((x) => Math.abs(progress - x) < reach);
-      if (!grips[h] || k < 0) continue;
-      const x = list[k];
-      // Two hops close together share the time between them.
-      const before = Math.min(reach, k ? (x - list[k - 1]) / 2 : reach), after = Math.min(reach, k < list.length - 1 ? (list[k + 1] - x) / 2 : reach);
-      if (progress < x - before || progress > x + after) continue;
-      const a = inner(Math.min(progress, x - 1e-6)).grips[h], b = inner(Math.max(progress, x + 1e-6)).grips[h];
+    for (const h of HANDS) {
+      const hop = hops[h].find((x) => progress > x.at - x.before && progress < x.at + x.after);
+      if (!grips[h] || !hop) continue;
+      const a = inner(Math.min(progress, hop.at - 1e-6)).grips[h], b = inner(Math.max(progress, hop.at + 1e-6)).grips[h];
       if (!a || !b) continue;
-      const t = smoothstep(x - before, x + after, progress);
-      grips[h] = { ...(t < 0.5 ? a : b), position: vLerp(a.position, b.position, t), orientation: quatSlerp(a.orientation, b.orientation, t) };
+      const t = smoothstep(hop.at - hop.before, hop.at + hop.after, progress);
+      grips[h] = gripLying(t < 0.5 ? a : b, h, vLerp(a.position, b.position, t), quatSlerp(lieOf(a, h), lieOf(b, h), t));
     }
     return { ...m, grips };
   };

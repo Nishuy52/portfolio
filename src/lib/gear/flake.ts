@@ -19,6 +19,7 @@ import { clamp, easeInOut, lerp, secant, smoothstep, spans, vAdd, vDist, vLerp, 
 import { CORDELETTE_RADIUS } from "./sling";
 import { lengths, pointsAt, seatedLoop, tautLoop, tautLoopOfLength, type RockSection, type TautLoop } from "./taut";
 import { grip, timelineFrame } from "./timeline";
+import { tossed, type Toss } from "./toss";
 import { polylineLength } from "./tube";
 import type { PlacementFrame, Vec2, Vec3 } from "./types";
 import { convexHull } from "./wrap";
@@ -191,9 +192,10 @@ export function partTied(path: readonly Vec3[], f: number, foot: Vec3, rest: num
 
 /**
  * Hold the doubled loop open above the crest, drop it over and down behind,
- * tie the two bights together in front, and weight it.
+ * tie the two bights together in front, and weight it. `toss`: flick it over
+ * from there instead.
  */
-export function flakePlacement(progress: number, flake: Horn = DEFAULT_FLAKE, cords: readonly number[] = FLAKE_CORDS): PlacementFrame<FlakePhase, FlakeState> {
+export function flakePlacement(progress: number, flake: Horn = DEFAULT_FLAKE, cords: readonly number[] = FLAKE_CORDS, toss?: Toss): PlacementFrame<FlakePhase, FlakeState> {
   const fit = fitFlake(flake, cords);
   return timelineFrame<FlakePhase, FlakeState>(FLAKE_PHASES, progress, (at) => {
     const rig = fit.fits ? rigFor(flake, fit.cord, fit.seated) : null;
@@ -208,15 +210,17 @@ export function flakePlacement(progress: number, flake: Horn = DEFAULT_FLAKE, co
     const tight = clamp(0.4 * settle + 0.6 * tension);
     const along = lengths(taut.points), length = along[n - 1];
     const fractions = along.map((l) => l / length);
+    const thrown = 0.45 * at("raise") + 0.55 * at("drop");
+    const throwIt = (give: number) => (toss && thrown < 1 ? tossed(thrown, flake, toss, held(flake, 0.03, spare, knotAt, give, fractions, LIFT, ENDS), give, fractions, ENDS) : null);
     const mix = (give: number) => {
-      const loose = held(flake, y, open, knotAt, give, fractions, LIFT, ENDS);
-      const points = loose.points.map((p, i) => vLerp(p, taut.points[i], tight)).map((p, i) => (tight > 0 && i > 0 && i < n - 1 ? rock.push(p, LIFT) : p));
+      const loose = throwIt(give) ?? held(flake, y, open, knotAt, give, fractions, LIFT, ENDS);
+      const points = loose.points.map((p, i) => vLerp(p, taut.points[i], tight)).map((p, i) => ((tight > 0 || toss) && i > 0 && i < n - 1 ? rock.push(p, LIFT) : p));
       return { points, bar: vLerp(loose.bar, knotAt, tight) };
     };
     const now = tight >= 1 ? { points: taut.points, bar: knotAt } : mix(secant((g) => polylineLength(mix(g).points) - length, length, length * 1.01, 6));
     // The two cords lie where the edges of a tape would: side by side on the rock, side by side into the knot.
     const across = bandAcross(taut, now.points);
-    const away = vScale([0, -0.1, 0.25], 1 - raise);
+    const away = vScale([0, -0.1, 0.25], toss ? 0 : 1 - raise);
     const pairs = now.points.map((p, i): [Vec3, Vec3] => {
       const side = vScale(across[i], LANE);
       let a = vAdd(p, side), b = vSub(p, side);
@@ -246,7 +250,8 @@ export function flakePlacement(progress: number, flake: Horn = DEFAULT_FLAKE, co
       return partTied(path, tie, vLerp(reached[k], reached[other], 0.5), left + level).map(place);
     });
     const back: Vec3 = [0, 0, -1], up: Vec3 = [0, 1, 0];
-    const side = (s: 1 | -1) => grip(strands[0].reduce((m, p) => (p[0] * s > m[0] * s ? p : m)), [-s, 0, 0], [0, 1, 0.2], "grip");
+    const hands = throwIt(length);
+    const side = (s: 1 | -1) => hands ? grip(hands[s < 0 ? "left" : "right"], back, up, "grip") : grip(strands[0].reduce((m, p) => (p[0] * s > m[0] * s ? p : m)), [-s, 0, 0], [0, 1, 0.2], "grip");
     const seat = place(knot.seat);
     const over = at("settle") > 0;
     // The hand that ties follows the end of the tied part.

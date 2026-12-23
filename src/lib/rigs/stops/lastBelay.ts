@@ -1,7 +1,7 @@
 /** The last belay: the flake slung alone with 7 mm cord, a figure-eight master point, an HMS in it, and a Munter for the second. */
 
 import { carabinerBar, carabinerPoints } from "@/lib/gear/carabiner";
-import { FLAKE_PHASES, flakePlacement, type FlakePhase } from "@/lib/gear/flake";
+import { FLAKE_CORDS, FLAKE_PHASES, flakePlacement, type FlakePhase } from "@/lib/gear/flake";
 import { easeInOut, quatAxisAngle, smoothstep, vAdd, vLerp, vScale, vSub } from "@/lib/gear/math";
 import { munterBelay } from "@/lib/gear/munter";
 import { grip } from "@/lib/gear/timeline";
@@ -12,10 +12,13 @@ import { along, bring, finished, hipOf, moved, phasesOf } from "./common";
 import { eyeAt } from "./eyes";
 
 const { at: phases } = phasesOf<FlakePhase | "bring" | "look" | "fetch" | "hook" | "munter">([
-  ["bring", 1], ["raise", 1.6], ["drop", 2.6], ["settle", 1.3], ["look", 4.2], ["tie", 3.6], ["tension", 1.2], ["fetch", 1], ["hook", 1.5], ["munter", 19.5],
+  ["bring", 1], ["raise", 2], ["drop", 3], ["settle", 1.6], ["look", 3.6], ["tie", 3.6], ["tension", 1.2], ["fetch", 1], ["hook", 1.5], ["munter", 19.5],
 ]);
 
 // The cord on, they look up at the way on past the flake before they tie it.
+
+/** The top of the flake is higher than they reach: the cord is flicked over it from down here, in the flake's frame. */
+const TOSS = { hands: [-0.22, -0.2, 0.35] as Vec3 };
 
 /** Rope drawn below the hitch, metres. */
 const TAIL = 0.3;
@@ -40,10 +43,10 @@ export function lastBelay(): Stop {
   const hms = vSub(bar, carabinerBar("hms", "narrow").centre);
   const at = (progress: number): Moment => {
     const on = phases(progress);
-    const f = flakePlacement(along(FLAKE_PHASES, on), shape);
+    const f = flakePlacement(along(FLAKE_PHASES, on), shape, FLAKE_CORDS, TOSS);
     const cord = Object.fromEntries([...f.state.strands.map((s, i) => [`round${i}`, s] as const), ...f.state.knot.map((s, i) => [`knot${i}`, s] as const)].map(([k, s]) => [k, { points: s.map(rock.point) }]));
     const m: Moment = { items: { hms: null }, strands: { ...cord, rope: null }, grips: rock.grips(f.grips), ropeIn: null, ropeOut: null };
-    if (on("bring") < 1) return moved(m, bring(hip, rock.point([0, shape.height * 0.7, 0.3]), on("bring")));
+    if (on("bring") < 1) return moved(m, bring(hip, rock.point(TOSS.hands), on("bring")));
     if (on("fetch") <= 0) return m;
     if (on("munter") <= 0) {
       const { strand, gate } = hookOver("hms", on("hook"));
