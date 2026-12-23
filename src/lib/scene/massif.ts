@@ -56,7 +56,7 @@ export const SUMMIT = { x: 9, over: 30.4, s: 65 } as const;
 
 /** The crest winds between its boulders, then makes for the summit. */
 const winding = createTrack([
-  [0, 0], [2.6, -0.4], [6, 0.75], [9.4, -0.8], [12.8, 0.8], [16.3, -0.75], [19.8, 0.6], [BELAY_AT - 0.4, 0], [BELAY_AT + 4, 0],
+  [0, 0], [2.6, -0.25], [6, 0], [9.4, -0.8], [12.8, 0.8], [16.3, -0.75], [19.8, 0.6], [BELAY_AT - 0.4, 0], [BELAY_AT + 4, 0],
 ]);
 export function crestX(s: number): number {
   if (s < 0) return 0.91 * (Math.hypot(s, 2) - 2);
@@ -161,7 +161,7 @@ export function snowHeightAt(x: number, z: number): number {
   const right = smoothstep(26, 82, x + 7 * n1(z * 0.05, 1.5));
   const bank = 17 * right * right * (0.75 + 0.7 * ridged(n1, x * 0.03, z * 0.035, 2));
   const fall = 0.021 * Math.max(0, -x - 24 + 7 * n1(z * 0.07, 6.1)) ** 1.9;
-  return approach(d) + swell + bank - Math.min(70, fall) + rockAt(x, z) * steps(x, d);
+  return approach(d) + swell + bank - fall + rockAt(x, z) * steps(x, d);
 }
 
 /** 0..1: bare rock at a place on the scramble (0 = snow lies on it). It

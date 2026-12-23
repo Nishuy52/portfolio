@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { FACE_PITCHES } from "./face";
-import { DEFAULT_LAYOUT, SEGMENT_IDS, SEGMENT_TERRAIN, layoutFromBoxes, segmentAt, steppedProgressAt } from "./route";
+import { DEFAULT_LAYOUT, SEGMENT_IDS, SEGMENT_TERRAIN, layoutFromBoxes, segmentAt } from "./route";
 
 const VH = 800;
 /** The page's sections stacked with uneven heights. */
@@ -29,10 +29,9 @@ describe("route layout", () => {
     expect(layoutFromBoxes(boxes.slice(1), VH, total - VH)).toBe(DEFAULT_LAYOUT);
   });
 
-  it("reports the nearest segment, and stepped progress is that segment's own stop", () => {
+  it("reports the nearest segment", () => {
     const glacier = DEFAULT_LAYOUT.stops.find((s) => s.id === "glacier")!;
     expect(segmentAt(glacier.at + 0.01, DEFAULT_LAYOUT)).toBe("glacier");
-    expect(steppedProgressAt(glacier.at + 0.01, DEFAULT_LAYOUT)).toBe(glacier.at);
     expect(segmentAt(0, DEFAULT_LAYOUT)).toBe("approach");
     expect(segmentAt(1, DEFAULT_LAYOUT)).toBe("still-climbing");
   });

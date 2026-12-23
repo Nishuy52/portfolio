@@ -1,113 +1,254 @@
 import { describe, expect, it } from "vitest";
-import { FACE_PITCHES } from "./face";
+import { FACE_PITCHES, onStage } from "./face";
 import { FIGURE_LIMBS, climbPose, walkPose } from "./figure";
-import { cameraMoves, cameraPoseAt, dissolveAt, journeyAt, lensShift } from "./journey";
-import { DEFAULT_LAYOUT, type RouteLayout, SEGMENT_IDS, type SegmentId, layoutFromBoxes } from "./route";
+import { CREVASSES, GLACIER_WAY, clearOf } from "./glacier";
+import { groundInView } from "./inView";
+import { STAGE_SCALE, STEPS_LAYOUT, cameraPoseAt, clearForWork, figureAlpha, itemPlacementAt, journeyAt, lensShift, progressionAt, scheduleOf, standOf, stepOf } from "./journey";
+import { SCRAMBLE, wayHeightAt } from "./massif";
+import { ridgePlan } from "./placements";
+import { SEGMENT_IDS } from "./route";
 import { createTerrain } from "./terrain";
+import { cardPage, walkPage } from "./testPage";
 import { createTrail, keyOf } from "./trail";
 
-/** Section heights measured on the real page at 1500x1150 (rounded). */
-const HEIGHTS: Record<SegmentId, number> = {
-  approach: 1150, base: 1000, p1: 860, p2: 790, p3: 790, glacier: 1550, p4: 720, p5: 720, "on-lead": 1000, "still-climbing": 700,
-};
-function realLayout(viewport: number): RouteLayout {
-  let top = 0;
-  const boxes = SEGMENT_IDS.map((id) => {
-    const b = { id, top, height: id === "approach" ? viewport : HEIGHTS[id] };
-    top += b.height;
-    return b;
-  });
-  return layoutFromBoxes(boxes, viewport, top - viewport);
-}
-const LAYOUTS: [string, RouteLayout][] = [
-  ["even stops", DEFAULT_LAYOUT],
-  ["laptop", realLayout(800)],
-  ["desktop", realLayout(1150)],
-  ["very tall", realLayout(2000)],
-];
+const terrain = createTerrain();
+const trail = createTrail(terrain);
+const VIEW = { width: 1440, height: 900 };
 
-const trail = createTrail(createTerrain());
-const VIEW = { width: 1500, height: 1150 };
+/** Change of apparent size per screen of scroll, as a logarithm. */
+const LIMIT = { in: 4.5, out: 3 };
 
-describe.each(LAYOUTS)("camera plan (%s)", (_, layout) => {
-  const at = (id: SegmentId) => layout.stops.find((s) => s.id === id)!.at;
+describe.each([800, 900, 1150, 2000])("the walk, in a window %i px high", (vh) => {
+  const { layout } = walkPage(vh);
+  const view = { width: 1440, height: vh };
+  const s = scheduleOf(layout);
   const j = (p: number) => journeyAt(p, layout);
+  const poseAt = (p: number) => cameraPoseAt(j(p), trail, view);
 
-  it("is wide at the start, the glacier and the end; first person on every pitch", () => {
-    for (const p of [0, at("glacier"), 1]) expect(j(p).firstPerson, `wide at ${p}`).toBeLessThan(0.02);
-    for (const id of ["p1", "p2", "p3", "p4", "p5"] as const) expect(j(at(id)).firstPerson, id).toBeGreaterThan(0.98);
+  it("is wide at either end and first person all the way between", () => {
+    for (const p of [0, s.flyIn[0], s.pullOut[1], 1]) expect(j(p).firstPerson, `wide at ${p}`).toBe(0);
+    for (let p = s.flyIn[1]; p <= s.pullOut[0]; p += 0.002) expect(j(p).firstPerson, `first person at ${p}`).toBe(1);
   });
 
-  it("flies in over at most the last screen before P1", () => {
-    const [from, to] = cameraMoves(layout).flyIn;
-    expect(to).toBeLessThan(at("p1"));
-    expect(to).toBeGreaterThan(from);
-    expect(at("p1") - from).toBeLessThanOrEqual(layout.screen + 1e-9);
+  it("does everything in order: no two stops, looks or moves overlap", () => {
+    const { p1, p2, p3, p4, p5 } = s.cards;
+    const at = (id: string) => {
+      const { from, to } = s.placements.find((q) => q.id === id)!;
+      return [from, to];
+    };
+    const card = (c: typeof p1) => [c.out, c.read, c.leave, c.back];
+    const order = [
+      ...s.flyIn, ...at("p1-protection"), ...card(p1), ...at("p1-belay"), ...at("p2-protection"), ...card(p2), ...at("p2-belay"), ...at("p3-protection"), ...card(p3),
+      ...at("simul-glacier"), ...s.topOuts[0], ...s.items.flat(), s.atScramble, s.midScramble, s.atUpperWall, ...at("p4-protection"), ...card(p4),
+      ...at("p4-belay"), ...at("p5-protection"), ...card(p5), ...s.topOuts[1], s.turned, ...at("simul-ridge"), ...s.leads.flat(), ...at("last-belay"), ...s.lookUp, ...s.pullOut,
+    ];
+    for (let i = 1; i < order.length; i++) expect(order[i], `step ${i}`).toBeGreaterThanOrEqual(order[i - 1]);
+    expect(order[order.length - 1]).toBeLessThan(1);
   });
 
-  it("keeps its four camera moves in order and apart", () => {
-    const m = cameraMoves(layout);
-    const flat = [m.flyIn, m.pullBack, m.flyInAgain, m.pullOut].flat();
-    for (let i = 1; i < flat.length; i++) expect(flat[i], `move ${i}`).toBeGreaterThan(flat[i - 1]);
-    expect(flat[flat.length - 1]).toBeLessThanOrEqual(1);
-  });
-
-  it("puts the climber on each pitch's own ground", () => {
-    for (const p of FACE_PITCHES) {
-      const { eyeV } = j(at(`p${p.pitch}` as SegmentId));
-      expect(eyeV).toBeGreaterThan(p.from);
-      expect(eyeV).toBeLessThan(p.to);
+  it("reads each card on its own pitch", () => {
+    for (const { pitch, from, to } of FACE_PITCHES) {
+      const card = s.cards[`p${pitch}` as keyof typeof s.cards];
+      const { eye } = j((card.read + card.leave) / 2);
+      expect(eye[1]).toBeGreaterThan(onStage([0, from, 0])[1]);
+      expect(eye[1]).toBeLessThan(onStage([0, to, 0])[1]);
     }
   });
 
-  it("only ever moves the climber on, to three-quarters of the way and no further", () => {
+  it("only ever moves the climber on, to the last belay and no further", () => {
     let prev = j(0);
-    for (let i = 1; i <= 1000; i++) {
-      const next = j(i / 1000);
+    for (let i = 1; i <= 2000; i++) {
+      const next = j(i / 2000);
       expect(next.trail).toBeGreaterThanOrEqual(prev.trail);
-      expect(next.eyeV).toBeGreaterThanOrEqual(prev.eyeV);
+      if (next.ground === prev.ground && next.ground !== "ridge") expect(next.eye[1], `at ${i / 2000}`).toBeGreaterThanOrEqual(prev.eye[1] - 0.02);
       prev = next;
     }
     expect(prev.trail).toBe(keyOf("last-belay"));
-    expect(prev.trail).toBeLessThan(keyOf("summit"));
   });
 
-  it("walks the approach and the glacier and climbs the rest", () => {
-    expect(j(0).gait).toBe("walk");
-    expect(j(at("glacier")).gait).toBe("walk");
-    for (const id of ["p1", "p3", "p5"] as const) expect(j(at(id)).gait, id).toBe("climb");
-    // Scrambling along the ridge at the end.
-    expect(j(at("still-climbing")).gait).toBe("walk");
-  });
-
-  it("is one continuous move: no jumps in the pose anywhere", () => {
-    const STEPS = 6000;
-    let prev = cameraPoseAt(j(0), trail, VIEW);
-    for (let i = 1; i <= STEPS; i++) {
-      const p = i / STEPS;
-      const pose = cameraPoseAt(j(p), trail, VIEW);
-      // In first person the mountain is hidden, so sliding along the trail
-      // with the wall is invisible; elsewhere the eye may move only a small
-      // part of its viewing distance per step.
-      if (j(p).firstPerson < 0.95) {
-        const moved = Math.hypot(...pose.position.map((v, c) => v - prev.position[c]));
-        expect(moved / Math.max(pose.distance, 1), `at ${p}`).toBeLessThan(0.12);
-      }
-      expect(Math.abs(pose.fov - prev.fov)).toBeLessThan(1.5);
-      expect(pose.near).toBeLessThan(pose.distance);
-      prev = pose;
+  it("holds still while a wall card is read, and places gear without moving", () => {
+    for (const { read, leave } of Object.values(s.cards)) {
+      expect(j(read).turn).toBeCloseTo(j(leave).turn, 5);
+      expect(Math.abs(j(read).turn)).toBe(1);
+      expect(Math.abs(j(leave).eye[1] - j(read).eye[1])).toBeLessThan(0.5);
     }
+    for (const { id, from, to } of s.placements.filter((q) => q.id !== "last-belay" && q.id !== "simul-ridge")) {
+      const [a, b] = [j(from), j(to)];
+      expect(Math.hypot(...a.eye.map((v, i) => v - b.eye[i])), id).toBeLessThan(0.35);
+    }
+  });
+
+  it("closes in and pulls out at an even pace, never rushing", () => {
+    // How large things look, as a logarithm: 0.69 is twice the size.
+    const size = (p: number) => {
+      const { distance, fov } = poseAt(p);
+      // Closer than a hand's width it is all helmet.
+      return -Math.log((distance / STAGE_SCALE + 0.15) * Math.tan((fov * Math.PI) / 360));
+    };
+    const fastest = (from: number, to: number) => {
+      const n = 400;
+      const screens = (to - from) / layout.screen / n;
+      let most = 0;
+      for (let i = 0; i < n; i++) most = Math.max(most, Math.abs(size(from + ((to - from) * (i + 1)) / n) - size(from + ((to - from) * i) / n)) / screens);
+      return most;
+    };
+    expect(fastest(...s.flyIn), "in").toBeLessThan(LIMIT.in);
+    expect(fastest(...s.pullOut), "out").toBeLessThan(LIMIT.out);
+    // A last wide look before the page ends, and time at the summit first.
+    expect((1 - s.pullOut[1]) / layout.screen).toBeGreaterThan(0.3);
+    expect((s.pullOut[0] - s.lookUp[1]) / layout.screen).toBeGreaterThan(0.6);
+  });
+
+  it("changes from the wide mountain to first person only behind the climber's helmet", () => {
+    for (const [from, to] of [s.flyIn, s.pullOut]) {
+      for (let i = 0; i <= 600; i++) {
+        const pose = poseAt(from + ((to - from) * i) / 600);
+        const metres = pose.distance / STAGE_SCALE;
+        // The helmet is some 0.24 m across, just behind the eye.
+        if (!pose.wide) expect(metres).toBeLessThanOrEqual(0.25);
+        if (pose.wide && metres < 1) expect(pose.climber).toBe(1);
+        expect(pose.near).toBeLessThan(Math.max(pose.distance, 0.06));
+        if (pose.wide) expect(figureAlpha(pose) + pose.climber, "someone is there").toBeGreaterThan(0.45);
+      }
+    }
+  });
+
+  it("shows the second on the ridge only as the view pulls out", () => {
+    expect(j(s.lookUp[0]).second).toBeNull();
+    expect(j(s.pullOut[1]).second).toBeGreaterThan(j(s.pullOut[0]).second!);
+  });
+});
+
+describe("the cards that are walked past", () => {
+  const { layout } = walkPage(900);
+  const s = scheduleOf(layout);
+  const width = 480;
+  const stands = (["glacier", "ridge"] as const).flatMap((group) => {
+    const times = group === "glacier" ? s.items : s.leads;
+    return times.map((time, i) => ({ group, i, time, stand: standOf(group, i, times.length) }));
+  });
+  const at = (p: number, q: (typeof stands)[number]) => itemPlacementAt(journeyAt(p, layout), q.group, q.stand, VIEW, width);
+
+  it("are full size, solid and still while they are read, inside the frame", () => {
+    for (const q of stands) {
+      const [from, to] = q.time;
+      const spot = at((from + to) / 2, q);
+      for (let k = 0; k <= 10; k++) {
+        const now = at(from + ((to - from) * (0.5 + k)) / 11, q);
+        expect(now.scale, `${q.group} ${q.i}`).toBeCloseTo(1, 2);
+        expect(now.opacity, `${q.group} ${q.i}`).toBeGreaterThan(0.99);
+        expect(Math.hypot(now.x - spot.x, now.y - spot.y)).toBeLessThan(6);
+      }
+      expect(Math.abs(spot.x) + width / 2).toBeLessThan(VIEW.width / 2);
+    }
+  });
+
+  it("never show two at once", () => {
+    for (let p = s.items[0][0]; p < s.lookUp[0]; p += 4 / 32000) {
+      const seen = stands.map((q) => at(p, q).opacity).filter((o) => o > 0.25);
+      expect(seen.length, `at ${p}`).toBeLessThanOrEqual(1);
+    }
+  });
+
+  it("come one soon after another, and the last Detour is gone before the scramble", () => {
+    for (const group of ["glacier", "ridge"] as const) {
+      const mine = stands.filter((q) => q.group === group);
+      for (let i = 1; i < mine.length; i++) {
+        const [a, b] = [mine[i - 1].time[1], mine[i].time[0]];
+        let empty = 0;
+        for (let k = 0; k < 100; k++) if (mine.every((q) => at(a + ((b - a) * k) / 100, q).opacity < 0.05)) empty++;
+        expect(((empty / 100) * (b - a)) / layout.screen, `${group} before ${i}`).toBeLessThan(0.75);
+      }
+    }
+    expect(at(s.midScramble, stands[s.items.length - 1]).opacity).toBe(0);
+  });
+
+  it("leave the work at a stop on the ridge clear", () => {
+    for (const site of ridgePlan(4).sites) {
+      const { index, side } = site.card!;
+      const q = stands.find((c) => c.group === "ridge" && c.i === index)!;
+      const [left, right] = clearForWork(site, VIEW, width);
+      const { x } = at((q.time[0] + q.time[1]) / 2, q);
+      const edges = [0.5 + (x - width / 2) / VIEW.width, 0.5 + (x + width / 2) / VIEW.width];
+      if (side > 0) expect(edges[0]).toBeGreaterThanOrEqual(right - 1e-6);
+      else expect(edges[1]).toBeLessThanOrEqual(left + 1e-6);
+      expect(right - left).toBeGreaterThan(0.45);
+    }
+  });
+});
+
+describe("the way over the glacier", () => {
+  const steps = Array.from({ length: 420 }, (_, i) => 3 + i * 0.1).filter((d) => d < SCRAMBLE.from);
+
+  it("keeps clear of every open crevasse, but for the bridge", () => {
+    for (const c of CREVASSES) {
+      const least = Math.min(...steps.map((d) => clearOf(c, GLACIER_WAY.x(d), d)));
+      expect(least, `the one at ${c.x.toFixed(1)}, ${c.z.toFixed(1)}`).toBeGreaterThan(c.bridge ? 0.3 : 0.5);
+    }
+  });
+
+  it("always gains height and turns gently", () => {
+    for (let i = 1; i < steps.length; i++) {
+      expect(wayHeightAt(-steps[i])).toBeGreaterThan(wayHeightAt(-steps[i - 1]));
+      expect(Math.abs(GLACIER_WAY.turn(steps[i]) - GLACIER_WAY.turn(steps[i - 1])) / 0.1, `at ${steps[i]}`).toBeLessThan(0.35);
+    }
+  });
+});
+
+describe("what is in view", () => {
+  const { layout } = walkPage(900);
+  const s = scheduleOf(layout);
+  const seen = (p: number) => groundInView(journeyAt(p, layout));
+
+  it("has both sides of a hand-over drawn before and after it", () => {
+    const [[a0, a1], [c0, c1]] = s.topOuts;
+    for (const p of [a0, (a0 + a1) / 2, a1]) expect(seen(p), `onto the glacier, ${p}`).toMatchObject({ glacier: true, massif: true, scenery: true });
+    for (const d of [-0.01, 0.01]) expect(seen(s.atUpperWall + d * layout.screen), "onto the upper wall").toMatchObject({ glacier: true, massif: true });
+    for (const p of [c0, (c0 + c1) / 2, c1]) expect(seen(p), `onto the ridge, ${p}`).toMatchObject({ ridge: true, massif: true, scenery: true });
+  });
+
+  it("draws the wall the climber is on, all the way up it", () => {
+    for (let p = s.flyIn[1]; p < s.topOuts[1][0]; p += 0.001) {
+      const { ground } = journeyAt(p, layout);
+      if (ground !== "lower-wall" && ground !== "upper-wall") continue;
+      const { wallFrom, wallTo } = seen(p);
+      expect(wallTo).toBeGreaterThan(wallFrom);
+    }
+  });
+});
+
+describe("progression and the steps", () => {
+  const j = (p: number) => progressionAt(p, cardPage());
+
+  it("keeps the whole mountain in view, and the climber moving up it", () => {
+    let prev = j(0);
+    for (let i = 0; i <= 500; i++) {
+      const now = j(i / 500);
+      const pose = cameraPoseAt(now, trail, VIEW);
+      expect(now.firstPerson).toBe(0);
+      expect(pose.stageAlpha).toBe(0);
+      expect(now.trail).toBeGreaterThanOrEqual(prev.trail);
+      prev = now;
+    }
+    expect(prev.trail).toBe(keyOf("last-belay"));
+  });
+
+  it("gives every section a view of its own, in order", () => {
+    const at = SEGMENT_IDS.map(stepOf);
+    for (let i = 1; i < at.length; i++) expect(at[i], SEGMENT_IDS[i]).toBeGreaterThan(at[i - 1]);
+    for (const id of ["p1", "p2", "p3", "p4", "p5", "glacier", "on-lead"] as const) expect(journeyAt(stepOf(id), STEPS_LAYOUT).firstPerson, id).toBe(1);
+    for (const id of ["approach", "base", "still-climbing"] as const) expect(journeyAt(stepOf(id), STEPS_LAYOUT).firstPerson, id).toBe(0);
   });
 });
 
 describe("framing", () => {
   it("keeps the eye above the ground in the wide frames", () => {
-    const terrain = createTerrain();
-    for (let i = 0; i <= 200; i++) {
-      const j = journeyAt(i / 200, DEFAULT_LAYOUT);
-      if (j.firstPerson > 0.4) continue;
-      const [x, y, z] = cameraPoseAt(j, trail, VIEW).position;
-      expect(y - terrain.heightAt(x, z), `at ${i / 200}`).toBeGreaterThan(1);
+    const { layout } = walkPage(900);
+    for (let i = 0; i <= 400; i++) {
+      const pose = cameraPoseAt(journeyAt(i / 400, layout), trail, VIEW);
+      if (pose.distance < 40) continue;
+      const [x, y, z] = pose.position;
+      expect(y - terrain.heightAt(x, z), `at ${i / 400}`).toBeGreaterThan(1);
     }
   });
 
@@ -118,19 +259,9 @@ describe("framing", () => {
   });
 
   it("steps back on narrow screens so the mountain fits", () => {
-    const j = journeyAt(0, DEFAULT_LAYOUT);
+    const j = journeyAt(0, walkPage(900).layout);
     const phone = cameraPoseAt(j, trail, { width: 375, height: 812 });
     expect(phone.distance).toBeGreaterThan(cameraPoseAt(j, trail, VIEW).distance * 1.3);
-  });
-
-  it("dissolves completely: only the mountain when wide, only the wall when close", () => {
-    expect(dissolveAt(0)).toEqual({ wide: 1, patchRadius: 0, figure: 1 });
-    const close = dissolveAt(1);
-    expect(close.wide).toBe(0);
-    expect(close.figure).toBe(0);
-    expect(close.patchRadius).toBeGreaterThan(8);
-    // Never a frame with neither.
-    for (let t = 0; t <= 1; t += 0.01) expect(dissolveAt(t).wide > 0.5 || dissolveAt(t).patchRadius > 4).toBe(true);
   });
 });
 

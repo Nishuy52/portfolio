@@ -18,10 +18,10 @@ import {
   lensShift,
   progressionAt,
   stepOf,
-  turnBy,
 } from "@/lib/scene/journey";
 import { groundInView } from "@/lib/scene/inView";
 import { DEFAULT_LAYOUT, segmentAt } from "@/lib/scene/route";
+import { turnBy } from "@/lib/scene/math";
 import { measurePage } from "@/lib/scene/measurePage";
 import { scenePaletteAt } from "@/lib/scene/scenePalette";
 import { type SceneConfig, createFrameMonitor, lowerDpr } from "@/lib/scene/sceneMode";

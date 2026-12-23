@@ -72,7 +72,7 @@ export interface RouteLayout {
   /** One viewport height of scrolling, as progress. */
   screen: number;
   cards: Readonly<Record<SegmentId, CardSpan>>;
-  /** Where each "Also built" item is read, as progress. */
+  /** Where each "Detours" item is read, as progress. */
   items: readonly number[];
   /** Where each "On lead" entry is read, as progress. */
   leads: readonly number[];
@@ -113,7 +113,7 @@ function isSegmentId(id: string): id is SegmentId {
 }
 
 /** Layout from the measured sections (and, when they are laid out one by
- *  one, the "Also built" items and "On lead" entries). Unknown ids are ignored; stops are in route
+ *  one, the "Detours" items and "On lead" entries). Unknown ids are ignored; stops are in route
  *  order and monotonic. Falls back to DEFAULT_LAYOUT unless every segment was
  *  found and the page scrolls. */
 export function layoutFromBoxes(

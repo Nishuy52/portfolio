@@ -62,7 +62,7 @@ describe("survey", () => {
   });
 
   it("keeps snow off the steepest ground and on the gentlest", () => {
-    const config = selectSceneConfig({ webgl: true, reducedMotion: false, coarsePointer: false, smallViewport: false, lowPower: false });
+    const config = selectSceneConfig({ webgl: true, reducedMotion: false, coarsePointer: false, smallViewport: false, lowPower: false }, "walk");
     const step = config.kind === "webgl" ? config.detail.terrainStep : NaN;
     const s = surveyTerrain(terrain, step);
     // Steepest first; the side the camera sees, above the valley floor.

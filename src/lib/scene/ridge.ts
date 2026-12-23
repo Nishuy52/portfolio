@@ -136,6 +136,11 @@ interface SpikeSpec {
   waist?: number;
   /** How much further round it is above the waist, as a share. */
   bulge?: number;
+  /** How much further round it is at the foot, as a share. */
+  foot?: number;
+  /** How far its front falls back below the waist, metres, so that a sling
+   *  hangs from it freely instead of being held open across its face. */
+  undercut?: number;
   /** Turned this far left from facing back along the ridge, radians. */
   turned?: number;
 }
@@ -150,7 +155,7 @@ const swell = (t: number) => smoothstep(0, 0.38, t) * smoothstep(1.15, 0.62, t);
 /** A spike standing in the crest: thinner at its waist than just above it,
  *  so a sling stays down. */
 function spike(h: SpikeSpec, i: number): Solid & { clearance: number } {
-  const { waist = WAIST, bulge = 0.14 } = h;
+  const { waist = WAIST, bulge = 0.14, foot = 0.7, undercut = 0 } = h;
   const sides = h.shape === "block" ? 8 : 7;
   const square = { spike: 2, flake: 2.6, block: 4.5 }[h.shape];
   const taper = { spike: 0.9, flake: 0.6, block: 0.28 }[h.shape];
@@ -165,13 +170,13 @@ function spike(h: SpikeSpec, i: number): Solid & { clearance: number } {
   });
   const size = (k: 0 | 1) => Math.max(...corners.map((c) => c[k])) - Math.min(...corners.map((c) => c[k]));
   const mid = (k: 0 | 1) => (Math.max(...corners.map((c) => c[k])) + Math.min(...corners.map((c) => c[k]))) / 2;
-  const girth = (t: number) => 1 + 0.7 * clamp01(1 - t / waist) ** 1.5 + bulge * swell((t - waist) / (1 - waist)) - taper * Math.max(0, (t - waist) / (1 - waist)) ** 1.7;
+  const girth = (t: number) => 1 + foot * clamp01(1 - t / waist) ** 1.5 + bulge * swell((t - waist) / (1 - waist)) - taper * Math.max(0, (t - waist) / (1 - waist)) ** 1.7;
   const [c, sn] = [Math.cos(h.turned ?? 0), Math.sin(h.turned ?? 0)];
   const ring = (t: number): Vec3[] =>
     corners.map(([cx, cz]) => {
       const x = h.lean * total * (t - waist) + ((cx - mid(0)) / size(0)) * h.width * girth(t);
       // Steep in front: it widens to the sides and behind.
-      const z = ((cz - mid(1)) / size(1)) * h.depth * girth(t) - 0.5 * h.depth * Math.max(0, girth(Math.min(t, waist)) - 1);
+      const z = ((cz - mid(1)) / size(1)) * h.depth * girth(t) - 0.5 * h.depth * Math.max(0, girth(Math.min(t, waist)) - 1) - undercut * clamp01(1 - t / waist);
       return [h.x + x * c + z * sn, base + total * t, -h.s + z * c - x * sn];
     });
   const top = middleOf(ring(1));
@@ -188,8 +193,8 @@ const CAPTURE_TURN = -(70 * Math.PI) / 180;
  *  The first carries the progress capture where the ridge is gained: a
  *  mushroom, so that a sling cinched round its waist cannot come off. */
 const SPIKES: readonly SpikeSpec[] = [
-  { shape: "block", x: 0.86, s: 2.75, width: 0.5, depth: 0.4, height: 1.4, lean: 0.02, waist: 0.62, bulge: 0.4, turned: CAPTURE_TURN },
-  { shape: "block", x: -0.74, s: 6.3, width: 0.36, depth: 0.26, height: 1.4, lean: -0.05, waist: 0.7 },
+  { shape: "block", x: 0.92, s: 2.75, width: 0.5, depth: 0.4, height: 1.4, lean: 0.02, waist: 0.62, bulge: 0.4, turned: CAPTURE_TURN },
+  { shape: "block", x: -0.74, s: 6.3, width: 0.34, depth: 0.24, height: 1.4, lean: -0.05, waist: 0.7, foot: 0.2, undercut: 0.42 },
   { shape: "spike", x: 0.8, s: 8.3, width: 0.3, depth: 0.24, height: 0.8, lean: 0.1, waist: 0.5 },
   { shape: "flake", x: -0.92, s: 11.6, width: 0.6, depth: 0.22, height: 1.0, lean: -0.08, waist: 0.5 },
   { shape: "block", x: -1.15, s: 13.2, width: 0.9, depth: 0.8, height: 1.35, lean: 0.04, waist: 0.5 },

@@ -34,3 +34,9 @@ export function normalize3([x, y, z]: Vec3): Vec3 {
   const l = Math.hypot(x, y, z) || 1;
   return [x / l, y / l, z / l];
 }
+
+/** Turned about the vertical, left +. */
+export function turnBy(angle: number, [x, y, z]: Vec3): Vec3 {
+  const [c, s] = [Math.cos(angle), Math.sin(angle)];
+  return [x * c + z * s, y, z * c - x * s];
+}

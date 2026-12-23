@@ -272,7 +272,7 @@
   margin: 0;
 }
 
-/* ---------- Also built and On lead lists ---------- */
+/* ---------- Detours and On lead lists ---------- */
 
 .alsoBuilt,
 .lead {
@@ -330,11 +330,18 @@
   margin-top: 34svh;
 }
 
+/* Clear of the whole mountain, which stands right of the middle. */
+@media (min-width: 1050px) {
+  .segment:global(#still-climbing) .panel {
+    max-width: 27rem;
+    margin-left: calc(-1 * clamp(0rem, (100vw - 72rem) / 2, 9rem));
+  }
+}
+
 /* ---------- First person on a capable desktop (SPEC §16) ----------
    <html data-journey="walk"> (lib/scene/viewMode.ts). The cards are spaced
-   out along the route, and "Also built" and "On lead" become one card per
-   item: each
-   list item holds its place in the page while the scene moves its card
+   out along the route, and "Detours" and "On lead" become one card per
+   item: each list item holds its place in the page while the scene moves its card
    (components/scene/itemCards.ts). Until the scene does, the cards simply
    stand in their places. */
 

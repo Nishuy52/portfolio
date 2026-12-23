@@ -223,7 +223,7 @@ export function getProject(slug: string): ContentEntry<ProjectFrontmatter> | nul
   return getAllProjects().find((p) => p.frontmatter.slug === slug) ?? null;
 }
 
-/* ---------- also built (glacier crossing) ---------- */
+/* ---------- detours (glacier crossing) ---------- */
 
 export function getAlsoBuilt(): AlsoBuiltFrontmatter[] {
   const all = loadAll("also-built", validateAlsoBuilt);

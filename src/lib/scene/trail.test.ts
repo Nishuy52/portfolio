@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { SEGMENT_LEG, SEGMENT_TERRAIN } from "./route";
 import { type GroundCover, coverAt, surveyTerrain } from "./survey";
 import { PEAK_HEIGHT, SHELF, createTerrain } from "./terrain";
-import { KEY_WAYPOINTS, THREE_QUARTERS_ALTITUDE, TRAIL_LIFT, createTrail, keyOf } from "./trail";
+import { BELAY_ALTITUDE, KEY_WAYPOINTS, TRAIL_LIFT, createTrail, keyOf } from "./trail";
 
 const terrain = createTerrain();
 const trail = createTrail(terrain);
@@ -24,14 +24,12 @@ describe("trail", () => {
     }
   });
 
-  it("crosses the glacier on its shelf and ends the page about three-quarters up", () => {
+  it("crosses the glacier on its shelf and ends the page high on the ridge, short of the summit", () => {
     for (let k = keyOf("glacier-in"); k <= keyOf("glacier-out"); k += 0.1) {
       expect(trail.altitudeAt(k)).toBeGreaterThan(SHELF.from - 0.01);
       expect(trail.altitudeAt(k)).toBeLessThan(SHELF.to + 0.01);
     }
-    expect(trail.altitudeAt(keyOf("last-belay"))).toBeCloseTo(THREE_QUARTERS_ALTITUDE, 1);
-    expect(THREE_QUARTERS_ALTITUDE).toBeGreaterThan(0.7);
-    expect(THREE_QUARTERS_ALTITUDE).toBeLessThan(0.8);
+    expect(trail.altitudeAt(keyOf("last-belay"))).toBeCloseTo(BELAY_ALTITUDE, 1);
   });
 
   it("is never hidden from the south: nothing in front of the face is as high", () => {

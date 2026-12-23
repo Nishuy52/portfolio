@@ -26,7 +26,7 @@ import { CLIMBER_EYE } from "./climberModel";
 import { ARETE_U, WALL_BREAK, WALL_TOP, onStage } from "./face";
 import { EYE_HEIGHT, GLACIER_WAY, READING_DISTANCE, cardStand } from "./glacier";
 import { BELAY_AT, RIDGE_HEADING, RIDGE_WAY, SCRAMBLE, SUMMIT, crestX, fromRidge, wayHeightAt } from "./massif";
-import { type Vec3, clamp, clamp01, lerp, lerp3, normalize3, progressIn, smoothstep } from "./math";
+import { type Vec3, clamp, clamp01, lerp, lerp3, normalize3, progressIn, smoothstep, turnBy } from "./math";
 import { BELAY_FLAKE } from "./ridge";
 import { type RidgeSite, WALL_SITES, type WallSiteId, crestHeightAt, SECOND_WAY, gazeAt, isStop, leadSide, ridgePlan } from "./placements";
 import { type RouteLayout, SEGMENT_IDS, type SegmentId, layoutFromBoxes } from "./route";
@@ -645,12 +645,6 @@ function standAt(end: boolean): Vec3 {
   return end ? ridgeEye(BELAY_AT) : [LINE_U, CLIMBER_EYE, WALL_STANCE];
 }
 
-/** Turned about the vertical, left +. */
-export function turnBy(angle: number, [x, y, z]: Vec3): Vec3 {
-  const [c, s] = [Math.cos(angle), Math.sin(angle)];
-  return [x * c + z * s, y, z * c - x * s];
-}
-
 /** Where the stage stands: so that the climber's feet are where the figure
  *  on the wide mountain has its own. */
 function stageOrigin(end: boolean, trail: Trail): Vec3 {
@@ -732,7 +726,7 @@ export function figureAlpha(pose: CameraPose): number {
 
 /* ---------- the cards along the way ---------- */
 
-/** The cards that are walked past: "Also built" on the glacier, "On lead" on
+/** The cards that are walked past: "Detours" on the glacier, "On lead" on
  *  the ridge. */
 export type CardGroup = "glacier" | "ridge";
 
@@ -775,8 +769,9 @@ export interface ItemPlacement {
 const STOP_READING = 1.1;
 
 /** How a card comes and goes, in reading distances: it comes into sight over
- *  `from`, and is gone over `past`, when it is beside the reader. */
-const SIGHT = { glacier: { from: [5.6, 4.2] }, ridge: { from: [2.4, 1.75] }, past: [0.57, 0.77] } as const;
+ *  `from`, and is gone over `past`, when it is beside the reader. On the
+ *  glacier the next one stays away until the one being read has gone. */
+const SIGHT = { glacier: { from: [3, 2.4] }, ridge: { from: [2.4, 1.75] }, past: [0.57, 0.77] } as const;
 /** Turned this far from the way ahead, no card is in sight. */
 const LOOKING_AWAY = 0.25;
 

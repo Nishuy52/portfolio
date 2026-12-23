@@ -63,7 +63,7 @@ describe("horns", () => {
 
   it("have the outline the drawn mesh really has when sliced at the sling line", () => {
     for (const h of horns) {
-      const { position, index } = buildFaceChunk(face, Math.floor((h.sling.v + 2) / CHUNK_HEIGHT), { step: 0.12, hatch: 0.2 }).surface;
+      const { position, index } = buildFaceChunk(face, Math.floor((h.sling.v + 2) / CHUNK_HEIGHT), { step: 0.12, hatch: 0.2, grain: 0 }).surface;
       const v = h.sling.v + 1e-4;
       const back = Math.min(...h.sling.outline.map((p) => p[2]));
       const cut: [number, number][] = [];

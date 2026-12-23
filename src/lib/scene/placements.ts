@@ -6,9 +6,9 @@
  */
 
 import { BOLT_AT, type Face, type FaceFeature } from "./face";
-import { type Vec3, lerp, normalize3, smoothstep } from "./math";
+import { type Vec3, lerp, normalize3, smoothstep, turnBy } from "./math";
 import { BELAY_AT, CREST_Y, RIDGE_HEADING, crestRise, crestX, fromRidge, toRidge, turnFromRidge } from "./massif";
-import { type Ridge, type RidgeFeature, createRidge, ridgeHeight } from "./ridge";
+import { type FlakeFeature, type HornShapeData, type Ridge, type RidgeFeature, type RidgeHornFeature, createRidge, ridgeHeight } from "./ridge";
 
 export type PlacementKind = "protection" | "progress-capture" | "belay";
 export type Piece = "nut" | "cam" | "hex" | "tricam" | "ice-screw" | "sling" | "bolt" | "progress-capture";
@@ -241,6 +241,36 @@ export function captureRope(): CaptureRope {
   };
 }
 
+/** Where a slung rock stands: gear is fitted in its own frame, with the
+ *  origin in the middle of it at the sling line and +y straight up, and then
+ *  placed at `position`, turned by `turn` about the vertical. */
+export interface RockPlace {
+  shape: HornShapeData;
+  position: Vec3;
+  /** Radians about +y. */
+  turn: number;
+}
+function placeOf(f: RidgeHornFeature | FlakeFeature): RockPlace {
+  return { shape: getRidge().hornShapeOf(f.id), position: f.sling.centre, turn: Math.atan2(f.normal[0], f.normal[2]) };
+}
+/** A point of the stage in a rock's own frame. */
+function intoRock({ position, turn }: RockPlace, p: Vec3): Vec3 {
+  return turnBy(-turn, p.map((v, i) => v - position[i]) as Vec3);
+}
+
+/** The slung boulder where the ridge is gained, for the cinched sling and the
+ *  progress capture: its sections, its place, and in its frame the rope about
+ *  three metres either side, towards the second (`from`) and towards the
+ *  leader (`to`), on the way both of them take. */
+export function captureBoulder(): RockPlace & { line: { from: Vec3; to: Vec3 } } {
+  const rock = placeOf(getRidge().horns.find((h) => h.id === "ridge-horn-0")!);
+  const { from, to } = captureRope();
+  return { ...rock, line: { from: intoRock(rock, from), to: intoRock(rock, to) } };
+}
+
+/** The flake of the last belay, in the same form. */
+export const belayFlake = (): RockPlace => placeOf(getRidge().flake);
+
 /** The leader's rope past a slung horn, in the horn's own frame
  *  (`Ridge.hornShapeOf`: x right, y up from the sling line, z out along its
  *  normal): from the runner before it, to the harness as they climb on. */
@@ -250,9 +280,8 @@ export function ropePast(id: RidgeSite["id"], cards: number): { from: Vec3; to: 
   const i = all.findIndex((s) => s.id === id);
   const f = all[i]?.feature;
   if (f?.kind !== "horn") return null;
-  const [ox, oy, oz] = f.sling.centre;
-  const [nx, , nz] = f.normal;
-  const local = ([x, y, z]: Vec3): Vec3 => [(x - ox) * nz - (z - oz) * nx, y - oy, (x - ox) * nx + (z - oz) * nz];
+  const rock = placeOf(f);
+  const local = (p: Vec3) => intoRock(rock, p);
   const harness = (s: number) => fromRidge([crestX(s), crestHeightAt(s) + 0.95, -s]);
   const s = -toRidge(f.position)[2];
   return { from: local(i > 0 ? all[i - 1].feature.position : harness(s - 6)), to: [0.5, 1, 2, 3, 4.5, 6].map((d) => local(harness(s + d))) };

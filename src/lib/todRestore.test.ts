@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DAYLIGHT, PARSE_TOD_VARS_SOURCE, TOD_RESTORE_SCRIPT } from "./todRestore";
+import { PARSE_TOD_VARS_SOURCE, TOD_RESTORE_SCRIPT } from "./todRestore";
 import { skyColorAt } from "./timeOfDay";
 
 // Execute the exact source that is inlined into <head>.

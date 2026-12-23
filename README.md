@@ -23,7 +23,8 @@ content/                 MDX content with frontmatter (validated strictly at bui
   approach.mdx           hero: name, headline, sub-line
   about.mdx              Base: about + skills summary
   projects/*.mdx         case studies, one per pitch (P1–P5)
-  also-built/*.mdx       glacier crossing "Also built" one-liners
+  detours.mdx            heading of the glacier crossing ("Detours")
+  also-built/*.mdx       its one-liners (their anchors stay /#also-built-<slug>)
   lead.mdx               On lead
   still-climbing.mdx     closing line
   contact.mdx            email, LinkedIn, GitHub (no phone number)
@@ -39,7 +40,7 @@ src/app/                 routes (App Router)
 src/components/          Nav, SmoothScroll (Lenis + ScrollTrigger),
                          TimeOfDayController, scene/ (3D backdrop, client-only)
 src/lib/
-  timeOfDay.ts           0..1 time-of-day store, palette stops, CSS variable writer
+  timeOfDay.ts           light and scroll stores, card themes, CSS variable writer
   content.ts             typed MDX/frontmatter loader
   contentSchema.ts       strict frontmatter validation (unknown keys fail the build)
   topo.ts                deterministic contour generator
@@ -51,10 +52,17 @@ public/                  static assets: cv.pdf (no phone number); tracks/, photo
 
 ### Time of day
 
-On `/`, scroll progress (0..1) is written to `--tod` on `<html>` once per animation frame,
-together with derived `--sky`, `--surface`, `--text`, `--text-muted` and `--accent`
-(night, alpenglow, day, summit glare). React and the 3D scene read the same value via
-`useTimeOfDay()` / `subscribeTimeOfDay()`. Every other route uses a fixed paper/day state.
+On `/` two numbers follow the scroll, both in `lib/timeOfDay.ts`: `pageProgress` (0..1, how
+far down the page) moves the camera, and `timeOfDay` (0 night, 0.4 alpenglow, 0.6 sunrise,
+1 day) is the light. `lib/scene/light.ts` turns the first into the second from where the
+cards are, so each section always has the same light, whatever the page's height.
+
+The light changes continuously, in OKLab; nothing crossfades at a threshold. The text does
+not follow it: each section has one of three fixed themes (`data-theme="night"`, `"dusk"`
+or `"paper"`, blocks in `globals.css`), and only the nav and the view switch change, once,
+in 500 ms, when `<html data-daylight>` is set at `DAYLIGHT`. `lib/todRestore.ts` puts
+`--tod`, `--sky` and `data-daylight` back before first paint on reload or Back. Every other
+route has the fixed day look.
 
 ### Knowledge page
 
@@ -83,64 +91,71 @@ The Vermont semester (AY26/27 Semester 2) is added only once it begins.
 
 ### 3D backdrop
 
-`/` has a pinned R3F scene behind the panels (`components/scene/`), drawn like a guidebook
-sketch: a pale wash under pen strokes, in paper, ink and one ice tint. In the dark regime
-it is a negative, pale ink on blue paper. Everything is generated from fixed seeds; the
-peak is not a real mountain.
+`/` has a pinned R3F scene behind the cards (`components/scene/`), drawn like a guidebook
+sketch: a pale wash under pen strokes. Everything is generated from fixed seeds; the peak
+is not a real mountain. The logic is in `lib/scene/` and has no React in it.
 
-- **Wide mountain** (`terrain`, `survey`, `mountainInk`, `mountain`): snow and rock follow
-  slope and exposure, not altitude. Ink is ridge lines, fall-line hatching that thickens
-  with shade, inked snow edges, crevasses and faint contours.
-- **Trail and climber** (`trail`, `figure`): dashed from the valley to the summit. The
-  climber walks the approach and the glacier, climbs the rest, and stops about
-  three-quarters of the way up.
-- **Close-up face** (`face`, `horn`, `ice`, `faceMesh`): one 40 m wall in metres, `u` across, `v` up,
-  height out of the wall. Rock (P1-P2), mixed (P3-P4), ice (P5).
-- **Camera plan** (`journey`): a pure function of scroll progress, so it reverses exactly.
-  Wide approach, fly in before P1, first person to P3, wide across the glacier, first
-  person for P4-P5, then wide to the end. Progress is damped, not the pose. `route.ts`
-  measures the `data-segment` sections; there is no second scroll listener.
+**Views.** The switch in the header (`viewMode.ts`, `viewStore.ts`) picks *First person*
+or *Progression*; it is kept in localStorage and restored before first paint as
+`<html data-journey>`:
 
-Geometry takes seconds to compute, so `drawing.worker.ts` does it (`draftsman.ts` falls
-back to idle time on the main thread). The CSS gradient shows until the mountain is drawn
-and its shaders are compiled.
+| `data-journey` | when | page and camera |
+|---|---|---|
+| `walk` | first person, capable desktop (the default there) | cards spaced out along the route; the camera follows scroll |
+| `steps` | first person chosen on a phone, tablet or slow device | cards scroll normally; one still view per section |
+| `wide` | Progression (the default everywhere else) | the whole mountain, the climber moving up it |
 
-For the hands, gear and rope layers:
+**Ground.** In "stage" metres: x right, y up, -z into the mountain.
 
-- `useClimbSegment()` / `getClimbSegment()` (`climbSegment.ts`): the section on screen.
-- `getJourney()` (`climbView.ts`): this frame's damped state (`firstPerson` 0..1, `eyeV`,
-  `trail`, `gait`). Read it in `useFrame`.
-- `getFace()` (`climbView.ts`): `heightAt`, `normalAt`, `pointAt`, `iceThicknessAt` and
-  `featuresNear(u, v, radius, kinds?)`, which returns typed cracks, horns, ledges, bolt
-  sites and ice, nearest first.
-- `MountainScene` props `stage` (fixed to the wall, in face metres) and `rig` (origin at
-  the climber's eye, -z towards the wall). In the scene graph: `face-stage` and
-  `first-person-rig`, under `climb-root`.
+- `terrain`, `survey`, `mountainInk`, `trail`, `figure`: the wide mountain and the small
+  climber on it. `STAGE_SCALE` world units per metre, the same everywhere.
+- `face`, `horn`, `ice`, `faceMesh`: the two climbed walls, `u` across, `v` up, height out of
+  the wall. The upper wall stands back over the glacier: `onStage()` gives stage metres.
+- `foot`, `massif`, `glacier`, `ridge`, `scenery`, `landmarks`: the ledge under the climb, the
+  snow and scramble between the walls, the crevasses and the way round them, the ridge,
+  the ranges around, and what stands beside the climbing cards.
+- Pen strokes are draped on the mesh that is shown. `inView.ts` decides which parts are
+  drawn, mesh and strokes together.
 
-All colours come from `lib/scene/scenePalette.ts`, split at the same crossover as the
-CSS palette; the sky zenith follows the live computed `--sky`, so it stays in step with
-the CSS crossfade. `scenePalette.test.ts` bounds every scene pixel by the per-channel
-envelope of that palette and checks every text role on every panel over its darkest and
-brightest end. The hero has no panel: behind its text is a `--surface` backplate whose
-opacity `--hero-scrim` is `heroScrimAt(tod)` (`lib/timeOfDay.ts`); it is always there, to
-knock the linework back behind the letters. The hero test checks every role over the
-envelope under that backplate at every tod, so it holds at any viewport height.
+**Camera.** `journeyAt(progress, layout)` is a pure function of scroll, so it reverses
+exactly: `scheduleOf(layout)` says when, from the measured edges of the cards (`route.ts`),
+and monotone tracks (`track.ts`) say where. `cameraPoseAt()` adds the wide views and the move
+between them, in and out through the back of the climber's helmet. Progress is damped,
+not the pose. There is no second scroll listener.
 
-The guarantee is for the steady state at each tod. At the 0.45 crossover the terrain
-colours crossfade over 220ms and the sky follows the live CSS `--sky` for 300ms, so a few
-frames sit between the dark and light palettes, outside the proven envelope. By design
-this coincides with the 220ms CSS crossfade of the text colours themselves.
+**Cards.** They are ordinary HTML in document order. In the walk the "Detours" and
+"On lead" cards are moved with CSS transforms from the scene's camera (`itemCards.ts`);
+while one is read its scale is exactly 1.
 
-Modes (`lib/scene/sceneMode.ts`): full on desktop (DPR <= 1.5); lite on touch, < 768px or
-low-power devices (coarser meshes, fewer strokes, DPR <= 1.25, camera moves segment to
-segment); under reduced motion the camera stays on the opening wide view, the face is not
-built, and a frame is drawn only when the light uniforms would change;
-without WebGL or after a renderer error, the CSS gradient in `SceneBackdrop.module.css` (same variables). A mode change (resize
-across 768px, touch, reduced motion) remounts the Canvas; the context loss R3F forces on
-that teardown is ignored. A genuine context loss waits up to 3s for the browser to restore
-it once (`lib/scene/contextLoss.ts`); a second loss or no restore falls back to the CSS
-gradient. Rendering is on demand, stops while the tab is hidden, and resolution steps down
-if animated frames run slow.
+**Gear, hands, rope and the second** read:
+
+- `getJourney()` / `getFace()` (`climbView.ts`) in `useFrame`; `useClimbSegment()`.
+- `placements.ts`: every stop (`WALL_SITES`, `ridgePlan(n)`), what it suits and the rock there
+  (`siteFeatures`); `isStop` is the one place that says which "On lead" cards are read while a
+  piece goes in. `captureBoulder()` and `belayFlake()` give the slung rocks in the gear
+  library's form with their place; `captureRope()`, `ropePast()`, `ropeToSecond()` the ropes;
+  `SECOND_PATH` the way the second climbs.
+- `scheduleOf(layout).placements`: the scroll kept for each stop. `clearForWork()`: the part of
+  the frame a card there leaves free.
+- `MountainScene` props `stage` (face metres) and `rig` (origin at the eye, -z ahead).
+
+**Colour.** All of it is in `scenePalette.ts` and `sun.ts`, by the light. `scenePalette.test.ts`
+bounds every pixel the scene can have at each light and checks every text role of every
+card over the darkest and brightest of them, and that no colour changes faster than a set
+amount per 1 % of scroll. The hero has a feathered plate, `heroScrimAt()`, instead of a card.
+
+**Tests that walk the page.** `cameraPath.test.ts` takes the camera down the whole page
+against the drawn triangles: never through anything, never too close, no jumps.
+`penwork.test.ts` checks that every stroke within sight lies on a drawn surface.
+`testPage.ts` has the page's measurements: change it together with the gaps in
+`page.module.css`.
+
+**Modes** (`sceneMode.ts`): full on desktop (DPR <= 1.5); lite on touch, < 768px or low-power
+devices (coarser, DPR <= 1.25). Under reduced motion Progression stands still and the steps
+are cuts. Without WebGL, or after a renderer error, a CSS gradient. `drawing.worker.ts` does
+the geometry (`draftsman.ts` falls back to idle time on the main thread). A lost context may
+come back once within 3 s (`contextLoss.ts`), then the gradient. Rendering is on demand, stops
+while the tab is hidden, and resolution steps down if frames run slow.
 
 ### Email
 

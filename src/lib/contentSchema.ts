@@ -194,7 +194,7 @@ export function validateProject(file: string, data: Data, expectedSlug: string):
   return fm;
 }
 
-/** Validate an "Also built" entry (glacier crossing). */
+/** Validate an "Detours" entry (glacier crossing). */
 export function validateAlsoBuilt(file: string, data: Data, expectedSlug: string): AlsoBuiltFrontmatter {
   const c = checker(file, data);
   c.only(["slug", "title", "order", "period", "stack", "link", "oneLiner"]);

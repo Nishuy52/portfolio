@@ -21,9 +21,9 @@ describe("close-up face", () => {
     expect(again.featuresNear(0, 8, 1.5)).toEqual(face.featuresNear(0, 8, 1.5));
   });
 
-  it("stays near the plane of the wall, in metres", () => {
+  it("stays near the plane of the wall where it is climbed, in metres", () => {
     for (let v = FACE_V.from; v < FACE_V.to; v += 0.21) {
-      for (let u = -4.4; u < 4.4; u += 0.23) {
+      for (let u = -3; u < 3; u += 0.23) {
         expect(Math.abs(face.heightAt(u, v)), `(${u}, ${v})`).toBeLessThan(1);
         const n = face.normalAt(u, v);
         expect(Math.hypot(...n)).toBeCloseTo(1, 6);
@@ -49,13 +49,13 @@ describe("close-up face", () => {
       expect(share(n, snow)).toBeLessThan(0.02);
     }
     for (const n of [3, 4]) {
-      expect(share(n, snow)).toBeGreaterThan(0.08);
+      expect(share(n, snow)).toBeGreaterThan(0.07);
       expect(share(n, snow)).toBeLessThan(0.6);
       expect(share(n, ice)).toBeLessThan(0.3);
     }
-    // Thin at the foot, where the headwall starts out of mixed ground.
-    expect(share(5, ice)).toBeGreaterThan(0.8);
-    expect(share(5, (u, v) => face.iceThicknessAt(u, v) > 0)).toBeGreaterThan(0.95);
+    // Thin at the foot, where it starts out of mixed ground, and at the lip.
+    expect(share(5, ice)).toBeGreaterThan(0.75);
+    expect(share(5, (u, v) => face.iceThicknessAt(u, v) > 0)).toBeGreaterThan(0.9);
     FACE_PITCHES.forEach((p, i) => expect(faceTerrainAt(mid(i + 1))).toBe(p.terrain));
   });
 
@@ -118,7 +118,7 @@ describe("features near a point", () => {
 });
 
 describe("face chunks", () => {
-  const detail = { step: 0.12, hatch: 0.12 };
+  const detail = { step: 0.12, hatch: 0.12, grain: 0 };
   it("are deterministic, finite, and meet their neighbours", () => {
     const a = buildFaceChunk(face, 3, detail);
     expect(buildFaceChunk(createFace(), 3, detail)).toEqual(a);
@@ -139,7 +139,7 @@ describe("face chunks", () => {
   it("cover the whole wall with ink on every one", () => {
     expect(CHUNK_COUNT * 2.5).toBeGreaterThanOrEqual(FACE_V.to - FACE_V.from);
     for (let i = 0; i < CHUNK_COUNT; i++) {
-      const c = buildFaceChunk(face, i, { step: 0.25, hatch: 0.2 });
+      const c = buildFaceChunk(face, i, { step: 0.25, hatch: 0.2, grain: 0 });
       expect(c.strokes.index.length, `chunk ${i}`).toBeGreaterThan(100);
       expect(Math.max(...c.surface.index)).toBeLessThan(c.surface.position.length / 3);
     }

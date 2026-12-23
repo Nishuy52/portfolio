@@ -4,7 +4,7 @@ import { type DrawRequest, buffersOf, draw } from "./drawing";
 import { createFace } from "./face";
 import { buildFaceChunk } from "./faceMesh";
 
-const ask = { chunk: 2, detail: { step: 0.3, hatch: 0.3 } };
+const ask = { chunk: 2, detail: { step: 0.3, hatch: 0.3, grain: 0 } };
 
 /** A worker that answers like drawing.worker.ts, or fails to load. */
 function fakeWorker(works: boolean) {

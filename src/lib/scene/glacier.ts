@@ -102,7 +102,8 @@ export function createGlacierGround(face: Face) {
     const ledge = LIP - 0.2 + 0.3 * behind + (0.17 * cell + 0.06 * fine) * (1 + 1.6 * smoothstep(2.5, 6, Math.abs(x))) * smoothstep(0.05, 0.4, behind);
     const level = lerp(Math.min(ledge, snow - 0.4 * BANK), snow, smoothstep(0.92, 1.75, t + drift(x, d)));
     const round = clamp01(behind / roundsOver(x));
-    return lerp(TOP_OUT - 0.04, level, Math.sqrt(1 - (1 - round) ** 2));
+    // Far to the left the edge goes down with the ice.
+    return lerp(Math.min(TOP_OUT - 0.04, snow + 1.5), level, Math.sqrt(1 - (1 - round) ** 2));
   };
   /** Snow lies here (> 0) or rock shows: banked against the ledge behind,
    *  and drifted into its corners. */
@@ -162,10 +163,8 @@ export const CREVASSES: readonly Crevasse[] = [
 
 /** Snowed over: only a trough shows. The last is the bridge. */
 const SAGGING: readonly Crevasse[] = [
-  { x: 5.6, z: -12.2, half: 2.6, gape: 0.4, turn: 0.2 },
-  { x: -5.2, z: -18, half: 3, gape: 0.45, turn: -0.12 },
-  { x: 5.4, z: -31.4, half: 2.8, gape: 0.42, turn: 0.1 },
-  { x: -5.8, z: -37.6, half: 2.4, gape: 0.36, turn: -0.2 },
+  { x: 9.6, z: -12.2, half: 2.6, gape: 0.4, turn: 0.2 },
+  { x: -9.4, z: -18, half: 3, gape: 0.45, turn: -0.12 },
   { x: 0, z: -41.2, half: 1.3, gape: 0.34, turn: 0 },
 ];
 
@@ -333,7 +332,7 @@ export function drawGlacier(face: Face, detail: number): Drawing {
       const [a1, c1] = [a * Math.cos(roll) - c * Math.sin(roll), a * Math.sin(roll) + c * Math.cos(roll)];
       const [c2, e2] = [c1 * Math.cos(tip) - e * Math.sin(tip), c1 * Math.sin(tip) + e * Math.cos(tip)];
       // Where the climber's feet go nothing stands high.
-      return [x + a1, y0 + Math.min(c2 + up * big * 1.6, 0.1 + 0.6 * smoothstep(0.5, 1.6, Math.abs(x - GLACIER_WAY.x(d)))), -d + e2];
+      return [x + a1, y0 + Math.min(c2 + up * big * 1.6, 0.1 + 0.6 * smoothstep(0.6, 1.8, Math.abs(x - GLACIER_WAY.x(d)))), -d + e2];
     };
     const rings = s.rings.map((ring) => ring.map(place));
     addSolid(rings, place(s.tip), mesh, r(11) > 0.8, true);
@@ -402,11 +401,12 @@ export function drawGlacier(face: Face, detail: number): Drawing {
     const z = -3 - (SCRAMBLE.from + 6) * hash01(i, 11, SEED);
     const x = (hash01(i, 12, SEED) - 0.5) * (14 + 1.5 * -z);
     if (n2(x * 0.16, z * 0.13) < 0.05) continue;
-    const len = 0.25 + 1.5 * hash01(i, 13, SEED) ** 2;
+    // Under the climber's feet a long one is only a loose line.
+    const len = 0.25 + 1.5 * hash01(i, 13, SEED) ** 2 * smoothstep(2, 8, Math.abs(x - GLACIER_WAY.x(-z)));
     const bow = 0.3 * len * (hash01(i, 17, SEED) - 0.2);
     const pts = [0, 1, 2, 3, 4, 5].map((k): Vec3 => {
       const t = k / 5 - 0.5;
-      return lay(x + len * t, -(z + bow * (1 - 4 * t * t) + 0.35 * len * t + 0.05 * n1(k * 0.8, i)));
+      return lay(x + len * t, -(z + bow * (1 - 4 * t * t) + 0.35 * len * t + 0.05 * len * n1(k * 0.8, i)));
     });
     if (!pts.every(isSnow)) continue;
     const w = 0.012 + 0.014 * hash01(i, 14, SEED);

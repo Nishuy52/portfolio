@@ -5,21 +5,21 @@ const desktop = { webgl: true, reducedMotion: false, coarsePointer: false, small
 
 describe("selectSceneConfig", () => {
   it("gives desktops the full scene with a smooth camera and DPR capped at 1.5", () => {
-    expect(selectSceneConfig(desktop, 2)).toMatchObject({ kind: "webgl", quality: "full", motion: "smooth", maxDpr: 1.5 });
-    expect(selectSceneConfig(desktop, 1)).toMatchObject({ maxDpr: 1 });
+    expect(selectSceneConfig(desktop, "walk", 2)).toMatchObject({ kind: "webgl", quality: "full", motion: "smooth", maxDpr: 1.5 });
+    expect(selectSceneConfig(desktop, "walk", 1)).toMatchObject({ maxDpr: 1 });
   });
 
   it("falls back to the CSS backdrop without WebGL, whatever else is true", () => {
-    expect(selectSceneConfig({ ...desktop, webgl: false })).toEqual({ kind: "css" });
-    expect(selectSceneConfig({ ...desktop, webgl: false, reducedMotion: true, coarsePointer: true })).toEqual({ kind: "css" });
+    expect(selectSceneConfig({ ...desktop, webgl: false }, "walk")).toEqual({ kind: "css" });
+    expect(selectSceneConfig({ ...desktop, webgl: false, reducedMotion: true, coarsePointer: true }, "wide")).toEqual({ kind: "css" });
   });
 
   it("gives touch, narrow and low-power devices the lite scene with a stepped camera", () => {
     for (const k of ["coarsePointer", "smallViewport", "lowPower"] as const) {
-      const c = selectSceneConfig({ ...desktop, [k]: true }, 3);
+      const c = selectSceneConfig({ ...desktop, [k]: true }, "steps", 3);
       expect(c, k).toMatchObject({ kind: "webgl", quality: "lite", motion: "stepped", maxDpr: 1.25 });
       // Lite stays light: coarser meshes and fewer strokes.
-      const full = selectSceneConfig(desktop);
+      const full = selectSceneConfig(desktop, "walk");
       if (c.kind === "webgl" && full.kind === "webgl") {
         expect(c.detail.terrainStep).toBeGreaterThan(full.detail.terrainStep * 1.5);
         expect(c.detail.mountain.hatchSpacing).toBeGreaterThan(full.detail.mountain.hatchSpacing * 1.5);
@@ -28,9 +28,10 @@ describe("selectSceneConfig", () => {
     }
   });
 
-  it("never moves the camera under reduced motion, on any device", () => {
-    expect(selectSceneConfig({ ...desktop, reducedMotion: true })).toMatchObject({ motion: "static", quality: "full" });
-    expect(selectSceneConfig({ ...desktop, reducedMotion: true, coarsePointer: true })).toMatchObject({ motion: "static", quality: "lite" });
+  it("never moves the camera under reduced motion, on any device: the wide view stands, steps are cuts", () => {
+    expect(selectSceneConfig({ ...desktop, reducedMotion: true }, "wide")).toMatchObject({ motion: "static", quality: "full" });
+    expect(selectSceneConfig({ ...desktop, reducedMotion: true, coarsePointer: true }, "wide")).toMatchObject({ motion: "static", quality: "lite" });
+    expect(selectSceneConfig({ ...desktop, reducedMotion: true }, "steps")).toMatchObject({ motion: "cut" });
   });
 });
 
