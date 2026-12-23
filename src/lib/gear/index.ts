@@ -9,6 +9,7 @@ export * from "./draw";
 export * from "./placements";
 export * from "./horn";
 export * from "./chockstone";
+export * from "./flake";
 export * from "./figureEight";
 export * from "./munter";
 export * from "./tricam";

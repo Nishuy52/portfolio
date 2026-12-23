@@ -6,6 +6,6 @@ export { IceScrew, type IceScrewProps } from "./IceScrew";
 export { BoltHanger } from "./BoltHanger";
 export { AlpineDraw, SportDraw } from "./Draws";
 export { Cordelette, Sling } from "./Soft";
-export { ChockstoneCord, MunterBelay, hmsAt } from "./Knots";
+export { AnchorCord, MunterBelay, hmsAt } from "./Knots";
 export { Hex, Tricam } from "./Chocks";
 export { ProgressCapture } from "./ProgressCapture";

@@ -10,8 +10,8 @@ import type { Vec3 } from "@/lib/gear/types";
 import { Carabiner } from "./Carabiner";
 import { SoftTube, type GroupProps } from "./Part";
 
-/** The cordelette of a chockstone anchor: strands round the stone and the figure-eight. */
-export function ChockstoneCord({ state, color = GEAR_COLORS.cordelette, ...group }: GroupProps & { state: ChockstoneState; color?: string }) {
+/** The cordelette of a one-piece anchor, on a flake or a chockstone: strands round the rock and the figure-eight. */
+export function AnchorCord({ state, color = GEAR_COLORS.cordelette, ...group }: GroupProps & { state: Pick<ChockstoneState, "strands" | "knot">; color?: string }) {
   const look = { section: CORDELETTE_RADIUS, color, weave: GEAR_COLORS.dyneema };
   return (
     <group {...group}>

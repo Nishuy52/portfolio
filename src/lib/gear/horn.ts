@@ -46,7 +46,7 @@ export function hornFromSize(width: number, depth: number, height: number, squar
 }
 
 /** An angular outline: corners at uneven angles on a rounded box. */
-function chipped(width: number, depth: number, square: number, corners: readonly number[]): Vec2[] {
+export function chipped(width: number, depth: number, square: number, corners: readonly number[]): Vec2[] {
   const raw = corners.map((deg): Vec2 => {
     const a = (deg * Math.PI) / 180;
     const round = (x: number) => Math.sign(x) * Math.abs(x) ** (2 / square);
@@ -187,7 +187,7 @@ function roundTheBack(outline: readonly Vec2[]): Vec2[] {
 const UNDER_ACROSS = Array.from({ length: 11 }, (): Vec3 => [1, 0, 0]);
 
 /** Which way the band's width lies: flat to the rock, then turning evenly down each free strand to lie along the bar. */
-function bandAcross({ normals, contact: [first, last] }: TautLoop, points: readonly Vec3[]): Vec3[] {
+export function bandAcross({ normals, contact: [first, last] }: TautLoop, points: readonly Vec3[]): Vec3[] {
   const n = points.length;
   const square = (a: Vec3, d: Vec3) => vNorm(vSub(a, vScale(d, vDot(a, d))));
   return points.map((_, i) => {
@@ -213,8 +213,11 @@ function eased(path: readonly Vec3[]): Vec3[] {
  * the horn's outline at a distance, and from the hands it hangs in an easy
  * curve to the carabiner. `spare` is the length to give it.
  */
-function held(horn: Horn, y: number, open: number, bar: Vec3, length: number, fractions: readonly number[]): { points: Vec3[]; bar: Vec3 } {
-  const outline = growOutline(convexHull(horn.outline), LIFT + open);
+export function held(
+  horn: Horn, y: number, open: number, bar: Vec3, length: number, fractions: readonly number[],
+  lift = LIFT, ends: readonly [Vec3, Vec3] = ENDS,
+): { points: Vec3[]; bar: Vec3 } {
+  const outline = growOutline(convexHull(horn.outline), lift + open);
   const front = Math.max(...outline.map((p) => p[1]));
   const shift = (horn.lean ?? 0) * y;
   // Left to right, as the taut loop runs.
@@ -228,8 +231,8 @@ function held(horn: Horn, y: number, open: number, bar: Vec3, length: number, fr
         return vLerp(vLerp(p, via, t), vLerp(via, end, t), t);
       });
     };
-    const first = side(back[0], vAdd(c, ENDS[0])).reverse();
-    return { bar: c, points: eased([...first, ...back, ...side(back[back.length - 1], vAdd(c, ENDS[1]))]) };
+    const first = side(back[0], vAdd(c, ends[0])).reverse();
+    return { bar: c, points: eased([...first, ...back, ...side(back[back.length - 1], vAdd(c, ends[1]))]) };
   };
   const { bar: at, points } = build(secant((f) => polylineLength(build(f).points) - length, length * 0.3, length * 0.4, 4));
   return { bar: at, points: pointsAt(points, fractions) };
