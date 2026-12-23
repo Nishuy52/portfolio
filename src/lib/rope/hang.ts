@@ -25,11 +25,15 @@ const FEELERS = 24;
 /** Bends sideways of slack that lies on the ground. */
 const SNAKES = 3;
 
-const { abs, asinh, exp, hypot, max, min, sinh, sin, sqrt, PI } = Math;
+const { abs, exp, log, max, min, sin, sqrt, PI } = Math;
+// The built-in ones are several times slower.
+const hypot = (x: number, y: number, z = 0) => sqrt(x * x + y * y + z * z);
+const sinh = (x: number) => (abs(x) < 1e-3 ? x + (x * x * x) / 6 : (exp(x) - exp(-x)) / 2);
+const asinh = (x: number) => (abs(x) < 1e-3 ? x - (x * x * x) / 6 : x < 0 ? -log(-x + sqrt(x * x + 1)) : log(x + sqrt(x * x + 1)));
 
 /** z with sinh(z) / z = r, r > 1. */
 function spread(r: number): number {
-  let z = r < 3 ? sqrt(6 * (r - 1)) * (1 - 0.03 * min(6, r - 1)) : Math.log(2 * r) + Math.log(Math.log(2 * r));
+  let z = r < 3 ? sqrt(6 * (r - 1)) * (1 - 0.03 * min(6, r - 1)) : log(2 * r) + log(log(2 * r));
   for (let i = 0; i < 8; i++) {
     const s = sinh(z), step = (s / z - r) / ((Math.cosh(z) * z - s) / (z * z));
     z = max(1e-6, z - step);
@@ -120,7 +124,7 @@ export function hangRope(a: Point, b: Point, length: number, { points = 40, grou
       let best = { x: gs[k], y: gy[k], at: k };
       for (const i of [k - 1, k]) {
         let [lo, hi] = [gs[i], gs[i + 1]];
-        for (let n = 0; n < 11; n++) {
+        for (let n = 0; n < 7; n++) {
           const [u, v] = [lo + (hi - lo) * 0.382, lo + (hi - lo) * 0.618];
           if (steep(u, groundAt(i, u)) > steep(v, groundAt(i, v))) hi = v;
           else lo = u;
@@ -159,8 +163,8 @@ export function hangRope(a: Point, b: Point, length: number, { points = 40, grou
     else {
       // Held up, it has more to spare than it would have hanging free: slacker.
       const least = min(size, max(d / 120, 1e-5));
-      const lo = Math.log(least);
-      let hi = Math.log(size);
+      const lo = log(least);
+      let hi = log(size);
       const most = long(least);
       if (most <= length) {
         lay(over(least));
@@ -171,7 +175,7 @@ export function hangRope(a: Point, b: Point, length: number, { points = 40, grou
         let fhi = long(size) - length;
         // Over a hump it can be too short even so: tighter then.
         while (fhi > 0 && hi < 12) fhi = long(exp((hi += 1))) - length;
-        lay(over(exp(fhi > 0 ? hi : root((x) => long(exp(x)) - length, lo, hi, 2e-5 * length, most - length, fhi))));
+        lay(over(exp(fhi > 0 ? hi : root((x) => long(exp(x)) - length, lo, hi, 5e-5 * length, most - length, fhi))));
       }
       lies = [spans[0].length, total - spans[spans.length - 1].length];
     }
@@ -239,10 +243,12 @@ export function hangRope(a: Point, b: Point, length: number, { points = 40, grou
     }
     return sum;
   };
+  const chord = at(0);
   const drawn = (aim: number): [number, number, number][] => {
     let hi = lift ? 1.02 : 0.3 * snake + 0.01;
-    for (let i = 0; i < 24 && at(hi) < aim; i++) hi *= 1.5;
-    const g = root((x) => at(x) - aim, 0, hi, 1e-5 * length);
+    let end = at(hi);
+    for (let i = 0; i < 24 && end < aim; i++) end = at((hi *= 1.5));
+    const g = root((x) => at(x) - aim, 0, hi, 5e-5 * length, chord - aim, end - aim);
     return Array.from({ length: points }, (_, i) => {
       if (i === 0 || i === n) return i ? [b[0], b[1], b[2]] : [a[0], a[1], a[2]];
       const t = i / n, m = lift ? g : 1;
