@@ -53,8 +53,10 @@ const iceCover = (thickness: number) => 0.55 * smoothstep(0.035, 0.06, thickness
 interface Column {
   u: number;
   /** Set for columns inside a crack. The first one is just under the lip,
-   *  so the dark starts right at the edge, not part-way down the wall. */
+   *  so the shade starts right at the edge, not part-way down the wall. */
   inside?: "lip" | "wall";
+  /** How dark it is there: darkest in the middle, away from the edges. */
+  dark?: number;
 }
 
 /** Every mesh column at height v. Between cracks columns are even; each
@@ -79,11 +81,11 @@ function columnsAt(face: Face, v: number, step: number): Column[] {
     fill(c.u - m, c.u - h - 0.001, near);
     out.push(
       { u: c.u - h - 0.001 },
-      { u: c.u - h, inside: open ? "lip" : undefined },
-      { u: c.u - h + back, inside: open ? "wall" : undefined },
-      { u: c.u, inside: open ? "wall" : undefined },
-      { u: c.u + h - back, inside: open ? "wall" : undefined },
-      { u: c.u + h, inside: open ? "lip" : undefined },
+      { u: c.u - h, inside: open ? "lip" : undefined, dark: 0.8 },
+      { u: c.u - h + back, inside: open ? "wall" : undefined, dark: 0.97 },
+      { u: c.u, inside: open ? "wall" : undefined, dark: 1 },
+      { u: c.u + h - back, inside: open ? "wall" : undefined, dark: 0.8 },
+      { u: c.u + h, inside: open ? "lip" : undefined, dark: 0.45 },
     );
     fill(c.u + h + 0.001, c.u + m, near);
     prev = c.u + m;
@@ -101,11 +103,11 @@ function addHorn(face: Face, form: HornForm, out: MeshLists): void {
   addSolid(rings, form.tip, out);
   const mid = middleOf;
 
-  // The gap: solid dark on the wall just past the horn's edge, from the
+  // The gap: dark on the wall just past the horn's edge, from the
   // notch up, wider on the side away from the light. The horn is nearer the
   // eye than the wall and hides part of it, a deep one more.
   const depth = Math.max(...rings[4].map((p) => p[2])) - Math.min(...rings[4].map((p) => p[2]));
-  const shade = form.gap + 0.3 * depth;
+  const shade = Math.min(0.09, form.gap + 0.12 * depth);
   for (const [side, reach] of [[-1, 0.5], [1, 1]] as const) {
     const start = out.position.length / 3;
     const LEVELS = 12;
@@ -115,11 +117,11 @@ function addHorn(face: Face, form: HornForm, out: MeshLists): void {
       const edge = side < 0 ? Math.min(...ring.map((p) => p[0])) : Math.max(...ring.map((p) => p[0]));
       const v = mid(ring)[1] - 0.25 * form.gap;
       const open = reach * shade * smoothstep(0, 0.25, k / LEVELS) * (1 - 0.6 * smoothstep(0.7, 1, k / LEVELS));
-      for (const u of [edge - side * 0.03, edge + side * open * 0.5, edge + side * open]) {
+      for (const [u, dark] of [[edge - side * 0.03, 1], [edge + side * open * 0.5, 0.85], [edge + side * open, 0.1]]) {
         const w = Math.max(face.hullHeightAt(u, v), face.hullHeightAt(u, v + 0.02), face.hullHeightAt(u, v - 0.02));
         out.position.push(u, v, w + 0.01);
         out.normal.push(0, 0, 1);
-        out.cover.push(-1, 0, 1);
+        out.cover.push(-1, 0, dark);
       }
       if (k === LEVELS) break;
       for (const c of [0, 1]) {
@@ -182,7 +184,7 @@ function buildMesh(face: Face, from: number, to: number, detail: FaceDetail) {
       const n = normalize3([ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx]);
       out.position.push(...p);
       out.normal.push(...n);
-      out.cover.push(face.snowAt(p[0], v), iceCover(face.iceThicknessAt(p[0], v)), columns[r + 1][c].inside ? 1 : 0);
+      out.cover.push(face.snowAt(p[0], v), iceCover(face.iceThicknessAt(p[0], v)), columns[r + 1][c].inside ? columns[r + 1][c].dark! : 0);
       if (r < rows && c < nu - 1) {
         const i = r * nu + c;
         out.index.push(i, i + 1, i + nu, i + nu, i + 1, i + nu + 1);

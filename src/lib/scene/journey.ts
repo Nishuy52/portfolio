@@ -170,7 +170,7 @@ export function scheduleOf(layout: RouteLayout): Schedule {
   const [b0, b1, t0, t1, l0, l1, l2, l3] = split(cards.p3.back, items[0][0], 0.1, 0.26, 0.3, 0.47, 0.46, 0.6, 0.72, 0.86);
   place("simul-glacier", b0, b1);
 
-  const [atScramble, midScramble, atUpperWall, q0, q1] = split(items[items.length - 1][1], cards.p4.out, 0.08, 0.28, 0.5, 0.66, 0.94);
+  const [atScramble, midScramble, atUpperWall, q0, q1] = split(items[items.length - 1][1], cards.p4.out, 0.26, 0.42, 0.6, 0.71, 0.95);
   place("p4-protection", q0, q1);
   upTo("p4-belay", cards.p4.back, "p5-protection", cards.p5.out);
 
@@ -218,11 +218,11 @@ const PITCH = { wall: 5 * DEG, out: -12 * DEG, sunrise: -5 * DEG, lip: -20 * DEG
 const SUMMIT_TURN = 3 * DEG - Math.atan2(SUMMIT.x, SUMMIT.s - BELAY_AT);
 const RIDGE_EYE = CLIMBER_EYE;
 
-/** Height of the eye on the glacier, and lower on the scramble, where the
- *  climber is on hands and feet; and how much further up the climber looks
+/** Height of the eye on the glacier, and a little lower on the scramble,
+ *  where the climber leans in; and how much further up the climber looks
  *  as it steepens. By distance from the lip. */
-const snowEye = (d: number) => wayHeightAt(-d) + EYE_HEIGHT - 0.5 * smoothstep(SCRAMBLE.from, SCRAMBLE.from + 3.5, d);
-const steepening = (d: number) => 9 * DEG * smoothstep(12, 44, d) * smoothstep(SCRAMBLE.from + 3, SCRAMBLE.from, d);
+const snowEye = (d: number) => wayHeightAt(-d) + EYE_HEIGHT - 0.18 * smoothstep(SCRAMBLE.from, SCRAMBLE.from + 2, d);
+const steepening = (d: number) => 9 * DEG * smoothstep(12, 44, d) * smoothstep(SCRAMBLE.to + 0.2, SCRAMBLE.to - 2.4, d);
 
 /** The eye on the ridge, stage metres. */
 const ridgeEye = (s: number, side = 0, down = 0): Vec3 => fromRidge([crestX(s) + side, crestHeightAt(s) + RIDGE_EYE - down, -s]);
@@ -327,11 +327,12 @@ function plan(layout: RouteLayout) {
   ]);
   const out = (w: CardWindow, facing: number): Knot[] => [[w.out, facing], [w.read, PITCH.out], [w.leave, PITCH.out], [w.back, facing]];
   // Beside the crest the climber crouches and turns to the rock.
-  const turning = 0.26 * layout.screen;
   const sites = [crest.capture, ...crest.sites].map((q) => {
     const gaze = gazeAt(q);
     return { ...spot(q.id), ...gaze, card: q.card, aside: gaze.aside - RIDGE_WAY.turn(q.eyeAt) };
   });
+  // No longer than the way between two of them leaves room for.
+  const turning = Math.min(0.26 * layout.screen, ...sites.slice(1).map((q, i) => 0.48 * (q.from - sites[i].to)));
   const swing = (value: (q: (typeof sites)[number]) => number, base: number) =>
     createTrack(sites.length ? sites.flatMap((q): Knot[] => [[q.from - turning, base], [q.from, value(q)], [q.to, value(q)], [q.to + turning, base]]) : [[0, base]]);
   const swung = swing((q) => q.aside, 0);

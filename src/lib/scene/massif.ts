@@ -110,10 +110,10 @@ export const RIDGE_WAY: Way = createWay({ x: crestX, ahead: 3.4, gain: 0.72, fro
 /* ---------- the snow and the scramble ---------- */
 
 /** Height of the way, by distance from the lip: the glacier itself climbs,
- *  more and more, to the first rock; the scramble goes on from there and
- *  steepens into the wall. */
+ *  more and more, to the first rock; the scramble goes on from there,
+ *  steeper and steeper, to a small stance under the wall. */
 const approach = createTrack([
-  [2.4, 18.35], [10, 19.5], [20, 21.7], [30, 24.6], [38, 27.7], [44, 30.6], [47, 32.4], [49, 34.2], [50.4, 36], [52, 38.8], [54, 42],
+  [2.4, 18.35], [10, 19.5], [20, 21.7], [30, 24.6], [38, 27.7], [44, 30.6], [47, 32.4], [49, 34.2], [50.4, 35.95], [51.4, 36.3], [54, 36.9],
 ]);
 /** Height of the ground on the way up the middle, without its unevenness. */
 export function wayHeightAt(z: number): number {
@@ -143,7 +143,7 @@ function steps(x: number, d: number): number {
   const cell = n2(Math.round(x * 1.1 + d * 0.25) * 1.7, Math.round(course) * 2.3);
   const fine = n2(Math.round(x * 2.3 - d * 0.4) * 2.9, Math.round(d * 1.9 + x * 0.3) * 1.3);
   // The way up keeps to the easier ground in the middle.
-  const proud = 0.35 + 0.65 * smoothstep(0.5, 1.7, Math.abs(x));
+  const proud = 0.55 + 0.45 * smoothstep(0.5, 1.7, Math.abs(x));
   return proud * (0.5 + 0.34 * cell + 0.14 * fine - tread * 0.5);
 }
 

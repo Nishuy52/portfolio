@@ -104,6 +104,6 @@ export const HORNS: readonly HornSpec[] = [
   { shape: "block", u: 0.44, v: 14.95, width: 0.6, depth: 0.3, height: 0.46, lean: -0.05 },
   { shape: "spike", u: -0.42, v: 15.75, width: 0.11, depth: 0.1, height: 0.22, lean: -0.15 },
   { shape: "flake", u: -0.5, v: 19.55, width: 0.24, depth: 0.09, height: 0.3, lean: 0.1 },
-  { shape: "spike", u: 0.4, v: 20.95, width: 0.13, depth: 0.11, height: 0.25, lean: 0.25 },
+  { shape: "spike", u: 0.66, v: 23.7, width: 0.13, depth: 0.11, height: 0.25, lean: 0.25 },
   { shape: "block", u: -0.5, v: 22.95, width: 0.42, depth: 0.24, height: 0.34, lean: 0.06 },
 ];

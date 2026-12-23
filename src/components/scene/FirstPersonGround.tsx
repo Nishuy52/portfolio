@@ -27,6 +27,8 @@ import {
 const VIEW_RANGE = 5.2;
 /** The lip of a wall can be in view from this far below it. */
 const LIP_IN_VIEW = 3.2;
+/** And the foot of the upper one from this far above its v. */
+const FOOT_IN_VIEW = 7;
 
 /** The scenery is a ring kilometres across; it stays centred on the eye, so
  *  it can be drawn small. World units per metre. */
@@ -41,13 +43,15 @@ const ORDER = { scenery: 7, ground: 11, wall: 14 } as const;
 export function groundInView({ ground, eye, turn }: Readonly<Journey>) {
   const onWall = ground === "lower-wall" || ground === "upper-wall";
   const lip = ground === "lower-wall" ? WALL_BREAK.v : WALL_TOP;
+  // Climbing off the scramble, it is still in view below.
+  const footShows = ground === "upper-wall" && eye[1] < WALL_BREAK.v + WALL_BREAK.rise + FOOT_IN_VIEW;
   const lipShows = onWall && eye[1] > lip - LIP_IN_VIEW;
   return {
     // Squarely at the wall there is nothing else in the frame.
     scenery: !onWall || turn !== 0 || lipShows,
     // Behind the climber on the upper wall, and below the ridge.
-    glacier: ground === "glacier" || (ground === "lower-wall" && lipShows) || (ground === "upper-wall" && turn !== 0) || ground === "ridge",
-    massif: ground === "glacier" || lipShows || (ground === "upper-wall" && turn !== 0) || ground === "ridge",
+    glacier: ground === "glacier" || (ground === "lower-wall" && lipShows) || (ground === "upper-wall" && turn !== 0) || footShows || ground === "ridge",
+    massif: ground === "glacier" || lipShows || footShows || (ground === "upper-wall" && turn !== 0) || ground === "ridge",
     // From the glacier it is the skyline.
     ridge: ground === "ridge" || ground === "glacier" || lipShows,
     // Each landmark only while its own look can show it.

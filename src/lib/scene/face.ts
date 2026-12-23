@@ -237,7 +237,7 @@ const BOLT_SITES: readonly { name?: BoltFeature["name"]; u: number; v: number; c
   // Just below the top-out, right of the line: the rope runs up to the bolt
   // and on over the lip.
   { name: "simul-glacier", ...BOLT_AT["simul-glacier"], clearance: 0.18 },
-  { u: 0.48, v: 22.7, clearance: 0.34 },
+  { u: 0.48, v: 22.7, clearance: 0.15 },
   { u: 0.34, v: 25.0, clearance: 0.22 },
   { u: 0.72, v: 25.02, clearance: 0.22 },
   { u: -0.55, v: 10.95, clearance: 0.24 },

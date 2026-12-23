@@ -310,8 +310,54 @@ export function drawGlacier(face: Face, detail: number): Drawing {
     cell: 0.95, tall: 0.85, shear: 0.15, wide: 24, high: SCRAMBLE.to - SCRAMBLE.from + 6, width: 0.024, seed: SEED + 5,
     at: (x, q) => lay(x, SCRAMBLE.from - 5 + q + recede(x), 0.025),
     normal: (x, q) => slope(x, SCRAMBLE.from - 5 + q + recede(x)),
-    keep: (x, q) => rockAt(x, -(SCRAMBLE.from - 5 + q + recede(x))) > 0.5,
+    keep: (x, q) => Math.abs(x) > 2.4 && rockAt(x, -(SCRAMBLE.from - 5 + q + recede(x))) > 0.5,
   });
+  // Up the middle it is broken into steps: blocks bedded in the slope, each
+  // with a flat top to stand on and a face below it.
+  const ROWS = 9;
+  for (let j = 0; j < ROWS; j++) {
+    const count = 9;
+    for (let i = 0; i < count; i++) {
+      const id = 700 + j * count + i;
+      const r = (k: number) => hash01(id, k, SEED + 12);
+      const x = ((i + 0.5 + 0.5 * (j & 1) + 0.8 * (r(1) - 0.5)) / count - 0.55) * 6.4;
+      const d = lerp(SCRAMBLE.from + 0.3, SCRAMBLE.to + 0.5, (j + 0.8 * r(2)) / (ROWS - 1)) + recede(x);
+      if (rockAt(x, -d) < 0.45) continue;
+      const [wide, deep] = [0.48 + 0.95 * r(3) ** 1.6, 0.6 + 0.4 * r(4)];
+      const top = heightAt(x, d) + 0.03 + 0.12 * r(5) * smoothstep(0.3, 1, Math.abs(x));
+      const turn = 1.1 * (r(6) - 0.5);
+      const [cs, sn] = [Math.cos(turn), Math.sin(turn)];
+      const [tilt, lean] = [0.42 * (r(7) - 0.5), 0.34 * (r(8) - 0.3)];
+      const corners = FOOTPRINTS[Math.floor(FOOTPRINTS.length * r(10))].map(([p, q], k) => {
+        const jag = 0.8 + 0.4 * r(20 + k);
+        return [p * wide * jag, q * deep * jag] as const;
+      });
+      const tall = 0.95;
+      const rings = [0, 0.3, 0.6, 0.93, 1].map((t) =>
+        // Anticlockwise from above, a little narrower at the top.
+        corners.map(([p, q], k): Vec3 => {
+          const girth = 1.1 - 0.14 * t - (t === 1 ? 0.05 * r(30 + k) : 0);
+          const [a, c] = [p * girth, q * girth];
+          return [x + a * cs - c * sn, top - tall * (1 - t) + (tilt * a - lean * c) * t - 0.03 * r(40 + k) * t, -d + a * sn + c * cs];
+        }),
+      );
+      const crown = rings[4];
+      const mid = [0, 1, 2].map((c) => crown.reduce((sum, p) => sum + p[c], 0) / crown.length) as Vec3;
+      addSolid(rings, mid, mesh, r(9) > 0.86, true);
+      inkSolid(b, rings, `step-${id}`);
+    }
+  }
+  // Loose blocks to either side of the way up.
+  for (let i = 0; i < 40; i++) {
+    const r = (k: number) => hash01(i, k + 420, SEED);
+    const x = (r(1) > 0.5 ? 1 : -1) * (1.1 + 3.4 * r(2) ** 1.3);
+    const d = SCRAMBLE.from - 1.5 + (SCRAMBLE.to - SCRAMBLE.from + 1.2) * r(3) + recede(x);
+    if (rockAt(x, -d) < 0.3) continue;
+    const w = 0.16 + 0.42 * r(4) ** 1.8;
+    const s = boulder([x, heightAt(x, d) - 0.4 * w, -d], [w, w * (0.8 + 0.6 * r(5)), w * (0.7 + 0.5 * r(6))], 300 + i);
+    addSolid(s.rings, s.tip, mesh, r(7) > 0.62);
+    inkSolid(b, s.rings, `loose-${i}`);
+  }
 
   /* Crevasses: a lip of snow over blue ice that goes down into the dark. */
   for (const { c, size } of open) {
@@ -405,6 +451,14 @@ export function drawGlacier(face: Face, detail: number): Drawing {
   }
   return { surface: toSurface(mesh), strokes: b.build() };
 }
+
+/** Outlines of the blocks of the scramble, +y towards the climber. */
+const FOOTPRINTS: readonly (readonly (readonly [number, number])[])[] = [
+  [[0.5, 0.5], [0.46, -0.5], [-0.5, -0.5], [-0.46, 0.42]],
+  [[0.52, 0.1], [0.4, -0.5], [-0.46, -0.5], [-0.5, 0.45], [0.26, 0.56]],
+  [[0.5, 0.4], [0.42, -0.5], [-0.5, -0.4], [-0.52, 0.05], [-0.3, 0.55]],
+  [[0.5, 0.2], [0.3, -0.5], [-0.4, -0.5], [-0.54, 0.1], [-0.2, 0.5], [0.3, 0.54]],
+];
 
 /* ---------- the walk ---------- */
 
