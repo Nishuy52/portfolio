@@ -17,23 +17,13 @@
  */
 
 import { drawLoadedPack, ROPE_RADIUS } from "./climberModel";
-import { type Kit, TONE, add, addSheet, band, cross, distance, finish, hanging, hatch, lineOn, newKit, spin, squareTo, sub, tilt, together, tube, wire } from "./figureKit";
+import { type Kit, TONE, add, addSheet, band, cross, distance, finish, hatch, lineOn, newKit, spin, squareTo, sub, tilt, together, tube, wire } from "./figureKit";
 import { type Vec3, clamp01, lerp, lerp3, normalize3, smoothstep } from "./math";
 import { BODY, NAPE, SIDES, bend, drawBoot, drawFace, drawGlove, drawHarness, drawHelmet, drawJacket, drawSeat, drawTieIn, rack } from "./person";
+import type { ScramblePath } from "./placements";
 import type { Drawing } from "./scenery";
 
 /* ---------- the way ---------- */
-
-/** What the ridge supplies. */
-export interface ScramblePath {
-  /** Metres from where they start to where they arrive. */
-  length: number;
-  /** The way at `s` metres: a point on the crest, where they face (radians
-   *  left of -z) and how steeply it climbs (radians). */
-  at(s: number): { position: Vec3; heading: number; slope: number };
-  /** Top of the rock, blocks and all: what hands and feet rest on. */
-  heightAt(x: number, z: number): number;
-}
 
 /** Steps between waits for the rope, and the share of the time they move. */
 const BURST = 4;
@@ -267,9 +257,7 @@ export function secondAt(path: ScramblePath, progress: number, ropeTo: Vec3, sti
   const head: Frame = { x: looking([1, 0, 0]), y: looking([0, 1, 0]), z: looking([0, 0, 1]), at: onTrunk(trunk, NAPE) };
 
   const tieIn = onTrunk(trunk, KNOT);
-  const away = distance(tieIn, ropeTo);
-  // Little slack; what would hang below the crest lies on it.
-  const rope = hanging(tieIn, ropeTo, (0.012 + 0.012 * slack) * away, ROPE_POINTS).map((p, i, all): Vec3 => (i === 0 || i === all.length - 1 ? p : [p[0], Math.max(p[1], over(p) + ROPE_RADIUS), p[2]]));
+  const rope = path.rope(tieIn, ropeTo, ROPE_POINTS - 1, (0.006 + 0.01 * slack) * distance(tieIn, ropeTo));
 
   const limb = (from: Vec3, to: Vec3, joint: Vec3, a: Vec3, b: Vec3): Frame => frameOf(from, sub(from, to), sub(lerp3(a, b, 0.5), joint));
   const frames = [

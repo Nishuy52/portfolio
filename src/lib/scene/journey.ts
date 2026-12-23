@@ -403,6 +403,9 @@ function planOf(layout: RouteLayout) {
   return made;
 }
 
+/** `scheduleOf`, worked out once for each layout. */
+export const plannedOf = (layout: RouteLayout): Schedule => planOf(layout).schedule;
+
 /** The move between the wide view and first person, 0..1. Distance shrinks by
  *  a steady share for every part of it (closingIn), so an even pace here
  *  looks even: gently off, a little slower where the climber can be seen
@@ -604,7 +607,7 @@ export function lensShift(width: number): number {
 
 /** Right edge of the cards from the page's CSS (72rem column, 1.5rem
  *  gutter, 34rem cards), when it has not been measured. */
-function cardRightOf({ width, cardRight }: Viewport): number {
+export function cardRightOf({ width, cardRight }: Viewport): number {
   return cardRight ?? (Math.max(0, (width - 1152) / 2) + 24 + Math.min(544, width - 48)) / width;
 }
 

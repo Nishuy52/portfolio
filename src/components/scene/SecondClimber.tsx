@@ -7,7 +7,8 @@ import { CLIMBER_HEIGHT } from "@/lib/scene/climberModel";
 import type { Draftsman } from "@/lib/scene/draftsman";
 import { type Vec3, lerp, smoothstep } from "@/lib/scene/math";
 import type { Drawing } from "@/lib/scene/scenery";
-import { type ScramblePath, type SecondRig, posable, poseSecond, secondAt } from "@/lib/scene/second";
+import type { ScramblePath } from "@/lib/scene/placements";
+import { type SecondRig, posable, poseSecond, secondAt } from "@/lib/scene/second";
 import { type SceneUniforms, createOutlineMaterial, createStrokeGeometry, createStrokeMaterial, createSurfaceGeometry, createWashMaterial } from "./materials";
 
 const at = new Vector3();
