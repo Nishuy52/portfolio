@@ -7,6 +7,7 @@
  */
 
 import { type CardGroup, type CardStand, type Journey, type Viewport, itemPlacementAt, standOf, wandAt } from "@/lib/scene/journey";
+import { smoothstep } from "@/lib/scene/math";
 import { scrollPageTo } from "@/lib/scrollTo";
 import { wandSpots } from "./FirstPersonGround";
 
@@ -24,9 +25,6 @@ export interface ItemCards {
   release(): void;
 }
 
-/** Between the heading and the card under it, px. */
-const HEADING_GAP = 14;
-
 export function createItemCards(): ItemCards {
   const cards = (["glacier", "ridge"] as const).flatMap((group) =>
     [...document.querySelectorAll<HTMLElement>(`[data-way-item="${group}"]`)].map((item, i, all): ItemCard => ({
@@ -38,9 +36,8 @@ export function createItemCards(): ItemCards {
     })),
   );
   const written = new Map<HTMLElement, string>();
-  /** Stands over the first card of its group, in line with its left edge. */
+  /** Up from the edge of the glacier until its first card has gone by. */
   const heading = document.querySelector<HTMLElement>('[data-way-heading="glacier"]');
-  const above = { x: 0, y: 0 };
 
   // Tabbing to a link on a card that is still far off walks up to it.
   const onFocus = (e: FocusEvent) => {
@@ -59,12 +56,13 @@ export function createItemCards(): ItemCards {
         // On the glacier each has a wand; on the ridge they hang in the air.
         if (c.group === "glacier") wandSpots.push(wandAt(c.stand, view, c.width));
       }
-      const first = cards[0]?.card;
-      if (!heading || !first) return;
-      above.x = (heading.offsetWidth - first.offsetWidth) / 2;
-      above.y = -(heading.offsetHeight + first.offsetHeight) / 2 - HEADING_GAP;
     },
     place(j, view) {
+      if (heading && cards[0]?.group === "glacier") {
+        const shown = j.ground === "glacier" ? smoothstep(2.6, 3.3, j.along) * smoothstep(0.45, 0.8, (cards[0].stand.along - j.along) / cards[0].stand.reading) : 0;
+        heading.dataset.placed = "";
+        heading.style.opacity = shown.toFixed(3);
+      }
       cards.forEach(({ card, group, stand, width }, i) => {
         const at = itemPlacementAt(j, group, stand, view, width);
         const reading = Math.abs(at.scale - 1) < 0.001;
@@ -79,10 +77,6 @@ export function createItemCards(): ItemCards {
         card.style.transform = `translate(-50%, -50%) ${place}`;
         card.style.opacity = at.opacity.toFixed(3);
         card.style.zIndex = String(cards.length - i);
-        if (i > 0 || !heading) return;
-        heading.dataset.placed = "";
-        heading.style.transform = `translate(-50%, -50%) ${at.opacity > 0 ? `translate(${px(at.x + above.x * at.scale)}px, ${px(at.y + above.y * at.scale)}px) scale(${reading ? 1 : at.scale.toFixed(4)})` : "scale(0.2)"}`;
-        heading.style.opacity = at.opacity.toFixed(3);
       });
     },
     release() {

@@ -30,7 +30,7 @@ export const FACE_V = { from: -2, to: 33 } as const;
  *  metres further on and `rise` metres higher, at the head of the slope that
  *  leads to it. Face coordinates (u, v, w) run on regardless; `onStage` gives
  *  the place in the scene. */
-export const WALL_BREAK = { v: 18, setback: 66, rise: 14 } as const;
+export const WALL_BREAK = { v: 18, setback: 52, rise: 16.5 } as const;
 /** The lower wall ends here; from there the ground above rounds back
  *  (glacier.ts). */
 export const TOP_OUT = 17.5;

@@ -395,15 +395,15 @@
   padding: var(--space-3) var(--space-6);
 }
 
-/* This one stands over the first card and comes with it. */
+/* A label in the corner while the glacier opens out. */
 :global(html[data-journey="walk"]) .glacier .wayHeading {
   position: absolute;
 }
 
 :global(html[data-journey="walk"]) .wayHeading[data-placed] {
   position: fixed;
-  top: 50%;
-  left: 50%;
+  right: clamp(2rem, 5vw, 6rem);
+  bottom: 9svh;
 }
 
 :global(html[data-journey="walk"]) .wayHeading h2 {

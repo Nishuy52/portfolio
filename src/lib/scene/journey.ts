@@ -25,8 +25,9 @@
 import { CLIMBER_EYE } from "./climberModel";
 import { ARETE_U, WALL_BREAK, WALL_TOP, onStage } from "./face";
 import { EYE_HEIGHT, GLACIER_WAY, READING_DISTANCE, cardStand } from "./glacier";
-import { BELAY_AT, RIDGE_HEADING, RIDGE_WAY, SUMMIT, crestX, fromRidge, wayHeightAt } from "./massif";
+import { BELAY_AT, RIDGE_HEADING, RIDGE_WAY, SCRAMBLE, SUMMIT, crestX, fromRidge, wayHeightAt } from "./massif";
 import { type Vec3, clamp, clamp01, lerp, lerp3, normalize3, progressIn, smoothstep } from "./math";
+import { BELAY_FLAKE } from "./ridge";
 import { type RidgeSite, WALL_SITES, type WallSiteId, crestHeightAt, gazeAt, ridgePlan } from "./placements";
 import { type RouteLayout, SEGMENT_IDS, type SegmentId, layoutFromBoxes } from "./route";
 import { type Knot, along, createTrack } from "./track";
@@ -160,7 +161,7 @@ export function scheduleOf(layout: RouteLayout): Schedule {
   const [b0, b1, t0, t1, l0, l1, l2, l3] = split(cards.p3.back, items[0][0], 0.1, 0.26, 0.3, 0.47, 0.46, 0.6, 0.72, 0.86);
   place("simul-glacier", b0, b1);
 
-  const [atScramble, midScramble, atUpperWall, q0, q1] = split(items[items.length - 1][1], cards.p4.out, 0.18, 0.4, 0.62, 0.72, 0.94);
+  const [atScramble, midScramble, atUpperWall, q0, q1] = split(items[items.length - 1][1], cards.p4.out, 0.08, 0.28, 0.5, 0.66, 0.94);
   place("p4-protection", q0, q1);
   upTo("p4-belay", cards.p4.back, "p5-protection", cards.p5.out);
 
@@ -196,7 +197,7 @@ export const WORK_DISTANCE = 0.75;
 /** At the start, standing at the foot with both gloves on the rock; and at
  *  the head of the scramble. */
 const WALL_STANCE = 1.12;
-const UPPER_STANCE = 2;
+const UPPER_STANCE = 1.7;
 /** The eye's place across the wall. */
 const LINE_U = 0.25;
 /** Looking out, the climber leans in and right: more of the valley shows
@@ -206,10 +207,16 @@ const DEG = Math.PI / 180;
 /** Looking up the wall; out over the valley; over the glacier to the
  *  mountain; up the scramble; along the crest; at the last belay, and from
  *  there at the summit. */
-const PITCH = { wall: 5 * DEG, out: -12 * DEG, sunrise: -5 * DEG, lip: -20 * DEG, snow: 1 * DEG, scramble: 9 * DEG, foot: 14 * DEG, crest: -9 * DEG, belay: -16 * DEG, summit: 29 * DEG } as const;
+const PITCH = { wall: 5 * DEG, out: -12 * DEG, sunrise: -5 * DEG, lip: -20 * DEG, snow: 1 * DEG, scramble: 13 * DEG, foot: 12 * DEG, crest: -9 * DEG, belay: 1 * DEG, summit: 29 * DEG } as const;
 /** The summit stands a little right of the middle then, clear of the card. */
 const SUMMIT_TURN = 16 * DEG - Math.atan2(SUMMIT.x, SUMMIT.s - BELAY_AT);
 const RIDGE_EYE = CLIMBER_EYE;
+
+/** Height of the eye on the glacier, and lower on the scramble, where the
+ *  climber is on hands and feet; and how much further up the climber looks
+ *  as it steepens. By distance from the lip. */
+const snowEye = (d: number) => wayHeightAt(-d) + EYE_HEIGHT - 0.5 * smoothstep(SCRAMBLE.from, SCRAMBLE.from + 3.5, d);
+const steepening = (d: number) => 9 * DEG * smoothstep(12, 44, d) * smoothstep(SCRAMBLE.from + 3, SCRAMBLE.from, d);
 
 /** The eye on the ridge, stage metres. */
 const ridgeEye = (s: number, side = 0, down = 0): Vec3 => fromRidge([crestX(s) + side, crestHeightAt(s) + RIDGE_EYE - down, -s]);
@@ -263,8 +270,8 @@ function plan(layout: RouteLayout) {
     ...pitch(c.p3, 13.4),
     ...rise("simul-glacier"),
     [mid(lip1), top + 0.95],
-    [lip1[1], wayHeightAt(start) + EYE_HEIGHT],
-    [s.atUpperWall, wayHeightAt(far + UPPER_STANCE) + EYE_HEIGHT],
+    [lip1[1], snowEye(-start)],
+    [s.atUpperWall, snowEye(-far - UPPER_STANCE)],
     ...rise("p4-protection"),
     ...pitch(c.p4, up + 22.6),
     ...rise("p4-belay"),
@@ -289,8 +296,8 @@ function plan(layout: RouteLayout) {
     [lip1[1], start],
     [s.sunrise.leave, start - 0.15],
     ...s.items.flatMap(([a, b], i): Knot[] => [[a, stand[i]], [b, stand[i]]]),
-    [s.atScramble, far + 17],
-    [s.midScramble, far + 9],
+    [s.atScramble, far + 5.6],
+    [s.midScramble, far + 3.5],
     [s.atUpperWall, far + UPPER_STANCE],
     ...work("p4-protection", far),
     ...card(c.p4, far),
@@ -325,7 +332,8 @@ function plan(layout: RouteLayout) {
   const swing = (value: (q: (typeof sites)[number]) => number, base: number) =>
     createTrack(sites.length ? sites.flatMap((q): Knot[] => [[q.from - turning, base], [q.from, value(q)], [q.to, value(q)], [q.to + turning, base]]) : [[0, base]]);
   const swung = swing((q) => q.aside, 0);
-  const upwards = createTrack([[s.lookUp[0], 0], [s.lookUp[1], SUMMIT_TURN]]);
+  const belay = spot("last-belay");
+  const upwards = createTrack([[belay.from - turning, 0], [belay.from, BELAY_FLAKE.aside], [belay.to, BELAY_FLAKE.aside], [s.lookUp[1], SUMMIT_TURN]]);
   const aside = (p: number) => swung(p) + upwards(p);
   /** Round from the wall to the way along the ridge. */
   const round = createTrack([[mid(lip2), 0], [lip2[1], 0.4 * RIDGE_HEADING], [s.turned, RIDGE_HEADING]]);
@@ -429,10 +437,10 @@ export function journeyAt(progress: number, layout: RouteLayout): Journey {
     gait: gaitAt(trail),
     frame: leaving ? "end" : "approach",
     drift: leaving ? progressIn(s.pullOut[0], 1, p) : progressIn(0, s.flyIn[1], p),
-    eye: onRidge ? ridgeEye(s2, sway(p), crouch(p)) : [lerp(x, Math.sign(facing) * LEAN.u, lean), onSnow ? wayHeightAt(eyeZ) + EYE_HEIGHT : y(p), eyeZ + LEAN.z * lean],
+    eye: onRidge ? ridgeEye(s2, sway(p), crouch(p)) : [lerp(x, Math.sign(facing) * LEAN.u, lean), onSnow ? snowEye(-eyeZ) : y(p), eyeZ + LEAN.z * lean],
     along: onRidge ? s2 : onSnow ? -eyeZ : 0,
     heading: round(p) + (onRidge ? RIDGE_WAY.turn(s2) : onSnow ? GLACIER_WAY.turn(-eyeZ) : 0),
-    pitch: tilt(p),
+    pitch: tilt(p) + (onSnow ? steepening(-eyeZ) : 0),
     turn: facing,
     aside: onRidge ? aside(p) : 0,
     ground,
@@ -441,7 +449,7 @@ export function journeyAt(progress: number, layout: RouteLayout): Journey {
 
 /** 0 on the walls, 1 out on the glacier, where the track is the middle. */
 function glacierWalk(eyeZ: number): number {
-  return smoothstep(0, -4, eyeZ) * smoothstep(-WALL_BREAK.setback + 2, -WALL_BREAK.setback + 12, eyeZ);
+  return smoothstep(0, -4, eyeZ) * smoothstep(-WALL_BREAK.setback + UPPER_STANCE, -WALL_BREAK.setback + 6, eyeZ);
 }
 
 /** The journey in progression: only the climber moves. */
@@ -710,10 +718,10 @@ export interface CardStand {
 }
 
 /** The eye on the way, and the way it faces, radians left of -z. */
-export function onWay(group: CardGroup, along: number): { eye: Vec3; heading: number } {
+export function onWay(group: CardGroup, along: number): { eye: Vec3; heading: number; pitch: number } {
   return group === "glacier"
-    ? { eye: [GLACIER_WAY.x(along), wayHeightAt(-along) + EYE_HEIGHT, -along], heading: GLACIER_WAY.turn(along) }
-    : { eye: ridgeEye(along), heading: RIDGE_HEADING + RIDGE_WAY.turn(along) };
+    ? { eye: [GLACIER_WAY.x(along), snowEye(along), -along], heading: GLACIER_WAY.turn(along), pitch: PITCH.snow + steepening(along) }
+    : { eye: ridgeEye(along), heading: RIDGE_HEADING + RIDGE_WAY.turn(along), pitch: PITCH.crest };
 }
 export function standOf(group: CardGroup, i: number, n: number): CardStand {
   if (group === "glacier") {
@@ -757,14 +765,13 @@ export function itemPlacementAt(j: Journey, group: CardGroup, stand: CardStand, 
   // from here.
   const lens = lensOf(view);
   const [px, py] = [(view.width / 2) / lens.across, (view.height / 2) / lens.up];
-  const pitch = group === "ridge" ? PITCH.crest : PITCH.snow;
-  const local = tilted(pitch, [(spot.x / px) * reading, (-spot.y / py) * reading, -reading]);
   const reader = onWay(group, stand.along - reading);
+  const local = tilted(reader.pitch, [(spot.x / px) * reading, (-spot.y / py) * reading, -reading]);
   const place = turnBy(reader.heading, local).map((v, i) => reader.eye[i] + v);
   // Standing still counts as standing at the reading spot.
   const [real, held] = [onWay(group, j.along), onWay(group, stand.along - reading - near)];
   const away = place.map((v, i) => v - held.eye[i] - (j.eye[i] - real.eye[i])) as Vec3;
-  const [x, y, z] = tilted(-j.pitch, turnBy(-(held.heading + j.heading - real.heading + j.aside), away));
+  const [x, y, z] = tilted(-(held.pitch + j.pitch - real.pitch), turnBy(-(held.heading + j.heading - real.heading + j.aside), away));
   if (z > -0.13 * reading) return { x: 0, y: 0, scale: 0, opacity: 0 };
   return { x: (x / -z) * px, y: (-y / -z) * py, scale: reading / -z, opacity };
 }

@@ -45,18 +45,18 @@ export interface Crevasse {
 /** The crevasses in the way: each lies across the straight line up, and the
  *  way goes round its open `end`. `side`: where the rest of it lies. */
 const ACROSS: readonly { d: number; end: number; side: 1 | -1; half: number; gape: number; turn: number; bridge?: "last-bridge" }[] = [
-  { d: 8.6, end: -0.75, side: 1, half: 2.4, gape: 0.27, turn: -0.12 },
-  { d: 15.6, end: 0.95, side: -1, half: 5.4, gape: 0.5, turn: 0.15 },
-  { d: 22.6, end: -0.95, side: 1, half: 4.1, gape: 0.36, turn: 0.2 },
-  { d: 29.6, end: 1.05, side: -1, half: 6.6, gape: 0.72, turn: -0.08 },
-  { d: 36.6, end: -0.85, side: 1, half: 5.2, gape: 0.46, turn: -0.17 },
-  { d: 43.4, end: -0.9, side: -1, half: 4.6, gape: 0.42, turn: 0.05, bridge: "last-bridge" },
-  { d: 43.4, end: 0.9, side: 1, half: 3.4, gape: 0.34, turn: -0.1, bridge: "last-bridge" },
+  { d: 8.2, end: -0.75, side: 1, half: 2.4, gape: 0.27, turn: -0.12 },
+  { d: 14.8, end: 0.95, side: -1, half: 5.4, gape: 0.5, turn: 0.15 },
+  { d: 21.4, end: -0.95, side: 1, half: 4.1, gape: 0.36, turn: 0.2 },
+  { d: 28, end: 1.05, side: -1, half: 6.6, gape: 0.72, turn: -0.08 },
+  { d: 34.6, end: -0.85, side: 1, half: 5.2, gape: 0.46, turn: -0.17 },
+  { d: 41.2, end: -0.9, side: -1, half: 4.6, gape: 0.42, turn: 0.05, bridge: "last-bridge" },
+  { d: 41.2, end: 0.9, side: 1, half: 3.4, gape: 0.34, turn: -0.1, bridge: "last-bridge" },
 ];
 
 /** The way across the glacier. */
 export const GLACIER_WAY: Way = createWay({
-  x: createTrack([[3.2, 0], ...ACROSS.filter((c) => !c.bridge).map((c) => [c.d, c.end - c.side * 0.95] as const), [43.4, 0], [48, 0]]),
+  x: createTrack([[3.2, 0], ...ACROSS.filter((c) => !c.bridge).map((c) => [c.d, c.end - c.side * 0.95] as const), [41.2, 0], [45.5, 0]]),
   ahead: 3.6,
   gain: 0.75,
   from: 2.6,
@@ -99,7 +99,7 @@ export function createGlacierGround(face: Face) {
     if (t >= 1.9) return snow;
     const cell = n2(Math.round(x * 1.5 + d * 0.5) * 2.1, Math.round(d * 1.7 - x * 0.3) * 1.7);
     const fine = n2(Math.round(x * 3.4 - d * 0.6) * 1.3, Math.round(d * 3.1 + x) * 2.7);
-    const ledge = LIP - 0.2 + 0.3 * behind + (0.17 * cell + 0.06 * fine) * smoothstep(0.05, 0.4, behind);
+    const ledge = LIP - 0.2 + 0.3 * behind + (0.17 * cell + 0.06 * fine) * (1 + 1.6 * smoothstep(2.5, 6, Math.abs(x))) * smoothstep(0.05, 0.4, behind);
     const level = lerp(Math.min(ledge, snow - 0.4 * BANK), snow, smoothstep(0.92, 1.75, t + drift(x, d)));
     const round = clamp01(behind / roundsOver(x));
     return lerp(TOP_OUT - 0.04, level, Math.sqrt(1 - (1 - round) ** 2));
@@ -154,7 +154,8 @@ export const CREVASSES: readonly Crevasse[] = [
   ...Array.from({ length: 46 }, (_, i): Crevasse => {
     const side = i % 2 ? 1 : -1;
     const half = 1.4 + 6.5 * hash01(i, 1, SEED) ** 1.6;
-    const x = side * (6 + half + 30 * hash01(i, 2, SEED) ** 1.4);
+    // On the left the ice soon falls away.
+    const x = side * (6 + half + (side > 0 ? 22 : 7) * hash01(i, 2, SEED) ** 1.4);
     return { x, z: -6 - (SCRAMBLE.from - 10) * hash01(i, 3, SEED) - recede(x), half, gape: 0.1 + 0.08 * half * (0.4 + hash01(i, 4, SEED)), turn: side * (0.05 + 0.32 * hash01(i, 5, SEED)) };
   }).filter((c) => [-1, 0, 1].every((t) => -c.z > brinkAt(c.x + t * c.half) + rockyFor(c.x + t * c.half) + 3 + 0.4 * c.half)),
 ].filter((c, i, all) => c.bridge || all.slice(0, i).every((o) => Math.hypot((o.x - c.x) / (o.half + c.half), (o.z - c.z) / 2.6) > 1));
@@ -162,10 +163,10 @@ export const CREVASSES: readonly Crevasse[] = [
 /** Snowed over: only a trough shows. The last is the bridge. */
 const SAGGING: readonly Crevasse[] = [
   { x: 5.6, z: -12.2, half: 2.6, gape: 0.4, turn: 0.2 },
-  { x: -5.2, z: -19, half: 3, gape: 0.45, turn: -0.12 },
-  { x: 5.4, z: -33.2, half: 2.8, gape: 0.42, turn: 0.1 },
-  { x: -5.8, z: -39.6, half: 2.4, gape: 0.36, turn: -0.2 },
-  { x: 0, z: -43.4, half: 1.3, gape: 0.34, turn: 0 },
+  { x: -5.2, z: -18, half: 3, gape: 0.45, turn: -0.12 },
+  { x: 5.4, z: -31.4, half: 2.8, gape: 0.42, turn: 0.1 },
+  { x: -5.8, z: -37.6, half: 2.4, gape: 0.36, turn: -0.2 },
+  { x: 0, z: -41.2, half: 1.3, gape: 0.34, turn: 0 },
 ];
 
 /** Rows of the cliff under the edge, from its foot up. */
@@ -291,25 +292,17 @@ export function drawGlacier(face: Face, detail: number): Drawing {
     });
   }
 
-  /* A few blocks have come away from the edge and lie half buried. */
-  const stone = (at: Vec3, size: Vec3, id: number, dist: number, snowy: boolean) => {
-    const s = boulder(at, size, id);
-    addSolid(s.rings, s.tip, mesh, snowy);
-    inkSolid(b, s.rings, `glacier-${id}`, dist);
-  };
-  for (let i = 0; i < 40; i++) {
+  /* Rubble in the corners where the snow meets the rock. */
+  for (let i = 0; i < 46; i++) {
     const r = (k: number) => hash01(i, k + 70, SEED);
-    // In groups of up to five, one large and the rest rubble.
-    const group = Math.floor(i / 5);
-    const g = (k: number) => hash01(group, k + 170, SEED);
-    if (i % 5 > 5 * g(1)) continue;
-    const middle = (group % 2 ? 1 : -1) * (1.9 + 26 * g(2) ** 2);
-    const w = i % 5 ? 0.16 + 0.3 * r(3) : 0.7 + 1.5 * g(3) ** 2;
-    const x = middle + (i % 5 ? (r(1) - 0.5) * 2.4 : 0);
-    if (Math.abs(x) < 1 + w / 2) continue;
-    const d = edgeAt(x) + rockyFor(x) * lerp(0.55, 1.35, i % 5 ? r(4) : g(4));
-    const tall = w * (0.4 + 0.45 * r(5));
-    stone([x, heightAt(x, d) - 0.55 * tall, -d], [w, tall * 1.55, w * (0.6 + 0.5 * r(6))], i, 1 + 0.06 * Math.abs(x), r(7) > 0.4);
+    const g = (k: number) => hash01(Math.floor(i / 6), k + 170, SEED);
+    const x = (g(1) > 0.5 ? 1 : -1) * (1.6 + 5 * g(2)) + (r(1) - 0.5) * 1.5;
+    if (Math.abs(x) < 1.1) continue;
+    const w = 0.1 + 0.3 * r(3) ** 2;
+    const d = edgeAt(x) + rockyFor(x) * (0.75 + 0.4 * r(4));
+    const s = boulder([x, heightAt(x, d) - 0.45 * w, -d], [w, w * (0.7 + 0.4 * r(5)), w * (0.7 + 0.5 * r(6))], i);
+    addSolid(s.rings, s.tip, mesh, r(7) > 0.5);
+    inkSolid(b, s.rings, `rubble-${i}`);
   }
 
   /* The scramble: joints in the ribs, bolder along their edges. */
@@ -352,7 +345,7 @@ export function drawGlacier(face: Face, detail: number): Drawing {
       b.add(rim, [0, 1, 0], { width: rim.map((_, k) => (0.028 + 0.004 * Math.abs(c.x)) * (0.3 + 0.7 * Math.sin((Math.PI * k) / N))), alpha: 0.95 });
     }
     // Layers in the ice, and where it has cracked.
-    for (let i = 0; i < c.half * 9; i++) {
+    for (let i = 0; Math.abs(c.x) < 9 && i < c.half * 9; i++) {
       const r = (k: number) => hash01(i, k + 300, SEED + Math.round(c.x * 10));
       const t = 1.7 * (r(1) - 0.5);
       const flat = r(2) < 0.4;
@@ -419,12 +412,12 @@ export function drawGlacier(face: Face, detail: number): Drawing {
 export const EYE_HEIGHT = 1.62;
 /** Distance to a card while it is being read. */
 export const READING_DISTANCE = 3;
-const FIRST_CARD = 13;
-const CARD_SPACING = 7;
+const FIRST_CARD = 12;
+const CARD_SPACING = 6.6;
 
 /** Where card `i` of `n` stands: how far on it is and its side of the way. It
  *  is at the bend before each crevasse, on the side the way turns from. */
 export function cardStand(i: number, n: number): { d: number; side: 1 | -1 } {
-  const spacing = Math.min(CARD_SPACING, (SCRAMBLE.from - FIRST_CARD + 2) / Math.max(1, n - 1));
+  const spacing = Math.min(CARD_SPACING, (SCRAMBLE.from - 1 - FIRST_CARD) / Math.max(1, n - 1));
   return { d: FIRST_CARD + spacing * i, side: i % 2 ? 1 : -1 };
 }

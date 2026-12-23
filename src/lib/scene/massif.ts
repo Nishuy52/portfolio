@@ -101,17 +101,18 @@ export const RIDGE_WAY: Way = createWay({ x: crestX, ahead: 3.4, gain: 0.72, fro
 
 /* ---------- the snow and the scramble ---------- */
 
-/** Height of the way across, by distance from the lip: the glacier rises
- *  more and more, and the scramble steepens into the wall. */
+/** Height of the way, by distance from the lip: the glacier itself climbs,
+ *  more and more, to the first rock; the scramble goes on from there and
+ *  steepens into the wall. */
 const approach = createTrack([
-  [2.4, 18.4], [14, 19.05], [28, 20.3], [38, 21.5], [44, 22.5], [49, 23.7], [53, 25.3], [57, 27.5], [60, 29.6], [62.6, 31.9], [64.4, 33.6], [68, 38],
+  [2.4, 18.35], [10, 19.5], [20, 21.7], [30, 24.6], [38, 27.7], [44, 30.6], [47, 32.4], [49, 34.2], [50.4, 36], [52, 38.8], [54, 42],
 ]);
 /** Height of the ground on the way up the middle, without its unevenness. */
 export function wayHeightAt(z: number): number {
   return approach(-z) + 0.1;
 }
 /** Where rock starts to show, and where the wall proper begins. */
-export const SCRAMBLE = { from: 46, to: 64.3 } as const;
+export const SCRAMBLE = { from: 46, to: 50.4 } as const;
 
 /** To either side the mountain stands further back. */
 export function recede(x: number): number {
@@ -140,7 +141,7 @@ function steps(x: number, d: number): number {
 
 /** How far onto the scramble, 0..1: rock under the snow. */
 export function scrambleAt(x: number, d: number): number {
-  return smoothstep(SCRAMBLE.from - 1.5, SCRAMBLE.from + 7, d - recede(x) + 2.4 * n1(x * 0.23, d * 0.17));
+  return smoothstep(SCRAMBLE.from - 1.5, SCRAMBLE.from + 0.5, d - recede(x) + 1.6 * n1(x * 0.23, d * 0.17));
 }
 
 /** Height of the snow, and of the rock where it has come through. */
@@ -161,7 +162,7 @@ export function rockAt(x: number, z: number): number {
   const d = -z - recede(x);
   const on = scrambleAt(x, -z);
   if (on <= 0) return 0;
-  const joined = smoothstep(SCRAMBLE.from + 8, SCRAMBLE.to - 1, d) * smoothstep(-0.45, 0.05, fbm(n2, x * 0.3 + 5, d * 0.24, 3));
+  const joined = smoothstep(SCRAMBLE.from + 1.5, SCRAMBLE.to - 1, d) * smoothstep(-0.45, 0.05, fbm(n2, x * 0.3 + 5, d * 0.24, 3));
   return on * Math.max(rib(x, d), joined);
 }
 
@@ -169,7 +170,7 @@ export function rockAt(x: number, z: number): number {
 
 const WALL_Z = -WALL_BREAK.setback;
 /** Where the scramble runs into it. */
-const WALL_FOOT = 33.4;
+const WALL_FOOT = WALL_BREAK.rise + 19.4;
 
 /** How near the climbed wall: 1 around it, 0 clear of it. */
 const nearWall = (x: number) => smoothstep(11, 3.6, Math.abs(x));
