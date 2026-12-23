@@ -55,12 +55,15 @@ describe.each([800, 900, 1150, 2000])("the walk, in a window %i px high", (vh) =
     }
   });
 
+  /** The eye, but for leaning in to the work. */
+  const standing = ({ eye, leaning }: ReturnType<typeof j>) => eye.map((v, i) => v - leaning[i]);
+
   it("only ever moves the climber on, to the last belay and no further", () => {
     let prev = j(0);
     for (let i = 1; i <= 2000; i++) {
       const next = j(i / 2000);
       expect(next.trail).toBeGreaterThanOrEqual(prev.trail);
-      if (next.ground === prev.ground && next.ground !== "ridge") expect(next.eye[1], `at ${i / 2000}`).toBeGreaterThanOrEqual(prev.eye[1] - 0.02);
+      if (next.ground === prev.ground && next.ground !== "ridge") expect(standing(next)[1], `at ${i / 2000}`).toBeGreaterThanOrEqual(standing(prev)[1] - 0.02);
       prev = next;
     }
     expect(prev.trail).toBe(keyOf("last-belay"));
@@ -73,8 +76,18 @@ describe.each([800, 900, 1150, 2000])("the walk, in a window %i px high", (vh) =
       expect(Math.abs(j(leave).eye[1] - j(read).eye[1])).toBeLessThan(0.5);
     }
     for (const { id, from, to } of s.placements.filter((q) => q.id !== "last-belay" && q.id !== "simul-ridge")) {
-      const [a, b] = [j(from), j(to)];
-      expect(Math.hypot(...a.eye.map((v, i) => v - b.eye[i])), id).toBeLessThan(0.35);
+      const [a, b] = [standing(j(from)), standing(j(to))];
+      expect(Math.hypot(...a.map((v, i) => v - b[i])), id).toBeLessThan(0.35);
+    }
+  });
+
+  it("leans in at the stops only, and is upright to read", () => {
+    for (const { read, leave } of Object.values(s.cards)) for (const p of [read, leave]) expect(Math.hypot(...j(p).leaning)).toBe(0);
+    expect(Math.hypot(...j(s.lookUp[1]).leaning)).toBe(0);
+    // Slower than the climb itself.
+    for (let i = 1; i <= 4000; i++) {
+      const [a, b] = [j((i - 1) / 4000).leaning, j(i / 4000).leaning];
+      expect((Math.hypot(...a.map((v, k) => v - b[k])) * 4000) * layout.screen, `at ${i / 4000}`).toBeLessThan(8);
     }
   });
 
