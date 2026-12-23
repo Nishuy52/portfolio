@@ -195,11 +195,13 @@ export function iceNear(u0: number, v0: number, reach: number, away: readonly Ic
 }
 /** Turning it in takes most of the time: a crank goes round only so fast. */
 const { at: driving } = phasesOf<IceScrewPhase>([["approach", 1.2], ["start", 2.2], ["crank-open", 1.5], ["drive", 14], ["crank-fold", 0.8], ["release", 0.5]]);
+/** With less time for it, the hand still needs as long to go from the crank's knob to its hinge and away. */
+const { at: drivingSoon } = phasesOf<IceScrewPhase>([["approach", 1.6], ["start", 2.4], ["crank-open", 2.6], ["drive", 11], ["crank-fold", 1.6], ["release", 4]]);
 
 /** The longest screw with ice left behind it. */
 export const screwFor = ({ thickness }: IceSpot): string => [22, 19, 16, 13, 10].find((l) => l / 100 <= thickness - 0.015)?.toString() ?? "10";
 
-export function placeScrew(name: string, spot: IceSpot): Placed {
+export function placeScrew(name: string, spot: IceSpot, soon = false): Placed {
   const id = screwFor(spot), size = iceScrewSize(id);
   const z = spot.normal, x = vNorm(vCross([0, 1, 0], z)), y = vCross(z, x);
   // Turned down until the loop is on the ice, or on what stands proud of it.
@@ -211,7 +213,7 @@ export function placeScrew(name: string, spot: IceSpot): Placed {
     items: { [name]: { kind: "ice-screw", size: id } },
     strands: {},
     at: (t) => {
-      const f = iceScrewPlacement(size, along(ICE_SCREW_PHASES, driving(t)));
+      const f = iceScrewPlacement(size, along(ICE_SCREW_PHASES, (soon ? drivingSoon : driving)(t)));
       return { items: { [name]: { pose: frame.place(f.state), params: [f.state.crankOpen] } }, strands: {}, grips: frame.grips(f.grips) };
     },
     // The loop's bar lies across: a carabiner goes through it square to the ice.
@@ -300,7 +302,7 @@ export function hangDraw(name: string, kind: DrawKind, piece: Pick<Placed, "clip
     if (t >= 1) return p;
     // On its way there the hand keeps it off the rock.
     const f = frameAt(p, turn);
-    const deep = Math.max(0, ...[0, -0.03, -0.06, -0.09, -0.13].flatMap((y) => [-0.024, 0, 0.024].map((x) => 0.009 - room(f.point([x, y, 0])))));
+    const deep = Math.max(0, ...Array.from({ length: 12 }, (_, i) => 0.012 - 0.013 * i).flatMap((y) => [-0.024, -0.012, 0, 0.012, 0.024].map((x) => 0.009 - room(f.point([x, y, 0])))));
     return vAdd(p, vScale(out, deep * (1 - smoothstep(0.7, 1, t))));
   };
   const ends = kind === "alpine" ? { gate: "wire", color: "#D8A52E" } as const : null;

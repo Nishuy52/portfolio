@@ -203,8 +203,8 @@ export interface MunterState {
 }
 
 /** Rope taken in by one pull. */
-const PULL = 0.25;
-const PULLS = 4;
+const PULL = 0.24;
+const PULLS = 3;
 
 /**
  * One hand ties; the other holds the brake strand throughout. `right` is the

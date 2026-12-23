@@ -41,6 +41,8 @@ describe.each(DRAWS)("the draw at %s", (id) => {
 
   it("hangs down, and swings no further than it would", () => {
     for (let p = 0.56; p <= 1; p += 0.01) {
+      // Not out yet: a screw takes longer to place.
+      if (!stopOf(id).at(p).items.drawTop) continue;
       const { top, low } = look(p);
       expect((top[1] - low[1]) / vDist(top, low), `at ${p}`).toBeGreaterThan(Math.cos(0.75));
     }

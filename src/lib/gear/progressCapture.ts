@@ -218,6 +218,9 @@ export function pulleyHang(seat: Vec3 = hangerSeat(0)): { carabiner: Pose; pulle
   };
 }
 
+/** Where the clipping is, once the locker is in the pulley: a third of it is over. */
+export const clipping = (t: number, fitted: boolean): number => (fitted ? lerp(0.35, 1, t) : t);
+
 /**
  * Open the side plate with the cam held up, lay the rope in, close it, clip
  * locker and pulley to the bolt or sling, lock the gate, let the cam down on to the
@@ -226,8 +229,8 @@ export function pulleyHang(seat: Vec3 = hangerSeat(0)): { carabiner: Pose; pulle
  * The rope has to go in BEFORE the locker: the carabiner passes through both
  * plates, so once clipped the pulley cannot be opened, or come open.
  */
-export function pulleyPlacement(progress: number, opts: { rope?: number; threading?: Threading; run?: number; /** Where the locker bears: the hanger if left out, or the bottom of a sling. */ seat?: Vec3 } = {}): PlacementFrame<PulleyPhase, PulleyState> {
-  const { rope = 0.0095, threading = CORRECT_THREADING, run: distance = 0.6 } = opts;
+export function pulleyPlacement(progress: number, opts: { rope?: number; threading?: Threading; run?: number; /** Where the locker bears: the hanger if left out, or the bottom of a sling. */ seat?: Vec3; /** The locker is in the pulley already, as when both hung from the harness: clipping starts with it. */ fitted?: boolean } = {}): PlacementFrame<PulleyPhase, PulleyState> {
+  const { rope = 0.0095, threading = CORRECT_THREADING, run: distance = 0.6, fitted = false } = opts;
   const hang = pulleyHang(opts.seat);
   const check = checkThreading(threading);
   return timelineFrame<PulleyPhase, PulleyState>(PULLEY_PHASES, progress, (at) => {
@@ -235,7 +238,7 @@ export function pulleyPlacement(progress: number, opts: { rope?: number; threadi
     // Threaded the wrong way round the rope cannot run to the leader.
     const run = check.ok ? easeInOut(at("run")) * distance : 0;
     // The locker goes nose first through the hole in both plates, then the two together through the hanger, and hang.
-    const part = (from: number, to: number) => easeInOut(clamp((at("clip") - from) / (to - from)));
+    const part = (from: number, to: number) => easeInOut(clamp((clipping(at("clip"), fitted) - from) / (to - from)));
     const [on, drop, carry, through, settle] = [part(0, 0.25), part(0.25, 0.35), part(0.35, 0.65), part(0.65, 0.9), part(0.9, 1)];
     const aside = (x: number, y: number): Vec3 => [-0.07 * (1 - x), y, 0];
     const held: Vec3 = [0.02, -0.05, 0.13], atEye = aside(0, hang.toEye);
@@ -270,13 +273,13 @@ export function pulleyPlacement(progress: number, opts: { rope?: number; threadi
         run,
         threading: check,
       },
-      left: clipped ? null : grip(at3([0.012, 0.02, -PULLEY.gap / 2]), [-1, 0, 0], [0, 1, 0], "grip"),
+      left: clipped || fitted ? null : grip(at3([0.012, 0.02, -PULLEY.gap / 2]), [-1, 0, 0], [0, 1, 0], "grip"),
       right:
         release >= 1
           ? null
           : at("rope") > 0 && at("rope") < 1
             ? grip(at3(path[30]), [-1, 0, 0], [0, 0, -1], "grip")
-            : at("clip") > 0 && !clipped
+            : (at("clip") > 0 || fitted) && !clipped
               ? grip(carabiner.position, [-1, 0, 0], [0, 1, 0], "clip")
               : clipped
                 ? grip(at("lock") < 1 ? vAdd(carabiner.position, [0.024, 0.008, 0]) : at3([PULLEY.camPivot[0] + 0.012, PULLEY.camPivot[1], PULLEY.gap / 2]), [-1, 0, 0], [0, 1, 0], "grip")
