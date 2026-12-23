@@ -11,7 +11,7 @@
  * The jacket sleeve is a separate folded tube over the glove's wrist.
  *
  * Extra attributes for the style shader:
- *   aPen   vec4  pen noise at the sculpt position (style.ts penNoise); then
+ *   aPen   vec4  pen noise at the sculpt position (penNoise.ts); then
  *                1 palm, 2 finger, 3 thumb, 4 sleeve, negative on the left
  *   aLine  vec4  digits: across (m), distance from the tip (m, <= 0),
  *                towards the back (m); sleeve: angle 0..1, along (m), fold;
@@ -20,7 +20,7 @@
  */
 
 import { BufferAttribute, BufferGeometry, Quaternion, Vector3 } from "three";
-import { penNoise } from "./style";
+import { penNoise } from "./penNoise";
 import { unpackGlove } from "./gloveFormat";
 import { GLOVE } from "./gloveShape";
 import { orderForCache } from "./vertexOrder";

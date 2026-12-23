@@ -48,7 +48,7 @@ export interface Moment {
 }
 
 /** A climber leans further into a move than someone sitting at a table. */
-export const JOURNEY_ARM: ArmSpec = { ...DEFAULT_ARM, lean: 0.4 };
+export const JOURNEY_ARM: ArmSpec = { ...DEFAULT_ARM, shoulder: new Vector3(0.26, -0.66, -0.1), pole: new Vector3(0.3, -1.1, 0.05), lean: 0.6 };
 
 /** Where the elbow points in a swing: ahead, level with the shoulder. */
 const ELBOW_UP = new Vector3(0.2, 0.05, -1);
@@ -453,10 +453,7 @@ export function armFor(h: Pick<Held, "position" | "quaternion" | "pose" | "loose
   const frame = body.clone().slerp(view, h.loose);
   const back = frame.clone().invert();
   const position = h.position.clone().applyQuaternion(back);
-  // Reaching up, the shoulder opens: the arm goes past the head, not through it.
-  const up = ease(position.y, 0.15, 0.7);
-  const shoulder = JOURNEY_ARM.shoulder.clone().add(V(0.2 * up, 0, 0.1 * up));
-  const p = placeHand({ position, quaternion: back.multiply(h.quaternion) }, h.pose, side, { ...JOURNEY_ARM, shoulder, pole: JOURNEY_ARM.pole.clone().lerp(ELBOW_UP, h.raise ?? 0), lean: JOURNEY_ARM.lean + 0.15 * (h.yields ?? 0), yields: h.yields ?? 0 });
+  const p = placeHand({ position, quaternion: back.multiply(h.quaternion) }, h.pose, side, { ...JOURNEY_ARM, pole: JOURNEY_ARM.pole.clone().lerp(ELBOW_UP, h.raise ?? 0), lean: JOURNEY_ARM.lean + 0.15 * (h.yields ?? 0), yields: h.yields ?? 0 });
   for (const q of [p.wrist, p.arm.wrist, p.arm.elbow, p.arm.shoulder, p.body]) q.applyQuaternion(frame);
   for (const q of [p.hand, p.forearm]) q.premultiply(frame);
   return p;

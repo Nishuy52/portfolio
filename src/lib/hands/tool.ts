@@ -12,7 +12,7 @@
  */
 
 import { BufferAttribute, BufferGeometry, Matrix4, Quaternion, Vector3 } from "three";
-import { penNoise } from "./style";
+import { penNoise } from "./penNoise";
 import { orderForCache } from "./vertexOrder";
 import { HANDLE_SLANT } from "./poses";
 import type { Side } from "./skeleton";
