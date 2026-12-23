@@ -165,9 +165,13 @@ export interface FlakeState {
   masterPoint: Vec3 | null;
 }
 
+/** With so much of a strand left to tie it begins to settle, and has: before the knot's last crossing, where a free end would swing out. Metres. */
+const LAST = [0.16, 0.095] as const;
+
 /**
  * A strand of the knot when `f` of it has been tied: the finished line that
- * far, and `rest` more hanging from there as one side of a bight.
+ * far, and `rest` more hanging from there as one side of a bight. The last of
+ * it settles into its place.
  */
 export function partTied(path: readonly Vec3[], f: number, foot: Vec3, rest: number): Vec3[] {
   if (f >= 1) return [...path];
@@ -186,8 +190,10 @@ export function partTied(path: readonly Vec3[], f: number, foot: Vec3, rest: num
       const shut = smoothstep(rest - 0.02, rest, s);
       return [lerp(p[0], foot[0], shut * 0.8), p[1], lerp(p[2], foot[2], shut * 0.8)];
     });
-  const free = loose(secant((d) => polylineLength(loose(d)) - rest, 1, 1.05, 5));
-  return f > 0 ? pointsAt([...tied, ...free.slice(1)], Array.from({ length: n }, (_, i) => i / (n - 1))) : free;
+  const free = loose(Math.max(0, secant((d) => polylineLength(loose(d)) - rest, 1, 1.05, 5)));
+  if (f <= 0) return free;
+  const near = 1 - smoothstep(LAST[1], LAST[0], rest), done = pointsAt(path, Array.from({ length: n }, (_, i) => i / (n - 1)));
+  return pointsAt([...tied, ...free.slice(1)], Array.from({ length: n }, (_, i) => i / (n - 1))).map((p, i) => vLerp(p, done[i], near));
 }
 
 /**

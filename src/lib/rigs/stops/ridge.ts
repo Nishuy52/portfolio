@@ -42,7 +42,10 @@ export function slungHorn(): Stop {
   const hip = hipOf(eye, yaw);
   const side = vDot(vSub(hip, rock.pose.position), rock.turn([1, 0, 0])) >= 0 ? 1 : -1;
   const phase = phasesOf<CinchPhase | "bring" | "fetch" | "hook" | "rope">([["bring", 1.6], ["pass", 5], ["girth", 3.4], ["cinch", 2.4], ["fetch", 1.6], ["hook", 1.6], ["rope", 6]]);
-  const hitch = hornHitch(horn, SLING);
+  const hitch = hornHitch(horn, SLING, 0, (p) => {
+    const q = rock.point(p);
+    return getRidge().heightAt(q[0], q[2]) - rock.pose.position[1];
+  });
   if (!hitch) throw new Error("The sling does not go round the block");
   // The bar the carabiner hangs by.
   const { bar } = hitch(1).state;

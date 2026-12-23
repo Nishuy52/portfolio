@@ -1,8 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
-import { DEFAULT_FLAKE, FLAKE_PHASES, LARGE_FLAKE, cordGap, fitFlake, flakeHorn, flakePlacement } from "./flake";
+import { DEFAULT_FLAKE, FLAKE_PHASES, LARGE_FLAKE, cordGap, fitFlake, flakeHorn, flakePlacement, masterKnot, partTied } from "./flake";
 import { hornRock } from "./horn";
-import { DEG, vDist } from "./math";
+import { DEG, vDist, vLerp } from "./math";
 import { CORDELETTE_RADIUS as R } from "./sling";
+import { pointsAt } from "./taut";
 import { polylineLength } from "./tube";
 import type { Vec3 } from "./types";
 
@@ -87,6 +88,20 @@ describe("flake belay, being rigged", () => {
       const { knot } = flakePlacement(p).state;
       for (const [a, b] of [[0, 1], [2, 3]]) expect(vDist(knot[a].at(-1)!, knot[b].at(-1)!) * mm).toBeLessThan(20);
     }
+  });
+
+  it("ties the last of the knot without a flick of its ends", () => {
+    const { knot, inKnot } = masterKnot(), ends = (t: number) => {
+      const reached = knot.strands.map((path) => pointsAt(path, [t])[0]);
+      return knot.strands.map((path, k) => partTied(path, t, vLerp(reached[k], reached[k ^ 1], 0.5), (1 - t) * inKnot[k]).at(-1)!);
+    };
+    let last = ends(0.75), quickest = 0;
+    for (let t = 0.755; t < 1.0001; t += 0.005) {
+      const now = ends(Math.min(1, t));
+      quickest = Math.max(quickest, ...now.map((p, k) => vDist(p, last[k])));
+      last = now;
+    }
+    expect(quickest * mm).toBeLessThan(3);
   });
 
   it("plays the same both ways and survives being written out", () => {

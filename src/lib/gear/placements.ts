@@ -157,6 +157,17 @@ export interface IceScrewPlacementOptions {
    */
   tilt?: number;
   standoff?: number;
+  /** Cranked at one speed but for the first and last few turns, where there is little time for it. */
+  steady?: boolean;
+  /** Turns it is in the ice already when it begins: the hand only comes to the crank. */
+  bitten?: number;
+}
+
+/** From 0 to 1 at one speed, picked up and lost over this share of the way. */
+const RAMP = 0.08;
+function steadily(t: number): number {
+  const x = Math.min(t, 1 - t), y = x < RAMP ? (x * x) / (2 * RAMP * (1 - RAMP)) : (x - RAMP / 2) / (1 - RAMP);
+  return t < 0.5 ? y : 1 - y;
 }
 
 export interface IceScrewPlacementState extends Pose {
@@ -167,10 +178,11 @@ export interface IceScrewPlacementState extends Pose {
 }
 
 export function iceScrewPlacement(size: IceScrewSize, progress: number, opts: IceScrewPlacementOptions = {}): PlacementFrame<IceScrewPhase, IceScrewPlacementState> {
-  const { tilt = 0, standoff = 0.08 } = opts;
+  const { tilt = 0, steady = false, bitten } = opts, standoff = bitten === undefined ? (opts.standoff ?? 0.08) : 0;
   return timelineFrame(ICE_SCREW_PHASES, progress, (at) => {
-    const startShare = (ICE_SCREW_START_TURNS * ICE_SCREW.pitch) / size.length;
-    const drive = iceScrewDrive(size, startShare * easeInOut(at("start")) + (1 - startShare) * smoothstep(0, 1, at("drive")));
+    const startShare = ((bitten ?? ICE_SCREW_START_TURNS) * ICE_SCREW.pitch) / size.length;
+    const begun = bitten === undefined ? easeInOut(at("start")) : 1, turned = at("drive");
+    const drive = iceScrewDrive(size, startShare * begun + (1 - startShare) * (steady ? steadily(turned) : smoothstep(0, 1, turned)));
     const crankOpen = easeInOut(at("crank-open")) * (1 - easeInOut(at("crank-fold")));
     const axis: Quat = quatAxisAngle(X, tilt);
     const out: Vec3 = quatRotate(axis, Z);

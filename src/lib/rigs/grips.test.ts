@@ -1,10 +1,11 @@
 import { Quaternion, Vector3 } from "three";
 import { describe, expect, it, vi } from "vitest";
 import { carabinerBar } from "@/lib/gear/carabiner";
+import { ICE_SCREW } from "@/lib/gear/iceScrew";
 import { vDist } from "@/lib/gear/math";
 import type { Vec3 } from "@/lib/gear/types";
 import { fromGripPoint } from "@/lib/hands/grips";
-import { DEFAULT_ARM, placeHand, wristForGrip } from "@/lib/hands/ik";
+import { placeHand, wristForGrip } from "@/lib/hands/ik";
 import { getPose } from "@/lib/hands/poses";
 import { journeyAt } from "@/lib/scene/journey";
 import { inRock, steps } from "./checks";
@@ -12,12 +13,11 @@ import type { StopId } from "./contract";
 import { loadRig, sampleRig } from "./sample";
 import { STOPS } from "./stops";
 import { LAYOUT, RANGES, screensOf } from "./stops/eyes";
+import { ARM } from "./stops/palms";
 
 vi.setConfig({ testTimeout: 120_000 });
 
 const HANDS = ["left", "right"] as const;
-/** The arm as the hands have it in the journey. */
-const ARM = { ...DEFAULT_ARM, upperArm: 0.33, forearm: 0.3, pole: new Vector3(0.62, -0.5, 0.1) };
 /** Anyone leans a little further into a move than the arm alone allows for: the hands do the same on the way. */
 const LEAN = 0.1;
 /** Metres a hand may go, and degrees it may turn, for a hundredth of a screen of scroll. */
@@ -81,8 +81,8 @@ describe.each(RANGES)("hands at $id", ({ id, from, to }) => {
       for (const side of HANDS) {
         const [a, b] = [last[side], grips[side]];
         if (!a || !b) continue;
-        // Not held to it on a crank: a turn of the screw takes a few pixels of the page there, which is quicker than any hand.
-        const cranking = ["start", "drive", "release"].includes(b.phase ?? "") && b.pose === "grip";
+        // On a crank it is held to a limit of its own, below.
+        const cranking = b.phase === "drive";
         const d = vDist(a.position, b.position) * per, turn = (lie(a, side).angleTo(lie(b, side)) * per * 180) / Math.PI;
         if (d > (worst[side] ?? QUICKEST) && !cranking) [worst[side], fast[side]] = [d, `${d.toFixed(2)} m at ${p}, ${b.phase}`];
         if (turn > (worst[`${side} turn`] ?? SPIN)) [worst[`${side} turn`], fast[`${side} turn`]] = [turn, `${turn.toFixed(0)} degrees at ${p}`];
@@ -91,6 +91,29 @@ describe.each(RANGES)("hands at $id", ({ id, from, to }) => {
     }
     expect(fast).toEqual({});
   });
+});
+
+/** Metres the hand on the crank of an ice screw goes for a pixel of scroll. */
+const CRANK = 0.075;
+
+it.each([["p4-belay", "b"], ["p5-protection", "screw"]] as const)("cranks the screw at %s no faster than an arm goes, at every pixel, and it goes in as far as it turns", async (id, name) => {
+  await loadRig(id);
+  const N = Math.round(900 * screensOf(id)), stop = STOPS[id]!();
+  let worst = 0, turned = 0, deep = 0, off = 0, cranked = 0;
+  for (const p of steps(N)) {
+    const [a, b] = [sampleRig(id, Math.max(0, p - 1 / N)).grips.right, sampleRig(id, p).grips.right];
+    if (a?.phase !== "drive" || b?.phase !== "drive") continue;
+    cranked++;
+    worst = Math.max(worst, vDist(a.position, b.position));
+    const [was, is] = [p - 1 / N, p].map((q) => stop.at(q).items[name]!.pose);
+    turned += (2 * Math.acos(Math.min(1, Math.abs(was.orientation.reduce((s, v, i) => s + v * is.orientation[i], 0))))) / (2 * Math.PI);
+    deep += vDist(was.position, is.position);
+    off = Math.max(off, Math.abs(deep - turned * ICE_SCREW.pitch));
+  }
+  expect(cranked).toBeGreaterThan(100);
+  expect(worst).toBeLessThan(CRANK);
+  expect(turned).toBeGreaterThan(8);
+  expect(off).toBeLessThan(0.0005);
 });
 
 it("leaves the Munter in sight: from the moment it is tied, both hands are well below it", () => {
