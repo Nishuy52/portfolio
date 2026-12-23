@@ -32,8 +32,9 @@ function joint(a: P, b: P, bend: number): P {
   return [(a[0] + b[0]) / 2 - (dy / l) * bend, (a[1] + b[1]) / 2 + (dx / l) * bend];
 }
 
-/** Side view, walking with an axe in the leading hand; `phase` in strides. */
-export function walkPose(phase: number): Limb[] {
+/** Side view, walking; `phase` in strides. On snow with one axe, in the
+ *  leading hand; on the ridge it is on the pack with the other. */
+export function walkPose(phase: number, axe = true): Limb[] {
   const s = Math.sin(phase * Math.PI * 2);
   const c = Math.cos(phase * Math.PI * 2);
   const bob = 0.018 * Math.abs(c);
@@ -59,7 +60,7 @@ export function walkPose(phase: number): Limb[] {
     { from: f1, to: [f1[0] + 0.075, f1[1]], radius: [0.03, 0.025] },
     { from: neck, to: hand2, radius: [0.034, 0.024] },
     { from: neck, to: hand, radius: [0.036, 0.025] },
-    { from: [hand[0] - 0.05, hand[1] + 0.05], to: axeFoot, radius: [0.016, 0.012] },
+    axe ? { from: [hand[0] - 0.05, hand[1] + 0.05], to: axeFoot, radius: [0.016, 0.012] } : { from: hand, to: hand, radius: [0.012, 0.012] },
     { from: head, to: [head[0] + 0.012, head[1] + 0.02], radius: [0.082, 0.082] },
     { from: [head[0] + 0.085, head[1] + 0.015], to: [head[0] + 0.1, head[1] + 0.01], radius: [0.04, 0.034], lamp: true },
   ];

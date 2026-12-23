@@ -6,10 +6,10 @@
  * the rope stacked beside them. Stage metres (climberModel.ts).
  */
 
+import { hangRope } from "../rope/hang";
 import { LEADER_ROPE_END, ROPE_RADIUS, drawLoadedPack } from "./climberModel";
-import { type Kit, TONE, add, carabiner, finish, hanging, newKit, placed, spin, together, wire } from "./figureKit";
-import { type Vec3, lerp, lerp3, normalize3 } from "./math";
-import { hash01 } from "./noise";
+import { type Kit, TONE, add, carabiner, distance, finish, newKit, placed, spin, together, wire } from "./figureKit";
+import { type Vec3, lerp3, normalize3 } from "./math";
 import {
   BELAY_LOOP,
   CLIMBER_EYE,
@@ -28,6 +28,7 @@ import {
   rack,
 } from "./person";
 import type { Drawing } from "./scenery";
+import { heap } from "./tautRope";
 
 /** Where they stand (their eye), and how far they are turned from facing the
  *  wall towards the leader: left +, radians. */
@@ -72,26 +73,26 @@ export function belayerLamp(): Lamp {
   return { at: toStage(at), direction: spin(direction, BELAYER_TURN) };
 }
 
-/** The rope on the stage. `live` runs from the leader's knot past their left
- *  hip to the guide hand and into the device; `brake` out of the device,
- *  through the brake hand and down to the stack. */
-export function belayRopes(): { live: Vec3[]; brake: Vec3[] } {
-  const { device, guideHand, brakeHand } = BELAY;
+/** Slack given to the leader at the foot, metres. */
+const GIVEN = 0.16;
+
+/** From the leader's knot past their left hip to the guide hand and into the
+ *  device. */
+export function liveRope(knot: Vec3): Vec3[] {
+  const { device, guideHand } = BELAY;
   const top = add(device, [0, 0.022, 0]);
+  return [...hangRope(knot, guideHand, distance(knot, guideHand) + GIVEN, { points: 22, bend: 0.05 }), lerp3(guideHand, top, 0.5), top];
+}
+
+/** The rope on the stage. `live` runs from the leader's knot; `brake` out of
+ *  the device, through the brake hand and down to the stack. */
+export function belayRopes(): { live: Vec3[]; brake: Vec3[] } {
+  const { device, brakeHand } = BELAY;
   const under = add(device, [0, -0.022, 0]);
-  const sag = hanging(LEADER_ROPE_END, guideHand, 0.24, 8);
-  // Out of the knot it drops before it turns for the belayer.
-  sag[1] = lerp3(sag[1], add(LEADER_ROPE_END, [-0.05, -0.09, -0.03]), 0.6);
+  const top = stacked().at(-1)!;
   return {
-    live: [...sag, lerp3(guideHand, top, 0.5), top],
-    brake: [
-      under,
-      lerp3(under, brakeHand, 0.5),
-      brakeHand,
-      add(lerp3(brakeHand, [STACK[0], 0.3, STACK[2]], 0.5), [0.02, -0.06, 0]),
-      [STACK[0] - 0.06, 0.12, STACK[2] - 0.04],
-      [STACK[0] + 0.03, 0.07, STACK[2] + 0.08],
-    ],
+    live: liveRope(LEADER_ROPE_END),
+    brake: [under, lerp3(under, brakeHand, 0.5), ...hangRope(brakeHand, top, distance(brakeHand, top) + 0.12, { points: 22, ground: () => 0.05 })],
   };
 }
 
@@ -108,25 +109,15 @@ function drawDevice(kit: Kit): void {
   wire(kit, [[0, 0.022, 0], [0, 0.013, 0.026], [0, 0, 0.034], [0, -0.013, 0.026], [0, -0.022, 0]].map((p) => add(DEVICE, p as Vec3)), ROPE_RADIUS, TONE.rope, { per: 3 });
 }
 
-/** Rope stacked for the lead: laid down in loose loops, one on another, the
+/** Rope stacked for the lead: let fall in loose loops, one on another, the
  *  leader's end on top. */
+let stack: Vec3[] | undefined;
+const stacked = () => (stack ??= heap(STACK, 9, 0.24, 919, () => 0));
 function drawStack(kit: Kit): void {
-  const LOOPS = 13;
-  const h = (i: number, k: number) => hash01(i, k, 919);
-  const pts: Vec3[] = [];
-  for (let i = 0; i < LOOPS; i++) {
-    const up = i / (LOOPS - 1);
-    const reach = lerp(0.2, 0.13, up);
-    const [cx, cz] = [(h(i, 1) - 0.5) * 0.1, (h(i, 2) - 0.5) * 0.09];
-    const [rx, rz] = [reach * (0.75 + 0.5 * h(i, 3)), reach * (0.6 + 0.45 * h(i, 4))];
-    for (let k = 0; k < 7; k++) {
-      const a = (k / 7) * Math.PI * 2 * (i % 2 ? -1 : 1) + h(i, 5);
-      pts.push([STACK[0] + cx + rx * Math.cos(a), 0.008 + 0.075 * up + 0.016 * h(i * 7 + k, 6), STACK[2] + cz + rz * Math.sin(a)]);
-    }
-  }
-  // The tail, tied in a stopper knot, lies outside the pile.
-  pts.unshift([STACK[0] + 0.33, 0.008, STACK[2] + 0.1], [STACK[0] + 0.27, 0.008, STACK[2] + 0.02]);
-  wire(kit, pts, ROPE_RADIUS, TONE.rope, { per: 4, around: 5 });
+  // The tail lies outside the pile.
+  const [first] = stacked();
+  const tail = add(STACK, [0.36, 0.008, 0.1]);
+  wire(kit, [...hangRope(tail, first, distance(tail, first) + 0.09, { points: 10, ground: () => 0.002 }).slice(0, -1), ...stacked()], ROPE_RADIUS, TONE.rope, { per: 1, around: 5 });
 }
 
 /** The belayer, the rope to the leader and the stack: one drawing, stage
@@ -145,8 +136,8 @@ export function drawBelayer(): Drawing {
   drawDevice(kit);
   const ropes = newKit();
   const { live, brake } = belayRopes();
-  wire(ropes, live, ROPE_RADIUS, TONE.rope, { per: 5 });
-  wire(ropes, brake, ROPE_RADIUS, TONE.rope, { per: 5 });
+  wire(ropes, live, ROPE_RADIUS, TONE.rope, { per: 2 });
+  wire(ropes, brake, ROPE_RADIUS, TONE.rope, { per: 2 });
   drawStack(ropes);
   return together([placed(finish(kit), BELAYER_AT, BELAYER_TURN), finish(ropes)]);
 }
