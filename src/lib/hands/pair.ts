@@ -50,6 +50,7 @@ interface Live {
   wrist: Vector3;
   forearm: Quaternion;
   hand: Quaternion;
+  shoulder: Vector3;
   pose: PoseSample;
   shown: boolean;
 }
@@ -76,7 +77,7 @@ export function createHandPair(quality: HandQuality = "full"): HandPair {
     };
     carry("tool");
     object.add(rig.object, tool);
-    const live: Live = { wrist: new Vector3(), forearm: new Quaternion(), hand: new Quaternion(), pose: clonePose(getPose("rest")), shown: false };
+    const live: Live = { wrist: new Vector3(), forearm: new Quaternion(), hand: new Quaternion(), shoulder: new Vector3(), pose: clonePose(getPose("rest")), shown: false };
     return { rig, tool, carry, live };
   };
   const hands = { left: make("left"), right: make("right") };
@@ -126,11 +127,13 @@ export function createHandPair(quality: HandQuality = "full"): HandPair {
           live.wrist.copy(want.wrist);
           live.forearm.copy(want.forearm);
           live.hand.copy(want.hand);
+          live.shoulder.copy(want.body);
           blendPoses(pose, pose, 0, live.pose);
         } else {
           live.wrist.lerp(want.wrist, k);
           live.forearm.slerp(want.forearm, k);
           live.hand.slerp(want.hand, k);
+          live.shoulder.lerp(want.body, k);
           blendPoses(live.pose, pose, k, live.pose);
           const off = live.wrist.distanceTo(want.wrist) + live.hand.angleTo(want.hand) * 0.1 + live.pose.rotations.indexPip.angleTo(pose.rotations.indexPip) * 0.01 + live.pose.rotations.middleMcp.angleTo(pose.rotations.middleMcp) * 0.01;
           moving ||= off > 2e-4;

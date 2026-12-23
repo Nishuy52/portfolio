@@ -4,11 +4,11 @@
  *
  *   rig.object            add to a camera-relative group (rig space)
  *   rig.setPose(sample)   joint rotations (right-hand data, mirrored here)
- *   rig.place(p)          wrist position, forearm and palm orientation
+ *   rig.place(p)          wrist, forearm and palm, and the shoulder the sleeve runs to
  */
 
-import { Bone, type BufferGeometry, Group, Quaternion, Skeleton, SkinnedMesh } from "three";
-import { HALF_JOINTS, type HandQuality, buildHandGeometry, halfWay, sculptRotations } from "./geometry";
+import { Bone, type BufferGeometry, Group, Quaternion, Skeleton, SkinnedMesh, Vector3 } from "three";
+import { ELBOW_AT, ELBOW_BONES, HALF_JOINTS, type HandQuality, buildHandGeometry, halfWay, sculptRotations } from "./geometry";
 import type { HandPlacement } from "./ik";
 import type { PoseSample } from "./poses";
 import { BONES, type BoneName, JOINTS, type JointRotations, type Side, mirrorQuaternion } from "./skeleton";
@@ -21,8 +21,9 @@ export interface HandRig {
   bones: Record<BoneName, Bone>;
   materials: HandMaterials;
   setPose(pose: Pick<PoseSample, "rotations">): void;
-  /** Wrist position, forearm and palm (hand-frame) orientations, rig space. */
-  place(p: Pick<HandPlacement, "wrist" | "forearm" | "hand">): void;
+  /** Wrist position, forearm and palm (hand-frame) orientations and the
+   *  shoulder, rig space. */
+  place(p: Pick<HandPlacement, "wrist" | "forearm" | "hand"> & { shoulder: Vector3 }): void;
   dispose(): void;
 }
 
@@ -58,6 +59,18 @@ export function createHandRig(side: Side, quality: HandQuality = "full", materia
     list.push(b);
     return b;
   });
+
+  // The sleeve bends at the elbow in two halves, like the knuckles.
+  const [elbowHalf, upperArm] = ELBOW_BONES.map((name) => {
+    const b = new Bone();
+    b.name = name;
+    b.position.set(0, -ELBOW_AT, 0);
+    bones.forearm.add(b);
+    list.push(b);
+    return b;
+  });
+  const up = new Vector3(0, 1, 0);
+  const along = new Vector3();
 
   const tmp = new Quaternion();
   const inv = new Quaternion();
@@ -96,10 +109,14 @@ export function createHandRig(side: Side, quality: HandQuality = "full", materia
     setPose(pose) {
       setRotations(pose.rotations);
     },
-    place({ wrist, forearm, hand }) {
+    place({ wrist, forearm, hand, shoulder }) {
       bones.forearm.position.copy(wrist);
       bones.forearm.quaternion.copy(forearm);
       bones.wrist.quaternion.copy(inv.copy(forearm).invert()).multiply(hand);
+      // From the shoulder to the elbow, as the forearm sees it.
+      along.copy(wrist).sub(shoulder).applyQuaternion(inv).addScaledVector(up, -ELBOW_AT).normalize();
+      upperArm.quaternion.setFromUnitVectors(up, along);
+      halfWay(upperArm.quaternion, elbowHalf.quaternion);
     },
     dispose() {
       geometry.dispose();

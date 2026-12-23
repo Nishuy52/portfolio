@@ -48,6 +48,12 @@ export const HALF_JOINTS: readonly JointName[] = ["thumbCmc", "thumbMcp", "thumb
 /** Skin index of a joint's half-way bone (they follow the real bones). */
 export const halfIndex = (j: JointName) => BONES.length + HALF_JOINTS.indexOf(j);
 
+/** Two more bones carry the sleeve round the elbow: half the bend, then all of it. */
+export const ELBOW_BONES = ["elbowHalf", "upperArm"] as const;
+const ELBOW_HALF = BONES.length + HALF_JOINTS.length;
+/** Wrist to elbow along the sleeve, as DEFAULT_ARM has it. */
+export const ELBOW_AT = 0.27;
+
 const SCULPT_ANGLES: Partial<Record<JointName, number>> = { indexMcp: 7, middleMcp: 1.5, ringMcp: -5, littleMcp: -11 };
 
 /** Joint rotations of the pose the glove is sculpted and bound in. */
@@ -362,7 +368,19 @@ function gloveMesh(quality: HandQuality): Mesh {
 
 /** Where the jacket cuff ends, below the wrist joint. */
 export const SLEEVE_HEM = 0.036;
-export const SLEEVE_LENGTH = 0.3;
+/** The sleeve runs past the elbow and the shoulder, so its open end is never in view. */
+export const SLEEVE_LENGTH = 1;
+const TO_ELBOW = ELBOW_AT - SLEEVE_HEM;
+
+/** Which bones a ring of the sleeve follows: forearm, half-way, upper arm. */
+function sleeveSkin(s: number): [number[], number[]] {
+  const t = (s - TO_ELBOW) / 0.05; // -1 before the elbow, 1 after it
+  if (t <= -1) return [[BONE_INDEX.forearm, 0, 0, 0], [1, 0, 0, 0]];
+  if (t >= 1) return [[ELBOW_HALF + 1, 0, 0, 0], [1, 0, 0, 0]];
+  return t < 0
+    ? [[BONE_INDEX.forearm, ELBOW_HALF, 0, 0], [-t, 1 + t, 0, 0]]
+    : [[ELBOW_HALF, ELBOW_HALF + 1, 0, 0], [1 - t, t, 0, 0]];
+}
 
 /** Folds gathered at the cuff and easing towards the elbow, -1..1. */
 function sleeveFold(theta: number, s: number): number {
@@ -372,9 +390,9 @@ function sleeveFold(theta: number, s: number): number {
 }
 
 function sleeveMesh(m: Mesh, quality: HandQuality) {
-  const [R, S] = quality === "full" ? [26, 24] : [18, 16];
+  const [R, S] = quality === "full" ? [24, 22] : [18, 16];
   const point = (theta: number, s: number, inset = 0) => {
-    const open = smooth(0, 0.3, s);
+    const open = smooth(0, 0.3, s) + 0.5 * smooth(0.3, 0.5, s);
     const gather = 1 - 0.1 * Math.exp(-(((s - 0.035) / 0.012) ** 2)); // the cuff tab draws it in
     const bump = quality === "full" ? 0.0032 * sleeveFold(theta, s) : 0;
     const rx = (0.0415 + 0.013 * open) * gather + bump - inset;
@@ -384,8 +402,11 @@ function sleeveMesh(m: Mesh, quality: HandQuality) {
   const first = m.pos.length / 3;
   // Rows: from inside the hem, round its edge, then up the arm.
   const rows: { s: number; inset: number }[] = [{ s: 0.02, inset: 0.006 }, { s: 0.0008, inset: 0.0045 }];
-  for (let i = 0; i <= S; i++) rows.push({ s: SLEEVE_LENGTH * (i / S) ** 1.25, inset: 0 });
-  for (const { s, inset } of rows)
+  for (let i = 0; i <= S; i++) rows.push({ s: 0.3 * (i / S) ** 1.25, inset: 0 });
+  const U = quality === "full" ? 8 : 6;
+  for (let i = 1; i <= U; i++) rows.push({ s: 0.3 + (SLEEVE_LENGTH - 0.3) * (i / U) ** 1.8, inset: 0 });
+  for (const { s, inset } of rows) {
+    const skin = sleeveSkin(s);
     for (let j = 0; j <= R; j++) {
       const th = (j / R) * Math.PI * 2;
       const p = point(th, s, inset);
@@ -401,9 +422,10 @@ function sleeveMesh(m: Mesh, quality: HandQuality) {
       m.part.push(PART.sleeve);
       m.line.push(j / R, s, sleeveFold(th, s));
       m.joint.push(1);
-      m.skinIndex.push(BONE_INDEX.forearm, 0, 0, 0);
-      m.skinWeight.push(1, 0, 0, 0);
+      m.skinIndex.push(...skin[0]);
+      m.skinWeight.push(...skin[1]);
     }
+  }
   const w = R + 1;
   for (let i = 0; i < rows.length - 1; i++)
     for (let j = 0; j < R; j++) {
