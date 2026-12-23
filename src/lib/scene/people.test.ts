@@ -189,7 +189,9 @@ describe("the second on the ridge", () => {
       expect(distance(rope.at(-1)!, hitch)).toBeLessThan(1e-6);
       const hips = add(legs[0][0], [legs[1][0][0] - legs[0][0][0], legs[1][0][1] - legs[0][0][1], legs[1][0][2] - legs[0][0][2]], 0.5);
       expect(distance(tieIn, hips)).toBeLessThan(0.3);
-      expect(lengthOf(rope) / distance(tieIn, hitch)).toBeLessThan(1.09);
+      // Against the same rope pulled tight over the crest.
+      expect(lengthOf(rope) / lengthOf(SECOND_PATH.rope(tieIn, hitch, rope.length - 1, 0))).toBeLessThan(1.02);
+      expect(lengthOf(rope) / distance(tieIn, hitch)).toBeLessThan(1.15);
     }
   });
 

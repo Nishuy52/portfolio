@@ -67,7 +67,8 @@ export function ClimberCloseUp({ ref, draftsman, uniforms, outlinePx }: { ref: R
   useImperativeHandle(ref, () => ({
     show(pose, as) {
       const root = group.current!;
-      root.visible = pose.climber > 0;
+      // At the belay their arm would swing across the view from inside.
+      root.visible = pose.climber > 0 && (as === "reach" || pose.wide);
       // At the foot they are drawn where they stand (lib/scene/party).
       if (as === "belay") root.position.set(...pose.climberAt);
       else root.position.set(0, 0, 0);

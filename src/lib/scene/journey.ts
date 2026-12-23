@@ -461,7 +461,7 @@ export function journeyAt(progress: number, layout: RouteLayout): Journey {
     turn: facing,
     aside: onRidge ? aside(p) : 0,
     work: onRidge ? work(p) : 0,
-    second: p > s.lookUp[1] ? lerp(SECOND_WAY.from, SECOND_WAY.to, smoothstep(0, 0.92, progressIn(...s.pullOut, p))) : null,
+    second: p > s.lookUp[1] ? lerp(SECOND_WAY.from, SECOND_WAY.to, smoothstep(0, 0.78, progressIn(...s.pullOut, p))) : null,
     ground,
   };
 }
