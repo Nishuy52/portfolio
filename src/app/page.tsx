@@ -16,7 +16,7 @@ import {
   getStillClimbing,
 } from "@/lib/content";
 import { CARD_SIDE } from "@/lib/scene/journey";
-import { protectsAfter } from "@/lib/scene/placements";
+import { isStop } from "@/lib/scene/placements";
 import styles from "./page.module.css";
 
 /**
@@ -228,7 +228,7 @@ export default function Home() {
                     className={styles.leadItem}
                     data-way-item="ridge"
                     data-compact={e.detail ? undefined : ""}
-                    data-protects={protectsAfter(i, lead.entries.length) ? "" : undefined}
+                    data-stop={isStop(i) ? "" : undefined}
                   >
                     <div className={styles.wayCard}>
                       <h3 className={styles.leadRole}>
@@ -251,35 +251,38 @@ export default function Home() {
           aria-labelledby="still-climbing-title"
           data-segment="still-climbing"
         >
-          <div className={styles.panel} data-card>
-            <Topo seed="still-climbing" />
-            <div className={styles.anchorSlot} data-anchor-slot="last-belay" aria-hidden="true" />
-            <div className={styles.panelBody}>
-              <h2 id="still-climbing-title">{ending.title}</h2>
-              <p className={styles.summary}>{ending.closing}</p>
-              <ul className={`${styles.contactLinks} mono`}>
-                <li>
-                  <Email user={contact.emailUser} domain={contact.emailDomain} />
-                </li>
-                <li>
-                  <a href={contact.linkedin} target="_blank" rel="noopener">
-                    LinkedIn<span aria-hidden="true"> ↗</span>
-                  </a>
-                </li>
-                <li>
-                  <a href={contact.github} target="_blank" rel="noopener">
-                    GitHub<span aria-hidden="true"> ↗</span>
-                  </a>
-                </li>
-                <li>
-                  <a href="/cv.pdf">CV (PDF)</a>
-                </li>
-              </ul>
-              <p className={styles.actions}>
-                <Link href="/basecamp" className={styles.caseLink}>
-                  Enter basecamp<span aria-hidden="true"> →</span>
-                </Link>
-              </p>
+          {/* In the walk the card stays while the view pulls out. */}
+          <div className={styles.stay}>
+            <div className={styles.panel} data-stay>
+              <Topo seed="still-climbing" />
+              <div className={styles.anchorSlot} data-anchor-slot="last-belay" aria-hidden="true" />
+              <div className={styles.panelBody}>
+                <h2 id="still-climbing-title">{ending.title}</h2>
+                <p className={styles.summary}>{ending.closing}</p>
+                <ul className={`${styles.contactLinks} mono`}>
+                  <li>
+                    <Email user={contact.emailUser} domain={contact.emailDomain} />
+                  </li>
+                  <li>
+                    <a href={contact.linkedin} target="_blank" rel="noopener">
+                      LinkedIn<span aria-hidden="true"> ↗</span>
+                    </a>
+                  </li>
+                  <li>
+                    <a href={contact.github} target="_blank" rel="noopener">
+                      GitHub<span aria-hidden="true"> ↗</span>
+                    </a>
+                  </li>
+                  <li>
+                    <a href="/cv.pdf">CV (PDF)</a>
+                  </li>
+                </ul>
+                <p className={styles.actions}>
+                  <Link href="/basecamp" className={styles.caseLink}>
+                    Enter basecamp<span aria-hidden="true"> →</span>
+                  </Link>
+                </p>
+              </div>
             </div>
           </div>
         </section>

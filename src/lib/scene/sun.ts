@@ -63,21 +63,23 @@ function slerp(a: Vec3, b: Vec3, t: number): Vec3 {
   return [0, 1, 2].map((i) => (a[i] * Math.sin((1 - t) * angle) + b[i] * Math.sin(t * angle)) / s) as Vec3;
 }
 
-/** The sun at `tod`, rising `bearing` degrees left of -z; `wide` for the view
+/** The sun at `tod`, rising `bearing` degrees left of -z and
+ *  standing at `dayBearing` by day; `wide` for the view
  *  of the whole mountain. */
-export function sunAt(tod: number, bearing: number, wide = false): Sun {
+export function sunAt(tod: number, bearing: number, dayBearing: number, wide = false): Sun {
   const up = elevation(tod);
   const over = clamp01((tod - OVER_TOP) / (1 - OVER_TOP));
   const from = (b: number) => (over > 0 ? slerp(towards(b, elevation(OVER_TOP)), NOON, over ** 1.1) : towards(b, up));
-  const disc = from(bearing);
-  const lit = wide ? from(WIDE_LIGHT) : disc;
+  // The light climbs over to the front; the disc stays where it can be seen.
+  const disc = towards(lerp(bearing, dayBearing, smoothstep(0.4, 0.66, tod)), up);
+  const lit = from(wide ? WIDE_LIGHT : bearing);
   // Before dawn the moon lights the snow; the coming light takes over.
   const dawn = smoothstep(0.12, 0.2, tod);
   return {
     disc,
     direction: dawn >= 1 ? lit : normalize3([0, 1, 2].map((i) => lerp(MOON[i], lit[i], dawn)) as Vec3),
     elevation: Math.asin(disc[1]),
-    discStrength: smoothstep(-2.6, -1.2, up) * (1 - smoothstep(0.52, 0.66, tod)),
+    discStrength: smoothstep(-2.6, -1.2, up),
     discSize: wide ? 0.027 : 0.04,
   };
 }
@@ -90,6 +92,14 @@ export function wideSunrise(width: number, across: number, shift: number): numbe
   const margin = Math.max(64, ((width - 1152) / 2 + 24) / 2);
   const x = width < 900 ? -0.5 : (2 * margin) / width - 1;
   return Math.atan((shift - x) * across) / DEG - 1;
+}
+
+/** Bearing of the sun by day, the same for every view: it then stands left of
+ *  the mountain at the end of the page, 28% across the frame. `turned`: how
+ *  far right of -z that view looks, degrees. */
+export function daySun(width: number, across: number, shift: number, turned: number): number {
+  const x = width < 900 ? -0.6 : -0.44;
+  return Math.atan((shift - x) * across) / DEG + turned;
 }
 
 /**

@@ -2,7 +2,7 @@
  * The climber's trail on the wide mountain (SPEC §13): from the valley to
  * the foot of the south face, up the lower face to the glacier shelf, across
  * it, up the ice face onto the east ridge, along the ridge to the last belay
- * about three-quarters of the way up, where the page ends, and on (dashed, not yet climbed) to the summit.
+ * most of the way up, where the page ends, and on (dashed, not yet climbed) to the summit.
  *
  * Positions along the trail are given in "key space": the integer k is the
  * k-th KEY_WAYPOINT, and the fraction between two keys is arc length along
@@ -32,9 +32,10 @@ export function keyOf(id: KeyWaypoint): number {
   return KEY_WAYPOINTS.indexOf(id);
 }
 
-/** Where the page ends: about three-quarters of the way up (fraction of
- *  PEAK_HEIGHT). The trail goes on to the summit; the climber does not. */
-export const THREE_QUARTERS_ALTITUDE = 0.76;
+/** Where the page ends: on the ridge, under four-fifths of the way up
+ *  (fraction of PEAK_HEIGHT). The trail goes on to the summit; the climber
+ *  does not. */
+export const BELAY_ALTITUDE = 0.79;
 
 /**
  * Off the mountain a waypoint is a fixed (x, z). On the face it is (x,
@@ -64,11 +65,12 @@ const WAYPOINTS: readonly Waypoint[] = [
   { key: "glacier-out", x: 37, z: 42 },
   { key: "ice", x: 37, altitude: 0.55 },
   { x: 37, altitude: 0.61 },
+  // Higher than the ground gets there: along the very crest.
   { key: "ridge", x: 38, altitude: 0.725 },
-  { key: "last-belay", x: 24, altitude: THREE_QUARTERS_ALTITUDE },
-  { x: 17, altitude: 0.81 },
-  { x: 11, altitude: 0.86 },
-  { x: 5, altitude: 0.93 },
+  { key: "last-belay", x: 24, altitude: BELAY_ALTITUDE + 0.02 },
+  { x: 17, altitude: 0.87 },
+  { x: 11, altitude: 0.9 },
+  { x: 5, altitude: 0.96 },
   { key: "summit", x: 0, altitude: 1 },
 ];
 

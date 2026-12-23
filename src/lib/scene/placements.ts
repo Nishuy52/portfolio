@@ -6,8 +6,9 @@
  */
 
 import { BOLT_AT, type Face, type FaceFeature } from "./face";
-import { BELAY_AT, CREST_Y, crestRise, crestX, toRidge } from "./massif";
-import { type Ridge, type RidgeFeature, createRidge } from "./ridge";
+import { type Vec3, lerp, smoothstep } from "./math";
+import { BELAY_AT, CREST_Y, RIDGE_HEADING, crestRise, crestX, fromRidge, toRidge } from "./massif";
+import { type Ridge, type RidgeFeature, createRidge, ridgeHeight } from "./ridge";
 
 export type PlacementKind = "protection" | "progress-capture" | "belay";
 export type Piece = "nut" | "cam" | "hex" | "tricam" | "ice-screw" | "sling" | "bolt" | "progress-capture";
@@ -58,10 +59,16 @@ export function wallFeatures(face: Face, id: WallSiteId): FaceFeature[] {
 
 /* ---------- along the ridge ---------- */
 
-/** After which of `n` cards the climber stops to protect: every other one,
- *  and never after the last, where the belay is. */
-export function protectsAfter(i: number, n: number): boolean {
-  return i % 2 === 0 && i < n - 1;
+/** Which of the "On lead" cards are read at a stop, while the climber places
+ *  a piece beside them; the others are walked past. Every other one: change
+ *  it here for more or fewer. */
+export function isStop(i: number): boolean {
+  return i % 2 === 0;
+}
+/** The side of the view each card is on, -1 left. At a stop the work is on
+ *  the other, and those take turns. */
+export function leadSide(i: number): 1 | -1 {
+  return ([1, -1, -1, 1] as const)[i % 4];
 }
 
 export interface RidgeSite {
@@ -69,28 +76,31 @@ export interface RidgeSite {
   id: "simul-ridge" | `ridge-placement-${number}`;
   suits: readonly Piece[];
   feature: RidgeFeature;
+  /** Which "On lead" card is read here, and its side of the view; the work is
+   *  on the other side. */
+  card?: { index: number; side: 1 | -1 };
   /** Distance along the ridge of the eye. */
   eyeAt: number;
 }
 export interface RidgePlan {
   /** Distance from the eye to a card being read. */
   reading: number;
-  /** For each card, where the climber reads it from; along the ridge. */
+  /** For each card, where the climber reads it from; along the ridge. At a
+   *  stop that is where the piece is placed from. */
   stands: readonly number[];
   /** The progress capture, before the first card. */
   capture: RidgeSite;
   sites: readonly RidgeSite[];
 }
 
-/** Along the ridge, the cards start here and the belay is there. */
-const CARDS_FROM = 2.5;
+/** Along the ridge, the first and last card are read about here, and the
+ *  belay is there. */
+const CARDS = { from: 5.7, to: 19 } as const;
 export const BELAY_STAND = BELAY_AT;
 /** The eye is this far short of what it works on, and this high over the
  *  crest, leaning out to within `side` of it: crouching, within arm's
  *  reach. */
-const WORK = { back: 0.5, eye: 0.98, side: 0.55 } as const;
-/** Room along the ridge, in reading distances. */
-const ROOM = { first: 0.55, plain: 0.8, protect: 1.3, last: 0.8 } as const;
+const WORK = { back: 0.62, eye: 1.12, side: 0.6 } as const;
 
 let ridge: Ridge | undefined;
 /** The generated ridge, shared by everything that touches it. */
@@ -100,38 +110,32 @@ export function getRidge(): Ridge {
 
 const plans = new Map<number, RidgePlan>();
 /** Where on the ridge each of `n` cards is read, and what is protected
- *  between them: horns and cracks in turn. */
+ *  at the stops: horns and cracks in turn. */
 export function ridgePlan(n: number): RidgePlan {
   const known = plans.get(n);
   if (known) return known;
-  let room: number = ROOM.first + ROOM.last;
-  for (let i = 0; i < n - 1; i++) room += protectsAfter(i, n) ? ROOM.protect : ROOM.plain;
-  const reading = Math.min(3.1, (BELAY_STAND - CARDS_FROM) / room);
   const { horns, cracks } = getRidge();
-  const stands: number[] = [];
-  const sites: RidgeSite[] = [];
   const reach = (f: RidgeFeature) => -toRidge(f.position)[2] - WORK.back;
   const boulder = horns.find((h) => h.id === "ridge-horn-0")!;
-  const capture: RidgeSite = { id: "simul-ridge", suits: ["sling", "progress-capture"], feature: boulder, eyeAt: reach(boulder) - 0.55 };
-  let at = CARDS_FROM + ROOM.first * reading;
+  const capture: RidgeSite = { id: "simul-ridge", suits: ["sling", "progress-capture"], feature: boulder, eyeAt: reach(boulder) - 0.45 };
+  const spacing = n > 1 ? (CARDS.to - CARDS.from) / (n - 1) : 5;
+  const reading = Math.min(2.8, 0.62 * spacing);
+  const stands: number[] = [];
+  const sites: RidgeSite[] = [];
   for (let i = 0; i < n; i++) {
-    stands.push(at);
-    if (!protectsAfter(i, n)) {
-      at += ROOM.plain * reading;
+    const at = CARDS.from + i * spacing;
+    if (!isStop(i)) {
+      stands.push(at);
       continue;
     }
-    // Clear of the card behind, and well short of the next.
-    const eye = at + ROOM.protect * reading * 0.52;
-    const miss = (f: RidgeFeature) => {
-      const off = reach(f) - eye;
-      const small = f.kind === "horn" ? Math.max(0, 0.3 - f.width) * 4 : 0;
-      return Math.abs(off) + small;
-    };
-    const wanted: RidgeFeature[] = sites.length % 2 ? cracks.filter((c) => c.id.startsWith("ridge") && c.id.endsWith("@0.4")) : horns.filter((h) => h !== boulder);
+    // The nearest good one: horns that are big enough, and cracks a hand's
+    // width up.
+    const miss = (f: RidgeFeature) => Math.abs(reach(f) - at);
+    const wanted: RidgeFeature[] = sites.length % 2 ? cracks.filter((c) => c.id.endsWith("@0.8")) : horns.filter((h) => h !== boulder && h.width > 0.4);
     const feature = wanted.reduce((a, b) => (miss(b) < miss(a) ? b : a));
-    const eyeAt = Math.min(Math.max(reach(feature), eye - 0.18 * reading), eye + 0.18 * reading);
-    sites.push({ id: `ridge-placement-${sites.length + 1}`, suits: feature.kind === "horn" ? ["sling"] : ["width" in feature && feature.width > 0.04 ? "cam" : "nut"], feature, eyeAt });
-    at += ROOM.protect * reading;
+    const eyeAt = reach(feature);
+    stands.push(eyeAt);
+    sites.push({ id: `ridge-placement-${sites.length + 1}`, suits: feature.kind === "horn" ? ["sling"] : ["width" in feature && feature.width > 0.034 ? "cam" : "nut"], feature, card: { index: i, side: leadSide(i) }, eyeAt });
   }
   const made = { reading, stands, capture, sites };
   plans.set(n, made);
@@ -144,7 +148,7 @@ export function gazeAt(site: RidgeSite): { aside: number; pitch: number; eye: nu
   const [x, y, z] = toRidge(site.feature.position);
   // The capture is seen standing, beside the heading of the section.
   const standing = site.id === "simul-ridge";
-  const eye = standing ? 1.45 : WORK.eye;
+  const eye = standing ? 1.35 : WORK.eye;
   const off = x - crestX(site.eyeAt);
   const lean = Math.sign(off) * Math.max(0, Math.abs(off) - (standing ? 1 : WORK.side));
   const dx = off - lean;
@@ -165,4 +169,48 @@ export function siteFeatures(id: WallSiteId | RidgeSite["id"] | "last-belay", fa
   if (id in WALL_SITES) return wallFeatures(face, id as WallSiteId);
   const { capture, sites } = ridgePlan(cards);
   return [capture, ...sites].filter((s) => s.id === id).map((s) => s.feature);
+}
+
+/* ---------- the second ---------- */
+
+/** The second climbs the last of the ridge while the view pulls back from
+ *  the leader: from and to, along the ridge. */
+export const SECOND_WAY = { from: BELAY_AT - 6.5, to: BELAY_AT - 2.6 } as const;
+
+export interface SecondPose {
+  /** On the crest, stage metres. */
+  feet: Vec3;
+  /** The way they face, radians left of -z; and the slope under them, up +. */
+  heading: number;
+  slope: number;
+  /** Ground an arm's length to either side, stage height. */
+  left: number;
+  right: number;
+}
+
+/** The second at `s` along the ridge: on the line the leader took. */
+export function secondPoseAt(s: number): SecondPose {
+  const x = crestX(s);
+  const ahead = 0.4;
+  const side = (off: number) => ridgeHeight(x + off, s);
+  return {
+    feet: fromRidge([x, ridgeHeight(x, s), -s]),
+    heading: RIDGE_HEADING - Math.atan2(crestX(s + ahead) - x, ahead),
+    slope: Math.atan2(crestHeightAt(s + ahead) - crestHeightAt(s), ahead),
+    left: side(-0.45),
+    right: side(0.45),
+  };
+}
+
+/** The rope from the Munter to the second at `s`: straight where it can be,
+ *  and otherwise laid over the crest. Stage metres. */
+export function ropeToSecond(s: number): Vec3[] {
+  const from = toRidge(getRidge().stance.masterPoint);
+  const n = 40;
+  return Array.from({ length: n + 1 }, (_, i) => {
+    const at = lerp(-from[2], s, i / n);
+    // Over to the crest first, then along it.
+    const x = lerp(crestX(at), from[0], smoothstep(-from[2] - 1.6, -from[2], at));
+    return fromRidge([x, Math.max(lerp(from[1], crestHeightAt(s) + 1, i / n), ridgeHeight(x, at) + 0.04), -at]);
+  });
 }

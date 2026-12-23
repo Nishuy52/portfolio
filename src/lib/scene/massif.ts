@@ -52,7 +52,7 @@ export function turnFromRidge([x, y, z]: Vec3): Vec3 {
 export const BELAY_AT = 23;
 /** The summit, in ridge axes: [right of the axis, over the belay, along]. It
  *  lies from the belay as it does on the wide mountain (tested). */
-export const SUMMIT = { x: 9, over: 34.3, s: 65 } as const;
+export const SUMMIT = { x: 9, over: 30.4, s: 65 } as const;
 
 /** The crest winds between its boulders, then makes for the summit. */
 const winding = createTrack([
@@ -65,16 +65,24 @@ export function crestX(s: number): number {
   return winding(s) + SUMMIT.x * on + 2.4 * n1(s * 0.06, 8.5) * away;
 }
 
+/** Teeth and notches: straight runs between uneven heights, metres. */
+function teeth(s: number): number {
+  const at = s / 1.9 + 0.3 * n2(s * 0.4, 6.5);
+  const k = Math.floor(at);
+  const high = (q: number) => (hash01(q, 41, SEED) - 0.35) * (q % 2 ? 1 : 0.45);
+  return lerp(high(k), high(k + 1), at - k);
+}
+
 /** Up and down over the steps in it. */
 const climbing = createTrack([
   [0, 0], [2.4, 0.12], [4.6, 0.85], [6.4, 0.4], [8.8, 1.25], [10.6, 0.75], [13.2, 1.75], [15.2, 1.3], [17.6, 2.0], [19.6, 1.65], [BELAY_AT - 1, 2.1], [BELAY_AT + 3, 2.2],
 ]);
 export function crestRise(s: number): number {
   const towers = ridged(n1, s * 0.13, 2.5, 2) - 0.4;
-  if (s < 0) return -0.42 * -s - 0.004 * s * s + 2.6 * towers * smoothstep(-5, -13, s);
+  if (s < 0) return 0.42 * s - 0.004 * s * s + 2.6 * towers * smoothstep(-5, -13, s) + 1.5 * teeth(s) * smoothstep(-3, -7, s);
   const up = clamp01((s - BELAY_AT - 3) / (SUMMIT.s - BELAY_AT - 3));
   const past = Math.max(0, s - SUMMIT.s);
-  return climbing(s) + (SUMMIT.over - 0.1) * (0.55 * up + 0.45 * up ** 2.2) + 2 * towers * smoothstep(BELAY_AT + 6, BELAY_AT + 14, s) * smoothstep(SUMMIT.s, SUMMIT.s - 6, s) - 1.05 * past;
+  return climbing(s) + (SUMMIT.over - 0.1) * (0.55 * up + 0.45 * up ** 2.2) + (2 * towers + 2.2 * teeth(s)) * smoothstep(BELAY_AT + 6, BELAY_AT + 14, s) * smoothstep(SUMMIT.s, SUMMIT.s - 6, s) - 1.05 * past;
 }
 
 /** The skyline as seen from the glacier: height and depth of the crest over

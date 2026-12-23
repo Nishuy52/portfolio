@@ -340,13 +340,13 @@
   scroll-margin-top: 12svh;
 }
 
-:global(html[data-journey="walk"]) .segment#base {
+:global(html[data-journey="walk"]) .segment:global(#base) {
   margin-top: 0;
   padding-block: 12vh;
 }
 
-:global(html[data-journey="walk"]) .segment#p1 {
-  margin-top: 235svh;
+:global(html[data-journey="walk"]) .segment:global(#p1) {
+  margin-top: 430svh;
 }
 
 :global(html[data-journey="walk"]) .segment.glacier {
@@ -439,9 +439,9 @@
   height: 70svh;
 }
 
-/* Then a stretch with nothing to read: the climber protects the ridge. */
-:global(html[data-journey="walk"]) .lead .leadItem[data-protects] {
-  margin-bottom: 100svh;
+/* Read at a stop, while a piece is placed beside it: longer. */
+:global(html[data-journey="walk"]) .lead .leadItem[data-stop] {
+  height: 150svh;
 }
 
 :global(html[data-journey="walk"]) .wayCard {
@@ -459,9 +459,20 @@
   pointer-events: none;
 }
 
-:global(html[data-journey="walk"]) .segment#still-climbing {
-  margin-top: 255svh;
-  padding-bottom: 18svh;
+:global(html[data-journey="walk"]) .segment:global(#still-climbing) {
+  /* The last belay, and up at the summit. Then the card stays while the
+     view pulls out, which takes most of the height. */
+  margin-top: 330svh;
+  height: 660svh;
+}
+
+:global(html[data-journey="walk"]) .stay {
+  position: sticky;
+  top: 0;
+  height: 100svh;
+  display: flex;
+  align-items: flex-end;
+  padding-bottom: 9svh;
 }
 
 /* ---------- Still climbing ---------- */

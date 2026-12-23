@@ -10,6 +10,7 @@ import {
   type CardGroup,
   STAGE_SCALE,
   STEPS_LAYOUT,
+  END_AZIMUTH,
   type Viewport,
   WIDE_FOV,
   cameraPoseAt,
@@ -31,7 +32,7 @@ import { type SceneConfig, createFrameMonitor, lowerDpr } from "@/lib/scene/scen
 import { RESTORE_TIMEOUT_MS, createContextLossTracker } from "@/lib/scene/contextLoss";
 import { type Draftsman, createDraftsman } from "@/lib/scene/draftsman";
 import type { MountainDrawing } from "@/lib/scene/mountain";
-import { VALLEY_SUNRISE, sunAt, wideSunrise } from "@/lib/scene/sun";
+import { VALLEY_SUNRISE, daySun, sunAt, wideSunrise } from "@/lib/scene/sun";
 import { trailFrom } from "@/lib/scene/trail";
 import type { JourneyLayout } from "@/lib/scene/viewMode";
 import { viewerHeight } from "@/lib/scene/scenery";
@@ -56,24 +57,28 @@ const CROSSFADE_MS = 220;
 const DAMPING = { walk: 5, steps: 2.4, wide: 2.8 } as const;
 /** Jumps longer than this many screens (a link to a card, a dragged scroll
  *  bar) cut to just short of the target instead of racing up the route. */
-const CUT_SCREENS = { walk: 2.2, steps: 7, wide: Infinity } as const;
+const CUT_SCREENS = { walk: 2.2, steps: 7, wide: Infinity, zoom: 5 } as const;
+/** While the camera comes and goes, it covers no more than this many screens
+ *  of scroll a second. */
+const MAX_ZOOM_SPEED = 1.7;
 const CUT_LEAD_SCREENS = 0.3;
 const offset = new Vector3();
 
 /** Everything the light uniforms are written from at `tod`, as a string:
  *  colours are whole sRGB values, so a scroll step that leaves them (and the
  *  sun, fog and line opacity, to 0.01) unchanged would draw the same frame. */
-function lightKey(tod: number, bearing: number): string {
+function lightKey(tod: number, sun: ReturnType<typeof sunAt>): string {
   const p = scenePaletteAt(tod);
-  const sun = sunAt(tod, bearing);
   const numbers = [...sun.direction, sun.elevation * 10, sun.discStrength, p.dawn, p.blush, p.glowStrength, p.fogDensity * 1000, p.lineAlpha, p.negative].map((n) => n.toFixed(2));
   return [skyColorAt(tod), ...Object.values(p).filter((v) => typeof v === "string"), ...numbers].join();
 }
 
-/** Which way the sun comes up in each view (sun.ts). */
-function sunriseFor(firstPerson: boolean, width: number, height: number): number {
-  if (firstPerson) return VALLEY_SUNRISE;
-  return wideSunrise(width, Math.tan(MathUtils.degToRad(WIDE_FOV / 2)) * (width / height), 0.86 * lensShift(width));
+/** The sun in this view and window (sun.ts). */
+function sunFor(tod: number, firstPerson: boolean, width: number, height: number) {
+  const across = Math.tan(MathUtils.degToRad(WIDE_FOV / 2)) * (width / height);
+  const shift = 0.86 * lensShift(width);
+  const day = daySun(width, across, shift, -END_AZIMUTH);
+  return sunAt(tod, firstPerson ? VALLEY_SUNRISE : wideSunrise(width, across, shift), day, !firstPerson);
 }
 
 /** Where every section, its card, and in the walk every card along the
@@ -274,7 +279,7 @@ function Journey({
       retarget(tod);
       if (motion === "static") {
         // The camera never moves: draw only when the light would change.
-        const key = lightKey(tod, sunriseFor(mode !== "wide", window.innerWidth, window.innerHeight));
+        const key = lightKey(tod, sunFor(tod, mode !== "wide", window.innerWidth, window.innerHeight));
         if (key === s.lightKey) return;
         s.lightKey = key;
       } else {
@@ -336,10 +341,17 @@ function Journey({
       s.progress = s.target;
     } else {
       const gap = s.target - s.progress;
+      const from = s.progress;
       if (Math.abs(gap) > CUT_SCREENS[mode] * plan.screen) {
         s.progress = s.target - Math.sign(gap) * CUT_LEAD_SCREENS * plan.screen;
       }
       s.progress = MathUtils.damp(s.progress, s.target, DAMPING[mode], delta);
+      // A flick of the wheel does not throw the camera across the mountain.
+      const { firstPerson } = journeyAt(from, plan);
+      if (mode === "walk" && firstPerson > 0 && firstPerson < 1 && Math.abs(gap) < CUT_SCREENS.zoom * plan.screen) {
+        const most = MAX_ZOOM_SPEED * plan.screen * delta;
+        s.progress = from + MathUtils.clamp(s.progress - from, -most, most);
+      }
       if (Math.abs(s.progress - s.target) > 2e-5) busy = true;
       else s.progress = s.target;
     }
@@ -403,7 +415,7 @@ function Journey({
       if (live) zenith = live;
       busy = true;
     }
-    const sun = sunAt(tod, sunriseFor(s.firstPerson, width, height), !s.firstPerson);
+    const sun = sunFor(tod, s.firstPerson, width, height);
     applyPalette(uniforms, palette, zenith, sun);
     // The dome travels with the camera so it never parallaxes.
     skyRef.current?.position.copy(camera.position);

@@ -28,7 +28,7 @@ import { EYE_HEIGHT, GLACIER_WAY, READING_DISTANCE, cardStand } from "./glacier"
 import { BELAY_AT, RIDGE_HEADING, RIDGE_WAY, SCRAMBLE, SUMMIT, crestX, fromRidge, wayHeightAt } from "./massif";
 import { type Vec3, clamp, clamp01, lerp, lerp3, normalize3, progressIn, smoothstep } from "./math";
 import { BELAY_FLAKE } from "./ridge";
-import { type RidgeSite, WALL_SITES, type WallSiteId, crestHeightAt, gazeAt, ridgePlan } from "./placements";
+import { type RidgeSite, WALL_SITES, type WallSiteId, crestHeightAt, SECOND_WAY, gazeAt, isStop, leadSide, ridgePlan } from "./placements";
 import { type RouteLayout, SEGMENT_IDS, type SegmentId, layoutFromBoxes } from "./route";
 import { type Knot, along, createTrack } from "./track";
 import { type Trail, keyOf } from "./trail";
@@ -63,6 +63,12 @@ export interface Journey {
   turn: number;
   /** Turned to the work at hand beside the crest, radians, left +. */
   aside: number;
+  /** At a stop with a card, the work is moved over to one side of the view:
+   *  1 = right, -1 = left. */
+  work: number;
+  /** Where the second is along the ridge (`secondPoseAt`); null until the
+   *  view pulls back. */
+  second: number | null;
   ground: Ground;
 }
 
@@ -92,8 +98,9 @@ export interface Schedule {
   pullOut: readonly [number, number];
   cards: Readonly<Record<CardSegment, CardWindow>>;
   /** For every stop to place protection or build a belay (placements.ts), in
-   *  order: the scroll kept for it. The view is still, on its feature, and no
-   *  card is on screen. */
+   *  order: the scroll kept for it. The view is still, on its feature. No
+   *  card is on screen, except at the stops on the ridge, where it is beside
+   *  the work. */
   placements: readonly PlacementRange[];
   /** Over the lip onto the glacier, and onto the ridge. */
   topOuts: readonly (readonly [number, number])[];
@@ -152,10 +159,12 @@ export function scheduleOf(layout: RouteLayout): Schedule {
   upTo("p1-belay", cards.p1.back, "p2-protection", cards.p2.out);
   upTo("p2-belay", cards.p2.back, "p3-protection", cards.p3.out);
 
-  const holds = (centres: readonly number[]) => {
+  const holds = (centres: readonly number[], long: (i: number) => boolean = () => false) => {
     const spacing = Math.min(...centres.map((c, i) => (i ? c - centres[i - 1] : Infinity)), sc);
-    const hold = Math.min(0.17 * sc, 0.3 * spacing);
-    return centres.map((c) => [c - hold, c + hold] as const);
+    return centres.map((c, i) => {
+      const hold = long(i) ? Math.min(0.34 * sc, 0.34 * spacing) : Math.min(0.17 * sc, 0.3 * spacing);
+      return [c - hold, c + hold] as const;
+    });
   };
   const items = holds(layout.items);
   const [b0, b1, t0, t1, l0, l1, l2, l3] = split(cards.p3.back, items[0][0], 0.1, 0.26, 0.3, 0.47, 0.46, 0.6, 0.72, 0.86);
@@ -165,26 +174,22 @@ export function scheduleOf(layout: RouteLayout): Schedule {
   place("p4-protection", q0, q1);
   upTo("p4-belay", cards.p4.back, "p5-protection", cards.p5.out);
 
-  const leads = holds(layout.leads);
+  const leads = holds(layout.leads, isStop);
   // The capture goes on while the heading of the section is on screen.
   const heading = clamp(layout.cards["on-lead"].top + 0.02 * sc, lerp(cards.p5.back, leads[0][0], 0.45), lerp(cards.p5.back, leads[0][0], 0.8));
   const [s0, s1, turned, c0] = split(cards.p5.back, heading, 0.08, 0.5, 0.74, 0.8);
   place("simul-ridge", c0, Math.max(c0, Math.min(heading + 0.34 * sc, lerp(heading, leads[0][0], 0.6))));
-  ridgePlan(leads.length).sites.forEach((site, k) => {
-    // The site is after every other card.
-    const [a, b] = split(leads[2 * k][1], leads[2 * k + 1][0], 0.33, 0.7);
-    place(site.id, a, b);
-  });
+  for (const { id, card } of ridgePlan(leads.length).sites) place(id, ...leads[card!.index]);
 
+  // The last belay, then up at the summit; the card is read there; then the
+  // long way out, and a last look before the page ends.
   const lastRead = leads[leads.length - 1][1];
-  const ending = layout.cards["still-climbing"].top;
-  const arrives = Math.max(ending - 0.5 * sc, lastRead + 0.1 * sc);
-  const [e0, e1, u0] = split(lastRead, arrives, 0.34, 0.8, 0.84);
+  const arrives = Math.max(layout.cards["still-climbing"].top + 0.12 * sc, lastRead + 0.1 * sc);
+  const [e0, e1, u0] = split(lastRead, arrives, 0.24, 0.6, 0.62);
   place("last-belay", e0, e1);
-  const lookUp = [u0, lerp(arrives, ending, 0.5)] as const;
-  // The card has come to rest beside the summit; then out.
-  const outStart = Math.min(Math.max(ending + 0.4 * sc, lookUp[1]), lerp(lookUp[1], 1, 0.4));
-  const pullOut = [outStart, lerp(outStart, 1, 0.96)] as const;
+  const lookUp = [u0, arrives] as const;
+  const left = Math.max(1 - arrives, 1e-4);
+  const pullOut = [arrives + Math.min(1.05 * sc, 0.25 * left), 1 - Math.min(0.45 * sc, 0.12 * left)] as const;
   return { flyIn, pullOut, cards, placements, topOuts: [[t0, t1], [s0, s1]], items, leads, atScramble, midScramble, atUpperWall, sunrise: { out: l0, read: l1, leave: l2, back: l3 }, turned, lookUp };
 }
 
@@ -207,9 +212,9 @@ const DEG = Math.PI / 180;
 /** Looking up the wall; out over the valley; over the glacier to the
  *  mountain; up the scramble; along the crest; at the last belay, and from
  *  there at the summit. */
-const PITCH = { wall: 5 * DEG, out: -12 * DEG, sunrise: -5 * DEG, lip: -20 * DEG, snow: 1 * DEG, scramble: 13 * DEG, foot: 12 * DEG, crest: -9 * DEG, belay: 1 * DEG, summit: 29 * DEG } as const;
-/** The summit stands a little right of the middle then, clear of the card. */
-const SUMMIT_TURN = 16 * DEG - Math.atan2(SUMMIT.x, SUMMIT.s - BELAY_AT);
+const PITCH = { wall: 5 * DEG, out: -12 * DEG, sunrise: -5 * DEG, lip: -20 * DEG, snow: 1 * DEG, scramble: 13 * DEG, foot: 12 * DEG, crest: -9 * DEG, belay: 4 * DEG, summit: 29 * DEG } as const;
+/** The summit stands a little left of the middle then, over the card. */
+const SUMMIT_TURN = -8 * DEG - Math.atan2(SUMMIT.x, SUMMIT.s - BELAY_AT);
 const RIDGE_EYE = CLIMBER_EYE;
 
 /** Height of the eye on the glacier, and lower on the scramble, where the
@@ -314,20 +319,17 @@ function plan(layout: RouteLayout) {
     [spot("simul-ridge").from, crest.capture.eyeAt],
     [spot("simul-ridge").to, crest.capture.eyeAt],
     ...s.leads.flatMap(([a, b], i): Knot[] => {
-      const site = s.placements.find((q) => q.from > b && q.id.startsWith("ridge") && q.to < (s.leads[i + 1]?.[0] ?? 0));
-      const here: Knot[] = [[a, crest.stands[i] - 0.12], [b, crest.stands[i] + 0.12]];
-      if (!site) return here;
-      const eye = crest.sites.find((q) => q.id === site.id)!.eyeAt;
-      return [...here, [site.from, eye], [site.to, eye]];
+      const sway = isStop(i) ? 0 : 0.12;
+      return [[a, crest.stands[i] - sway], [b, crest.stands[i] + sway]];
     }),
     [spot("last-belay").from, BELAY_AT],
   ]);
   const out = (w: CardWindow, facing: number): Knot[] => [[w.out, facing], [w.read, PITCH.out], [w.leave, PITCH.out], [w.back, facing]];
   // Beside the crest the climber crouches and turns to the rock.
-  const turning = 0.12 * layout.screen;
+  const turning = 0.26 * layout.screen;
   const sites = [crest.capture, ...crest.sites].map((q) => {
     const gaze = gazeAt(q);
-    return { ...spot(q.id), ...gaze, aside: gaze.aside - RIDGE_WAY.turn(q.eyeAt) };
+    return { ...spot(q.id), ...gaze, card: q.card, aside: gaze.aside - RIDGE_WAY.turn(q.eyeAt) };
   });
   const swing = (value: (q: (typeof sites)[number]) => number, base: number) =>
     createTrack(sites.length ? sites.flatMap((q): Knot[] => [[q.from - turning, base], [q.from, value(q)], [q.to, value(q)], [q.to + turning, base]]) : [[0, base]]);
@@ -335,8 +337,12 @@ function plan(layout: RouteLayout) {
   const belay = spot("last-belay");
   const upwards = createTrack([[belay.from - turning, 0], [belay.from, BELAY_FLAKE.aside], [belay.to, BELAY_FLAKE.aside], [s.lookUp[1], SUMMIT_TURN]]);
   const aside = (p: number) => swung(p) + upwards(p);
+  // The belay is on the right of the view, and the way on to the summit on
+  // the left.
+  const over = createTrack([[belay.from - turning, 0], [belay.from, 1], [belay.to, 1], [s.lookUp[1], 0]]);
   /** Round from the wall to the way along the ridge. */
   const round = createTrack([[mid(lip2), 0], [lip2[1], 0.4 * RIDGE_HEADING], [s.turned, RIDGE_HEADING]]);
+  const shifted = swing((q) => (q.card ? -q.card.side : 0), 0);
   const sway = swing((q) => q.lean, 0);
   const crouch = swing((q) => RIDGE_EYE - q.eye, 0);
   const u = createTrack([
@@ -379,7 +385,7 @@ function plan(layout: RouteLayout) {
     [c.p4, facing("p4")], [c.p5, facing("p5")],
   ];
   const turn = createTrack(looks.flatMap(([w, to]): Knot[] => [[w.out, 0], [w.read, to], [w.leave, to], [w.back, 0]]));
-  return { schedule: s, u, y, z, onward, round, tilt, turn, aside, crouch, sway };
+  return { schedule: s, u, y, z, onward, round, tilt, turn, aside, work: (p: number) => shifted(p) + over(p), crouch, sway };
 }
 
 const plans = new WeakMap<RouteLayout, ReturnType<typeof plan>>();
@@ -389,11 +395,11 @@ function planOf(layout: RouteLayout) {
   return made;
 }
 
-/** The move between the wide view and first person: it leaves the wide view
- *  gently, and is slow by itself up close (closingIn). */
-function setOff(u: number): number {
-  return 0.5 * u * u + 0.5 * smoothstep(0, 1, u);
-}
+/** The move between the wide view and first person, 0..1. Distance shrinks by
+ *  a steady share for every part of it (closingIn), so an even pace here
+ *  looks even: gently off, a little slower where the climber can be seen
+ *  well, and gently in. */
+const PACE = createTrack([[0, 0], [0.12, 0.05], [0.42, 0.43], [0.56, 0.53], [0.88, 0.95], [1, 1]]);
 
 /** The climber is already on the way when the page opens. */
 const START = 0.5;
@@ -406,7 +412,7 @@ function gaitAt(trail: number): Journey["gait"] {
 /** The journey in first person. */
 export function journeyAt(progress: number, layout: RouteLayout): Journey {
   const p = clamp01(progress);
-  const { schedule: s, u, y, z, onward, round, tilt, turn, aside, crouch, sway } = planOf(layout);
+  const { schedule: s, u, y, z, onward, round, tilt, turn, aside, work, crouch, sway } = planOf(layout);
   const [lip1, lip2] = s.topOuts;
   const ground: Ground = p < lerp(...lip1, 0.6) ? "lower-wall" : p < s.atUpperWall ? "glacier" : p < lerp(...lip2, 0.7) ? "upper-wall" : "ridge";
 
@@ -432,7 +438,7 @@ export function journeyAt(progress: number, layout: RouteLayout): Journey {
   const facing = turn(p);
   const lean = ground === "lower-wall" || ground === "upper-wall" ? Math.abs(facing) : 0;
   return {
-    firstPerson: Math.min(setOff(progressIn(...s.flyIn, p)), setOff(1 - progressIn(...s.pullOut, p))),
+    firstPerson: Math.min(PACE(progressIn(...s.flyIn, p)), PACE(1 - progressIn(...s.pullOut, p))),
     trail,
     gait: gaitAt(trail),
     frame: leaving ? "end" : "approach",
@@ -443,6 +449,8 @@ export function journeyAt(progress: number, layout: RouteLayout): Journey {
     pitch: tilt(p) + (onSnow ? steepening(-eyeZ) : 0),
     turn: facing,
     aside: onRidge ? aside(p) : 0,
+    work: onRidge ? work(p) : 0,
+    second: p > s.lookUp[1] ? lerp(SECOND_WAY.from, SECOND_WAY.to, smoothstep(0, 0.92, progressIn(...s.pullOut, p))) : null,
     ground,
   };
 }
@@ -558,6 +566,8 @@ interface WideFrame {
 }
 
 /** [start, end] of each wide frame's slow drift. */
+/** The last wide view looks this far left of straight on, degrees. */
+export const END_AZIMUTH = 6;
 const FRAMES: Record<Journey["frame"], [WideFrame, WideFrame]> = {
   approach: [
     { target: [2, 36, 50], distance: 262, azimuth: -4, elevation: 5 },
@@ -565,7 +575,7 @@ const FRAMES: Record<Journey["frame"], [WideFrame, WideFrame]> = {
   ],
   end: [
     { target: [16, 58, 40], distance: 190, azimuth: 8, elevation: 2 },
-    { target: [14, 55, 40], distance: 215, azimuth: 6, elevation: 1 },
+    { target: [14, 55, 40], distance: 215, azimuth: END_AZIMUTH, elevation: 1 },
   ],
   progression: [
     { target: [2, 36, 50], distance: 262, azimuth: -4, elevation: 5 },
@@ -601,6 +611,9 @@ export function lensOf({ width, height }: Viewport): { across: number; up: numbe
 /** Width of the open strip between card and rock, where the landmarks
  *  stand (landmarks.ts), as a share of half the frame. */
 const STRIP = 0.44;
+
+/** How far the work moves over for a card beside it, in half frames. */
+export const WORK_SHIFT = 0.46;
 
 /** How far the view turns for a card, and how far the lens shifts with it,
  *  so that card and rock stand either side of an open strip. For a look to
@@ -673,7 +686,9 @@ export function cameraPoseAt(j: Journey, trail: Trail, view: Viewport): CameraPo
   const metres = closingIn(t, wide.distance / STAGE_SCALE);
   const inside = metres <= THROUGH.swap;
   const target = lerp3(wide.target, eye, smoothstep(0, 0.36, t));
-  const dir = normalize3(lerp3(wide.direction, backward, smoothstep(0, 0.48, t)));
+  // On the ridge it swings out over the drop at once: there is no room
+  // behind the climber.
+  const dir = normalize3(lerp3(wide.direction, backward, end ? smoothstep(0.54, 0.93, t) : smoothstep(0, 0.48, t)));
   const distance = metres * STAGE_SCALE;
   const position = target.map((v, i) => v + dir[i] * distance) as Vec3;
   const patch = end
@@ -684,7 +699,7 @@ export function cameraPoseAt(j: Journey, trail: Trail, view: Viewport): CameraPo
     target: position.map((v, i) => v - dir[i] * 10) as Vec3,
     fov: lerp(WIDE_FOV, (2 * Math.atan(lensOf(view).up)) / DEG, smoothstep(0.62, 1, t)),
     near: t >= 1 ? 0.05 : clamp(distance * 0.03, THROUGH.near * STAGE_SCALE, 4),
-    shift: t >= 1 ? turned.shift * j.turn : 0.86 * lensShift(view.width) * smoothstep(0.5, 0.06, t),
+    shift: t >= 1 ? turned.shift * j.turn + WORK_SHIFT * j.work : 0.86 * lensShift(view.width) * (end ? smoothstep(0.84, 0.66, t) : smoothstep(0.5, 0.06, t)),
     distance,
     stage,
     wide: !inside,
@@ -715,6 +730,8 @@ export interface CardStand {
   along: number;
   side: 1 | -1;
   reading: number;
+  /** Read while the climber is stopped at this site, beside the work. */
+  stop?: RidgeSite;
 }
 
 /** The eye on the way, and the way it faces, radians left of -z. */
@@ -728,8 +745,9 @@ export function standOf(group: CardGroup, i: number, n: number): CardStand {
     const { d, side } = cardStand(i, n);
     return { along: d, side, reading: READING_DISTANCE };
   }
-  const { stands, reading } = ridgePlan(n);
-  return { along: stands[i] + reading, side: i % 2 ? 1 : -1, reading };
+  const { stands, reading, sites } = ridgePlan(n);
+  const stop = sites.find((q) => q.card!.index === i);
+  return stop ? { along: stop.eyeAt + STOP_READING, side: leadSide(i), reading: STOP_READING, stop } : { along: stands[i] + reading, side: leadSide(i), reading };
 }
 
 export interface ItemPlacement {
@@ -741,6 +759,9 @@ export interface ItemPlacement {
   opacity: number;
 }
 
+/** The card beside the work hangs this far away. */
+const STOP_READING = 1.1;
+
 /** How a card comes and goes, in reading distances: it comes into sight over
  *  `from`, and is gone over `past`, when it is beside the reader. */
 const SIGHT = { glacier: { from: [5.6, 4.2] }, ridge: { from: [2.4, 1.75] }, past: [0.57, 0.77] } as const;
@@ -751,6 +772,7 @@ const LOOKING_AWAY = 0.25;
  *  when read. It keeps its place in the scene, and uses the same projection
  *  as the camera. */
 export function itemPlacementAt(j: Journey, group: CardGroup, stand: CardStand, view: Viewport, width: number): ItemPlacement {
+  if (stand.stop) return besideWork(j, stand, stand.stop, view, width);
   const { side, reading } = stand;
   const spot = readingSpot(group, side, view, width);
   const left = stand.along - j.along;
@@ -774,6 +796,37 @@ export function itemPlacementAt(j: Journey, group: CardGroup, stand: CardStand, 
   const [x, y, z] = tilted(-(held.pitch + j.pitch - real.pitch), turnBy(-(held.heading + j.heading - real.heading + j.aside), away));
   if (z > -0.13 * reading) return { x: 0, y: 0, scale: 0, opacity: 0 };
   return { x: (x / -z) * px, y: (-y / -z) * py, scale: reading / -z, opacity };
+}
+
+/** Middle of a card at a stop, px from the middle of the view: beside the
+ *  work, nearer the edge on a narrow screen. */
+const besideSpot = (view: Viewport, width: number) => Math.max(width / 2 + 24, Math.min(0.25 * view.width, view.width / 2 - width / 2 - 32));
+
+/** The card at a stop: it hangs in the air beside the rock, and comes into
+ *  the frame as the climber steps up and turns to the work. */
+function besideWork(j: Journey, { side, reading }: CardStand, site: RidgeSite, view: Viewport, width: number): ItemPlacement {
+  const spot = { x: side * besideSpot(view, width), y: 0.02 * view.height };
+  const from = j.along - site.eyeAt;
+  const opacity = j.ground === "ridge" ? smoothstep(-1.7, -0.7, from) * smoothstep(1.1, 0.45, from) : 0;
+  if (opacity === 0) return { ...spot, scale: 1, opacity };
+  const lens = lensOf(view);
+  const [px, py] = [view.width / 2 / lens.across, view.height / 2 / lens.up];
+  const shift = (work: number) => WORK_SHIFT * work * (view.width / 2);
+  const gaze = gazeAt(site);
+  const eye = ridgeEye(site.eyeAt, gaze.lean, RIDGE_EYE - gaze.eye);
+  const local = tilted(gaze.pitch, [((spot.x - shift(-side)) / px) * reading, (-spot.y / py) * reading, -reading]);
+  const place = turnBy(RIDGE_HEADING + gaze.aside, local).map((v, i) => eye[i] + v - j.eye[i]) as Vec3;
+  const [x, y, z] = tilted(-j.pitch, turnBy(-(j.heading + j.aside), place));
+  if (z > -0.25 * reading) return { x: 0, y: 0, scale: 0, opacity: 0 };
+  const scale = reading / -z;
+  return { x: (x / -z) * px + shift(j.work), y: (-y / -z) * py, scale: Math.abs(scale - 1) < 1e-4 ? 1 : scale, opacity };
+}
+
+/** The part of the frame a card at a stop leaves free for the hands, the
+ *  piece and the rope: left and right edge, as shares of the width. */
+export function clearForWork(site: RidgeSite, view: Viewport, width: number): readonly [number, number] {
+  const inner = (besideSpot(view, width) - width / 2) / view.width;
+  return site.card!.side > 0 ? [0, 0.5 + inner] : [0.5 - inner, 1];
 }
 
 /** Turned about the axis to the right, up +. */

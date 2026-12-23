@@ -49,7 +49,7 @@ function work(): ViewState {
 /** The things on the page a reader can be at, in order. In the walk the
  *  cards along the way are fixed; their list items hold their place. */
 function places(): HTMLElement[] {
-  return [...document.querySelectorAll<HTMLElement>("[data-card]:not(:has([data-way-item])), [data-way-item]")];
+  return [...document.querySelectorAll<HTMLElement>("[data-card]:not(:has([data-way-item])), [data-way-item], [data-stay]")];
 }
 
 /** Where the place should be after the switch: as it was, or, if it was
