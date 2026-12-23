@@ -23,6 +23,7 @@ import {
   setHandViewport,
 } from "@/lib/hands";
 import { usePrefersReducedMotion } from "@/lib/useReducedMotion";
+import { Bench } from "./Bench";
 import styles from "./HandsPreview.module.css";
 import { ROUTES, type RouteName } from "./sequences";
 import { type Stage, createStage } from "./stage";
@@ -53,6 +54,8 @@ interface State {
   side: Side | "both";
   view: string;
   sheet: string;
+  /** Time the hands on the GPU, this many draws at once (Bench.tsx). */
+  bench: string;
   /** Fixed pixel ratio, for timing; 0 follows the screen. */
   dpr: number;
   light: string;
@@ -186,7 +189,7 @@ const RANGES: Partial<Record<keyof State, [number, number, number]>> = { blend: 
 export function HandsPreview({ initial }: { initial: Record<string, string> }) {
   const reduced = usePrefersReducedMotion();
   const [state, setState] = useState<State>(() => {
-    const s: State = { mode: "pose", pose: "rest", to: "rest", blend: 0, task: "nut", climb: "ice", t: 0, x: 0.05, y: -0.08, z: -0.45, yaw: 0, pitch: 0, side: "right", view: "eye", sheet: "", dpr: 0, light: "day", quality: "full", card: -1 };
+    const s: State = { mode: "pose", pose: "rest", to: "rest", blend: 0, task: "nut", climb: "ice", t: 0, x: 0.05, y: -0.08, z: -0.45, yaw: 0, pitch: 0, side: "right", view: "eye", sheet: "", bench: "", dpr: 0, light: "day", quality: "full", card: -1 };
     for (const [k, v] of Object.entries(initial)) if (k in s) (s as unknown as Record<string, unknown>)[k] = typeof s[k as keyof State] === "number" ? Number(v) : v;
     if (!initial.to) s.to = s.pose;
     return s;
@@ -231,11 +234,12 @@ export function HandsPreview({ initial }: { initial: Record<string, string> }) {
 
   return (
     <div className={styles.page} style={{ background: SHEETS[state.light].sky }} data-lenis-prevent>
-      <Canvas flat dpr={state.dpr || [1, 2]} frameloop={state.sheet ? "demand" : "always"} camera={{ fov: FOV, near: 0.02, far: 20, position: [0, 0, 0] }} onCreated={({ camera }) => camera.lookAt(0, 0, -1)}>
+      <Canvas flat dpr={state.dpr || [1, 2]} frameloop={state.bench ? "never" : state.sheet ? "demand" : "always"} camera={{ fov: FOV, near: 0.02, far: 20, position: [0, 0, 0] }} onCreated={({ camera }) => camera.lookAt(0, 0, -1)}>
         <color attach="background" args={[SHEETS[state.light].sky]} />
-        {state.sheet ? <Sheet state={state} /> : component ? <Component state={state} still={reduced} /> : <Single state={state} onInfo={setInfo} />}
+        {state.bench ? <Bench repeat={Number(state.bench)} quality={state.quality} aim={aim} onInfo={setInfo} /> : state.sheet ? <Sheet state={state} /> : component ? <Component state={state} still={reduced} /> : <Single state={state} onInfo={setInfo} />}
       </Canvas>
-      {!state.sheet && (
+      {state.bench && <pre className={styles.panel}>{info}</pre>}
+      {!state.sheet && !state.bench && (
         <div className={styles.panel}>
           <h1>Hands preview (dev only)</h1>
           <div className={styles.tabs}>

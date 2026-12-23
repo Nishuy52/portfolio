@@ -13,6 +13,7 @@
 
 import { BufferAttribute, BufferGeometry, Matrix4, Quaternion, Vector3 } from "three";
 import { penNoise } from "./style";
+import { orderForCache } from "./vertexOrder";
 import { HANDLE_SLANT } from "./poses";
 import type { Side } from "./skeleton";
 
@@ -195,14 +196,14 @@ export function iceToolGeometry(): BufferGeometry {
   const C = TOOL_COLOURS;
 
   // Shaft: bowed forwards at the head, then the handle steps back and down.
-  const shaft = curve([[0.008, 0.392], [-0.008, 0.352], [-0.027, 0.305], [-0.042, 0.255], [-0.044, 0.205], [-0.034, 0.155], [-0.019, 0.112], [-0.006, 0.078]], 5);
-  sweep(m, shaft, (t) => [lerp(0.0165, 0.0145, t), lerp(0.0105, 0.012, step(0.5, 0.9, t))], (t) => (t > 0.62 ? C.rubber : C.shaft), 12);
+  const shaft = curve([[0.008, 0.392], [-0.008, 0.352], [-0.027, 0.305], [-0.042, 0.255], [-0.044, 0.205], [-0.034, 0.155], [-0.019, 0.112], [-0.006, 0.078]], 2);
+  sweep(m, shaft, (t) => [lerp(0.0165, 0.0145, t), lerp(0.0105, 0.012, step(0.5, 0.9, t))], (t) => (t > 0.62 ? C.rubber : C.shaft), 8);
   // Handle with a swell for the palm.
-  const handle = curve([[-0.008, 0.084], [-0.004, 0.056], [-0.011, 0.03], [-0.007, 0.002], [0.006, -0.028], [0.023, -0.053], [0.034, -0.064]], 5);
-  sweep(m, handle, (t) => [0.0128 + 0.0022 * Math.sin(Math.PI * step(0.3, 0.95, t)), 0.0125], () => C.rubber, 12);
+  const handle = curve([[-0.008, 0.084], [-0.004, 0.056], [-0.011, 0.03], [-0.007, 0.002], [0.006, -0.028], [0.023, -0.053], [0.034, -0.064]], 3);
+  sweep(m, handle, (t) => [0.0128 + 0.0022 * Math.sin(Math.PI * step(0.3, 0.95, t)), 0.0125], () => C.rubber, 8);
   // Trigger between the two grips, and the pommel under the little finger.
-  sweep(m, curve([[0.004, 0.07], [0.022, 0.061], [0.036, 0.067], [0.042, 0.081]], 5), (t) => [lerp(0.0095, 0.0045, t), lerp(0.0105, 0.0075, t)], (t) => (t > 0.45 ? C.accent : C.rubber), 10);
-  sweep(m, curve([[0.022, -0.056], [0.044, -0.069], [0.064, -0.062], [0.075, -0.043], [0.073, -0.026]], 5), (t) => [lerp(0.013, 0.005, t), lerp(0.0125, 0.008, t)], (t) => (t > 0.5 ? C.accent : C.rubber), 10);
+  sweep(m, curve([[0.004, 0.07], [0.022, 0.061], [0.036, 0.067], [0.042, 0.081]], 3), (t) => [lerp(0.0095, 0.0045, t), lerp(0.0105, 0.0075, t)], (t) => (t > 0.45 ? C.accent : C.rubber), 7);
+  sweep(m, curve([[0.022, -0.056], [0.044, -0.069], [0.064, -0.062], [0.075, -0.043], [0.073, -0.026]], 3), (t) => [lerp(0.013, 0.005, t), lerp(0.0125, 0.008, t)], (t) => (t > 0.5 ? C.accent : C.rubber), 7);
 
   // Head: two cheeks round the pick, with a bolt each side.
   plate(m, [[-0.014, 0.397], [0.004, 0.41], [0.03, 0.413], [0.05, 0.4], [0.082, 0.366]], [[-0.02, 0.375], [-0.002, 0.374], [0.022, 0.374], [0.043, 0.372], [0.072, 0.352]], (i) => [0.0105, 0.0115, 0.0115, 0.0095, 0.006][i], C.head);
@@ -212,7 +213,7 @@ export function iceToolGeometry(): BufferGeometry {
   plate(m, [[-0.03, 0.404], [-0.02, 0.404], [-0.008, 0.405]], [[-0.03, 0.379], [-0.02, 0.381], [-0.008, 0.384]], (i) => [0.0095, 0.009, 0.0075][i], C.steel);
 
   // Pick: reverse curve, drooping, teeth along the underside.
-  const N = 60;
+  const N = 30;
   const top: P2[] = [];
   const bottom: P2[] = [];
   for (let i = 0; i <= N; i++) {
@@ -221,7 +222,7 @@ export function iceToolGeometry(): BufferGeometry {
     const y = 0.402 - 0.028 * t - 0.068 * t ** 1.75;
     const depth = lerp(0.031, 0.0065, step(0, 0.9, t)) * (1 - 0.93 * step(0.95, 1, t));
     // Saw teeth hook back towards the hand; none on the last few mm.
-    const tooth = i % 4 === 0 ? 1 : (4 - (i % 4)) / 4;
+    const tooth = i % 2 === 0 ? 1 : 0.35;
     top.push([f, y]);
     bottom.push([f - 0.0012 * tooth, y - depth + (t > 0.12 && t < 0.955 ? 0.0036 * (1 - tooth) : 0)]);
   }
@@ -233,7 +234,7 @@ export function iceToolGeometry(): BufferGeometry {
 
 function disc(m: Solid, f: number, y: number, r: number, x: number, dx: number, colour: string) {
   const c = linear(colour);
-  const n = 10;
+  const n = 8;
   const ring = (rr: number, xx: number) => Array.from({ length: n }, (_, j) => m.vertex(new Vector3(xx, y + Math.sin((j / n) * Math.PI * 2) * rr, -f + Math.cos((j / n) * Math.PI * 2) * rr), c));
   const [a, b] = [ring(r, x - dx), ring(r * 0.86, x)];
   const centre = m.vertex(new Vector3(x, y, -f), c);
@@ -252,7 +253,7 @@ export function finishProp(pos: number[], color: number[], index: number[]): Buf
   g.setAttribute("aRest", new BufferAttribute(p.slice(), 3));
   g.setAttribute("aPen", penNoise(p));
   g.setAttribute("aColor", new BufferAttribute(Float32Array.from(color), 3));
-  g.setIndex(index);
+  g.setIndex(new BufferAttribute(orderForCache(index, pos.length / 3), 1));
   g.computeVertexNormals();
   // Averaged over coincident vertices, so the hull closes at hard edges.
   const n = g.attributes.normal;

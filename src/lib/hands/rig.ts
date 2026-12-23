@@ -1,6 +1,6 @@
 /**
- * Scene objects for one gloved hand: the skinned glove (wash + ink hull, two
- * draw calls on shared geometry) and its bones.
+ * Scene objects for one gloved hand: the skinned glove (wash + ink hull, two draw calls
+ * on shared geometry) and its bones.
  *
  *   rig.object            add to a camera-relative group (rig space)
  *   rig.setPose(sample)   joint rotations (right-hand data, mirrored here)

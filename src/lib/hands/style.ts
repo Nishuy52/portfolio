@@ -13,7 +13,7 @@
  * colorspace chunk (the site's Canvas is `flat`), like the terrain.
  */
 
-import { BackSide, Color, DoubleSide, Float32BufferAttribute, FrontSide, ShaderMaterial, type Side, Vector3 } from "three";
+import { BackSide, Color, Float32BufferAttribute, FrontSide, ShaderMaterial, type Side, Vector3 } from "three";
 import type { HandQuality } from "./geometry";
 
 export interface HandPalette {
@@ -107,12 +107,13 @@ uniform vec3 uLightDir;
 uniform float uQuality;
 uniform float uPixelRatio;
 
-// Coverage of a line about px CSS pixels wide centred where d = 0. Fades
-// out where the surface is so oblique that it would smear.
-float inkLine(float d, float px) {
-  float fw = max(fwidth(d), 1e-6);
+// Coverage of a line about px CSS pixels wide centred where d = 0; fw is how
+// much d changes in a pixel. Fades out where the surface is so oblique that
+// it would smear. Callers work fw out from the pattern's own derivatives,
+// taken once: a derivative inside a branch makes the GPU run every branch.
+float inkLine(float d, float px, float fw) {
   px *= uPixelRatio;
-  return 1.0 - smoothstep(px * 0.5 - 0.5, px * 0.5 + 0.6, abs(d) / fw);
+  return 1.0 - smoothstep(px * 0.5 - 0.5, px * 0.5 + 0.6, abs(d) / max(fw, 1e-6));
 }
 
 // One layer of pen strokes: lines of constant c.x, each broken into strokes
@@ -129,6 +130,9 @@ float strokes(vec2 c, float fw, float spacing, float strokeLength, float drive, 
   float bend = 0.3 * spacing * sin((c.y * 80.0 + c.x * 37.0) / oct + seed);
   float x = (c.x + bend) / spacing;
   float row = floor(x);
+  // Most pixels lie between two strokes: done with them here.
+  float d = abs(fract(x) - 0.5) * spacing / fw;
+  if (d > (0.4 + 0.45 * drive) * uPixelRatio + 0.5) return 0.0;
   float r1 = hash31(vec3(row, seed, 3.1));
   float y = c.y / strokeLength + r1 * 7.0;
   float cell = floor(y);
@@ -138,7 +142,6 @@ float strokes(vec2 c, float fw, float spacing, float strokeLength, float drive, 
   float taper = smoothstep(0.0, 0.25, along) * (1.0 - smoothstep(reach - 0.3, reach, along));
   float gate = smoothstep(r2 * 0.75 - 0.1, r2 * 0.75 + 0.12, drive);
   float halfPx = (0.4 + 0.45 * drive) * taper * gate * uPixelRatio;
-  float d = abs(fract(x) - 0.5) * spacing / fw;
   return (1.0 - smoothstep(halfPx - 0.5, halfPx + 0.5, d)) * step(0.02, taper * gate) * min(1.0, halfPx * 2.0);
 }
 
@@ -165,20 +168,15 @@ float penDrive(float ndl) {
 const vertexCommon = /* glsl */ `
 #include <common>
 #include <skinning_pars_vertex>
-attribute vec3 aRest;
-attribute vec3 aPen;
-attribute float aPart;
-attribute vec3 aLine;
-attribute float aJoint;
+attribute vec4 aPen;
+attribute vec4 aLine;
 `;
 
 const fillVertex = /* glsl */ `
 ${vertexCommon}
 varying vec3 vRest;
-varying vec3 vPen;
-varying float vPart;
-varying vec3 vLine;
-varying float vJoint;
+varying vec4 vPen;
+varying vec4 vLine;
 varying vec3 vNormalV;
 varying vec3 vViewPos;
 
@@ -191,11 +189,10 @@ void main() {
   vec4 mv = modelViewMatrix * vec4(transformed, 1.0);
   vNormalV = normalize(normalMatrix * objectNormal);
   vViewPos = mv.xyz;
-  vRest = aRest;
-  vPen = aPen;
-  vPart = aPart;
+  // The pattern is the right hand's; the left is its mirror image.
+  vRest = vec3(position.x * sign(aPen.w), position.yz);
+  vPen = vec4(aPen.xyz, abs(aPen.w));
   vLine = aLine;
-  vJoint = aJoint;
   gl_Position = projectionMatrix * mv;
 }
 `;
@@ -209,10 +206,8 @@ ${NOISE}
 ${INKING}
 
 varying vec3 vRest;
-varying vec3 vPen;
-varying float vPart;
-varying vec3 vLine;
-varying float vJoint;
+varying vec4 vPen;
+varying vec4 vLine;
 varying vec3 vNormalV;
 varying vec3 vViewPos;
 
@@ -223,17 +218,23 @@ float palmLeather(vec3 p) {
 
 void main() {
   vec3 n = normalize(vNormalV);
-  bool inside = !gl_FrontFacing;
-  if (inside) n = -n;
   vec3 v = normalize(-vViewPos);
-  bool isPalm = vPart < 0.5;
-  bool isThumb = vPart > 1.5 && vPart < 2.5;
-  bool isDigit = vPart > 0.5 && vPart < 2.5;
-  bool isSleeve = vPart > 3.5;
+  float part = vPen.w;
+  bool isPalm = part < 1.5;
 
   // Pen pressure, and the odd skip.
   float wob = vPen.x;
   float gap = smoothstep(0.07, 0.17, vPen.y);
+
+  // Change per pixel of a pattern with gradient g over these coordinates.
+  vec3 restX = dFdx(vRest), restY = dFdy(vRest);
+  vec3 lineX = dFdx(vLine.xyz), lineY = dFdy(vLine.xyz);
+  vec3 fwRest = abs(restX) + abs(restY);
+  vec3 fwLine = abs(lineX) + abs(lineY);
+  float fwJoint = fwidth(vLine.w);
+  #define OVER_REST(g) (abs(dot(g, restX)) + abs(dot(g, restY)))
+  #define OVER_LINE(g) (abs(dot(g, lineX)) + abs(dot(g, lineY)))
+  vec2 hatchFw;
 
   vec3 base = uShell;
   float ink = 0.0;
@@ -243,70 +244,78 @@ void main() {
   if (isPalm) {
     vec3 p = vRest;
     hatchAt = vec2(p.y + p.x * 0.55, p.x - p.y * 0.55);
+    hatchFw = vec2(OVER_REST(vec3(0.55, 1.0, 0.0)), OVER_REST(vec3(1.35, 0.56, 0.0)));
     float palmar = smoothstep(-0.001, -0.006, p.z);
     float dorsal = 1.0 - smoothstep(-0.001, 0.004, -p.z);
     // Leather palm: the whole front of the hand down to the heel.
     float edge = palmLeather(p);
     float leather = step(0.0, edge) * step(-0.004, p.y);
     base = mix(base, uLeather, leather);
-    ink = max(ink, inkLine(edge, 1.0 + wob) * step(-0.004, p.y) * gap);
-    ink = max(ink, inkLine(p.y + 0.004, 1.0 + wob) * palmar * gap);
+    ink = max(ink, inkLine(edge, 1.0 + wob, fwRest.z) * step(-0.004, p.y) * gap);
+    ink = max(ink, inkLine(p.y + 0.004, 1.0 + wob, fwRest.y) * palmar * gap);
     // Reinforced patch across the palm, stitched just inside its edge.
     vec2 q = vec2((p.x + 0.001) / 0.027, (p.y - 0.054) / 0.029);
     vec2 q2 = q * q;
     float level = sqrt(length(q2));
-    ink = max(ink, inkLine(level - 1.0, 1.0 + wob) * palmar * gap);
+    float fwLevel = OVER_REST(vec3(q * q2 / vec2(0.027, 0.029), 0.0)) / max(level * level * level, 0.05);
+    ink = max(ink, inkLine(level - 1.0, 1.0 + wob, fwLevel) * palmar * gap);
     float dash = step(0.42, fract(atan(q.y, q.x) * 8.0));
-    ink = max(ink, inkLine(level - 0.88, 0.9) * palmar * dash * 0.8 * uQuality);
+    ink = max(ink, inkLine(level - 0.88, 0.9, fwLevel) * palmar * dash * 0.8 * uQuality);
     // Back of the hand: the edge of the knuckle padding and the seams that
     // run from it down to the wrist.
     float arc = p.y - (0.078 - 5.0 * p.x * p.x);
-    ink = max(ink, inkLine(arc, 1.0 + wob) * dorsal * step(abs(p.x), 0.037) * gap);
+    ink = max(ink, inkLine(arc, 1.0 + wob, OVER_REST(vec3(10.0 * p.x, 1.0, 0.0))) * dorsal * step(abs(p.x), 0.037) * gap);
     float run = step(0.026, p.y) * step(arc, 0.0);
-    ink = max(ink, inkLine(abs(p.x - 0.001) - 0.0105 - 0.05 * max(p.y - 0.03, 0.0), 0.8 + 0.6 * wob) * dorsal * run * gap * 0.8);
+    ink = max(ink, inkLine(abs(p.x - 0.001) - 0.0105 - 0.05 * max(p.y - 0.03, 0.0), 0.8 + 0.6 * wob, fwRest.x) * dorsal * run * gap * 0.8);
     // Wrist: elastic gather, then a strap with a tab in the accent colour.
     float strap = step(p.y, 0.006) * step(-0.015, p.y);
     float tab = strap * dorsal * step(-0.012, p.x) * step(p.x, 0.024);
     base = mix(base, uAccent, tab);
-    ink = max(ink, max(inkLine(p.y - 0.006, 1.0 + wob), inkLine(p.y + 0.015, 1.0 + wob)) * gap);
-    ink = max(ink, max(inkLine(p.x + 0.012, 1.0), inkLine(p.x - 0.024, 1.0)) * strap * dorsal);
+    ink = max(ink, max(inkLine(p.y - 0.006, 1.0 + wob, fwRest.y), inkLine(p.y + 0.015, 1.0 + wob, fwRest.y)) * gap);
+    ink = max(ink, max(inkLine(p.x + 0.012, 1.0, fwRest.x), inkLine(p.x - 0.024, 1.0, fwRest.x)) * strap * dorsal);
     float gatherRow = p.x * 1.0 + 0.0015 * sin(p.y * 300.0);
-    float gather = inkLine(abs(fract(gatherRow / 0.006) - 0.5) * 0.006, 0.8) * smoothstep(0.006, 0.009, p.y) * smoothstep(0.02, 0.012, p.y);
+    float gather = inkLine(abs(fract(gatherRow / 0.006) - 0.5) * 0.006, 0.8, fwRest.x) * smoothstep(0.006, 0.009, p.y) * smoothstep(0.02, 0.012, p.y);
     ink = max(ink, gather * dorsal * 0.55 * uQuality);
-  } else if (isDigit) {
+  } else if (part < 3.5) {
+    bool isThumb = part > 2.5;
     float across = vLine.x, fromTip = vLine.y, back = vLine.z;
     hatchAt = vec2(fromTip + across * 0.35, across + back * 1.2);
+    hatchFw = vec2(OVER_LINE(vec3(0.35, 1.0, 0.0)), OVER_LINE(vec3(1.15, 1.0, 0.96)));
     float palmar = step(back, 0.0);
     // Leather front, wrapped over the tip; the thumb wears more of it.
     float wrap = isThumb ? 0.0025 : 0.0005;
     float cap = fromTip + (isThumb ? 0.017 : 0.0125) + across * across * 60.0;
     float edge = max(wrap - back, cap);
+    float fwEdge = wrap - back > cap ? fwLine.z : OVER_LINE(vec3(120.0 * across, 1.0, 0.0));
     // Near its root a digit takes over the palm's edge, so the two meet.
     float root = isThumb ? smoothstep(-0.05, -0.078, fromTip) : smoothstep(-0.068, -0.082, fromTip);
     edge = mix(edge, palmLeather(vRest), root);
+    fwEdge = mix(fwEdge, fwRest.z, root);
     base = mix(base, uLeather, step(0.0, edge));
-    ink = max(ink, inkLine(edge, 1.0 + wob * 0.9) * gap * 0.9);
+    ink = max(ink, inkLine(edge, 1.0 + wob * 0.9, fwEdge) * gap * 0.9);
     // Creases where the finger bends: across the back, and folds in front.
-    float shift = vJoint + 0.0004 * sin(across * 700.0 + vRest.y * 90.0);
-    float crease = max(inkLine(shift - 0.0022, 0.9), inkLine(shift + 0.0026, 0.9));
-    crease = max(crease, inkLine(shift, 1.0) * palmar);
+    float shift = vLine.w + 0.0004 * sin(across * 700.0 + vRest.y * 90.0);
+    float crease = max(inkLine(shift - 0.0022, 0.9, fwJoint), inkLine(shift + 0.0026, 0.9, fwJoint));
+    crease = max(crease, inkLine(shift, 1.0, fwJoint) * palmar);
     ink = max(ink, crease * smoothstep(0.0085, 0.004, abs(across + 0.0012 * sin(shift * 900.0))) * gap * 0.75 * uQuality);
   } else {
     float around = vLine.x, s = vLine.y, fold = vLine.z;
     base = uSleeve;
     float girth = around * 0.27;
     hatchAt = vec2(s + 0.004 * sin(around * 12.566) + girth * 0.3, girth);
+    float swing = 0.05 * cos(around * 12.566) + 0.081;
+    hatchFw = vec2(OVER_LINE(vec3(swing, 1.0, 0.0)), OVER_LINE(vec3(swing + 0.216, 1.0, 0.0)));
     // Hem and its stitching, the cuff tab, and the folds' own lines.
-    ink = max(ink, inkLine(s - 0.0135, 1.0 + wob) * gap);
-    ink = max(ink, inkLine(s - 0.0165, 0.8) * step(0.4, fract(girth / 0.005)) * 0.7 * uQuality);
+    ink = max(ink, inkLine(s - 0.0135, 1.0 + wob, fwLine.y) * gap);
+    ink = max(ink, inkLine(s - 0.0165, 0.8, fwLine.y) * step(0.4, fract(girth / 0.005)) * 0.7 * uQuality);
     float onBack = abs(around < 0.5 ? around : around - 1.0);
     float tab = step(0.024, s) * step(s, 0.043) * step(onBack, 0.13);
     base = mix(base, mix(uSleeve, uInk, 0.35 * (1.0 - uNegative)), tab);
-    ink = max(ink, max(inkLine(s - 0.024, 1.1), inkLine(s - 0.043, 1.1)) * step(onBack, 0.13));
-    ink = max(ink, inkLine(onBack - 0.13, 1.1) * step(0.024, s) * step(s, 0.043));
+    ink = max(ink, max(inkLine(s - 0.024, 1.1, fwLine.y), inkLine(s - 0.043, 1.1, fwLine.y)) * step(onBack, 0.13));
+    ink = max(ink, inkLine(onBack - 0.13, 1.1, fwLine.x) * step(0.024, s) * step(s, 0.043));
     float valley = smoothstep(-0.55, -0.85, fold);
     float long_ = smoothstep(0.35, 0.6, 0.5 + 0.28 * sin(around * 23.0 + s * 41.0) + 0.22 * sin(s * 77.0 - around * 31.0));
-    ink = max(ink, inkLine(fold + 0.8, 1.2 + wob) * long_ * gap * 0.85 * uQuality * step(0.05, s));
+    ink = max(ink, inkLine(fold + 0.8, 1.2 + wob, fwLine.z) * long_ * gap * 0.85 * uQuality * step(0.05, s));
     base = mix(base, base * 0.8, valley * long_);
   }
 
@@ -315,10 +324,9 @@ void main() {
   vec3 col = wash(base, ndl, vPen.z, light);
 
 #ifdef HATCH
-  float drive = penDrive(ndl + (isSleeve ? vLine.z * 0.25 : 0.0));
-  float cross_ = hatchAt.x + hatchAt.y * 0.8;
-  float pen = strokes(hatchAt, fwidth(hatchAt.x), 0.002, 0.034, drive, 1.0 + vPart);
-  pen = max(pen, strokes(vec2(cross_, hatchAt.y), fwidth(cross_), 0.0026, 0.026, max(drive - 0.5, 0.0) * 1.5, 9.0 + vPart));
+  float drive = penDrive(ndl + (part > 3.5 ? vLine.z * 0.25 : 0.0));
+  float pen = strokes(hatchAt, hatchFw.x, 0.002, 0.034, drive, part);
+  if (drive > 0.51) pen = max(pen, strokes(vec2(hatchAt.x + hatchAt.y * 0.8, hatchAt.y), hatchFw.y, 0.0026, 0.026, max(drive - 0.5, 0.0) * 1.5, 8.0 + part));
   col = mix(col, uInk, pen * 0.72);
 #endif
 
@@ -327,7 +335,6 @@ void main() {
   // Ink where the surface turns away: folds and overlaps the hull misses.
   float rim = 1.0 - smoothstep(0.1, 0.2 + 0.1 * wob, dot(n, v));
   col = mix(col, uInk, rim * 0.8);
-  if (inside) col = mix(uShade * mix(0.45, 1.0, uNegative), uInk, 0.35 * (1.0 - uNegative));
 
   gl_FragColor = vec4(col, 1.0);
   #include <colorspace_fragment>
@@ -399,7 +406,6 @@ varying vec3 vNormalV;
 varying vec3 vViewPos;
 void main() {
   vec3 n = normalize(vNormalV);
-  if (!gl_FrontFacing) n = -n;
   float ndl = dot(n, uLightDir);
   float light;
   vec3 col = wash(vColor3, ndl, vPen.z, light);
@@ -451,7 +457,7 @@ export function createHandMaterials(quality: HandQuality = "full", palette: Hand
   const make = (vertexShader: string, fragmentShader: string, side: Side) =>
     new ShaderMaterial({ vertexShader, fragmentShader, side, uniforms: u, defines: { ...defines } });
   const m: HandMaterials = {
-    fill: make(fillVertex, fillFragment, DoubleSide),
+    fill: make(fillVertex, fillFragment, FrontSide),
     outline: make(outlineVertex, outlineFragment, BackSide),
     prop: make(propVertex, propFragment, FrontSide),
     propOutline: make(propOutlineVertex, outlineFragment, BackSide),
@@ -462,7 +468,7 @@ export function createHandMaterials(quality: HandQuality = "full", palette: Hand
 
 export function applyHandPalette(m: HandMaterials, p: Partial<HandPalette>): void {
   const full = { ...DEFAULT_HAND_PALETTE, ...p };
-  const u = m.fill.uniforms;
+  const u = m.outline.uniforms;
   u.uShell.value.set(full.shell);
   u.uLeather.value.set(full.leather);
   u.uAccent.value.set(full.accent);
@@ -476,13 +482,13 @@ export function applyHandPalette(m: HandMaterials, p: Partial<HandPalette>): voi
 /** Light direction in view space (camera-relative): the scene's sun turned
  *  by the camera's inverse rotation. */
 export function setHandLight(m: HandMaterials, viewDir: Vector3): void {
-  m.fill.uniforms.uLightDir.value.copy(viewDir).normalize();
+  m.outline.uniforms.uLightDir.value.copy(viewDir).normalize();
 }
 
 /** Keep lines a constant on-screen width: call when the camera's fov or the
  *  drawing-buffer size changes. */
 export function setHandViewport(m: HandMaterials, fovDeg: number, heightCssPx: number, pixelRatio: number, outlinePx?: number): void {
-  const u = m.fill.uniforms;
+  const u = m.outline.uniforms;
   u.uOutline.value = (2 * Math.tan((fovDeg * Math.PI) / 360)) / Math.max(1, heightCssPx);
   if (outlinePx !== undefined) u.uOutlinePx.value = outlinePx;
   u.uPixelRatio.value = pixelRatio;

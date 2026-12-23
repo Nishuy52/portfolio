@@ -1,8 +1,8 @@
 /**
  * The glove, sculpted in code. The hand is a signed distance field (tapered
  * capsules for the bones, blended where a real glove has webbing and
- * padding, kept apart between the fingers), meshed once with surface nets
- * and skinned to the skeleton. One closed surface means one clean ink
+ * padding, kept apart between the fingers), meshed ahead of time
+ * (gloveBake.ts) and skinned to the skeleton. One closed surface means one clean ink
  * contour: no rings where a finger meets the palm.
  *
  * It is modelled with the fingers spread (SCULPT_POSE) so neighbours do not
@@ -11,16 +11,19 @@
  * The jacket sleeve is a separate folded tube over the glove's wrist.
  *
  * Extra attributes for the style shader:
- *   aRest  vec3  sculpt position, right-hand frame (pattern space)
- *   aPen   vec3  pen noise at aRest (style.ts penNoise)
- *   aPart  float 0 palm, 1 finger, 2 thumb, 3 (unused), 4 sleeve
- *   aLine  vec3  digits: across (m), distance from the tip (m, <= 0),
- *                towards the back (m); sleeve: angle 0..1, along (m), fold
- *   aJoint float signed distance along the digit to the nearest crease joint
+ *   aPen   vec4  pen noise at the sculpt position (style.ts penNoise); then
+ *                1 palm, 2 finger, 3 thumb, 4 sleeve, negative on the left
+ *   aLine  vec4  digits: across (m), distance from the tip (m, <= 0),
+ *                towards the back (m); sleeve: angle 0..1, along (m), fold;
+ *                then the signed distance along the digit to the nearest
+ *                crease joint
  */
 
 import { BufferAttribute, BufferGeometry, Quaternion, Vector3 } from "three";
 import { penNoise } from "./style";
+import { unpackGlove } from "./gloveFormat";
+import { GLOVE } from "./gloveShape";
+import { orderForCache } from "./vertexOrder";
 import {
   BONES,
   BONE_INDEX,
@@ -38,10 +41,7 @@ import {
 } from "./skeleton";
 
 export type HandQuality = "full" | "lite";
-export const PART = { palm: 0, finger: 1, thumb: 2, sleeve: 4 } as const;
-
-/** Edge of a meshing cell, metres. */
-const CELL: Record<HandQuality, number> = { full: 0.003, lite: 0.0044 };
+export const PART = { palm: 1, finger: 2, thumb: 3, sleeve: 4 } as const;
 
 /** Joints that get a half-way bone, so a sharp bend keeps its thickness. */
 export const HALF_JOINTS: readonly JointName[] = ["thumbCmc", "thumbMcp", "thumbIp", ...FINGERS.flatMap((f) => digitBones(f))];
@@ -212,97 +212,14 @@ function handDistance(s: Sculpt, x: number, y: number, z: number): number {
 
 /* ---------- meshing ---------- */
 
-interface Net {
-  positions: number[];
-  normals: number[];
-  index: number[];
-}
+export type Field = (x: number, y: number, z: number) => number;
 
-/** Naive surface nets over the hand's bounding box, skipping empty space. */
-function surfaceNets(field: (x: number, y: number, z: number) => number, h: number): Net {
-  const lo = [-0.108, -0.094, -0.066];
-  const hi = [0.082, 0.206, 0.04];
-  const n = lo.map((l, i) => Math.ceil((hi[i] - l) / h) + 2);
-  const [nx, ny, nz] = n;
-  const D = new Float32Array(nx * ny * nz).fill(1);
-  const at = (i: number, j: number, k: number) => i + nx * (j + ny * k);
-  // Coarse pass: blocks further from the surface than they are wide stay empty.
-  const B = 5;
-  const reach = B * h * Math.sqrt(3) * 0.5 * 1.5 + h * 2;
-  for (let k0 = 0; k0 < nz; k0 += B)
-    for (let j0 = 0; j0 < ny; j0 += B)
-      for (let i0 = 0; i0 < nx; i0 += B) {
-        const c = field(lo[0] + (i0 + B / 2) * h, lo[1] + (j0 + B / 2) * h, lo[2] + (k0 + B / 2) * h);
-        const empty = Math.abs(c) > reach;
-        for (let k = k0; k < Math.min(nz, k0 + B); k++)
-          for (let j = j0; j < Math.min(ny, j0 + B); j++)
-            for (let i = i0; i < Math.min(nx, i0 + B); i++)
-              D[at(i, j, k)] = empty ? c : field(lo[0] + i * h, lo[1] + j * h, lo[2] + k * h);
-      }
-
-  const cell = new Int32Array(nx * ny * nz).fill(-1);
-  const positions: number[] = [];
-  const normals: number[] = [];
-  const e = h * 0.4;
-  const g = [0, 0, 0];
-  const gradient = (x: number, y: number, z: number) => {
-    // Four samples at the corners of a tetrahedron.
-    const a = field(x + e, y - e, z - e), b = field(x - e, y - e, z + e), c = field(x - e, y + e, z - e), d = field(x + e, y + e, z + e);
-    g[0] = a - b - c + d;
-    g[1] = d - a - b + c;
-    g[2] = d - a + b - c;
-    const l = Math.hypot(g[0], g[1], g[2]) || 1;
-    g[0] /= l;
-    g[1] /= l;
-    g[2] /= l;
-  };
-  for (let k = 0; k < nz - 1; k++)
-    for (let j = 0; j < ny - 1; j++)
-      for (let i = 0; i < nx - 1; i++) {
-        let mask = 0;
-        for (let c = 0; c < 8; c++) if (D[at(i + (c & 1), j + ((c >> 1) & 1), k + (c >> 2))] < 0) mask |= 1 << c;
-        if (mask === 0 || mask === 255) continue;
-        let sx = 0, sy = 0, sz = 0, m = 0;
-        for (let a = 0; a < 8; a++)
-          for (const bit of [1, 2, 4]) {
-            const b = a | bit;
-            if (b === a || ((mask >> a) & 1) === ((mask >> b) & 1)) continue;
-            const da = D[at(i + (a & 1), j + ((a >> 1) & 1), k + (a >> 2))];
-            const db = D[at(i + (b & 1), j + ((b >> 1) & 1), k + (b >> 2))];
-            const t = da / (da - db);
-            sx += (a & 1) + (bit === 1 ? t : 0);
-            sy += ((a >> 1) & 1) + (bit === 2 ? t : 0);
-            sz += (a >> 2) + (bit === 4 ? t : 0);
-            m++;
-          }
-        let x = lo[0] + (i + sx / m) * h, y = lo[1] + (j + sy / m) * h, z = lo[2] + (k + sz / m) * h;
-        // One step onto the true surface smooths out the grid.
-        gradient(x, y, z);
-        const d = Math.max(-h, Math.min(h, field(x, y, z)));
-        x -= g[0] * d;
-        y -= g[1] * d;
-        z -= g[2] * d;
-        gradient(x, y, z);
-        cell[at(i, j, k)] = positions.length / 3;
-        positions.push(x, y, z);
-        normals.push(g[0], g[1], g[2]);
-      }
-
-  const index: number[] = [];
-  const quad = (a: number, b: number, c: number, d: number, flip: boolean) => {
-    if (a < 0 || b < 0 || c < 0 || d < 0) return;
-    if (flip) index.push(a, c, b, a, d, c);
-    else index.push(a, b, c, a, c, d);
-  };
-  for (let k = 1; k < nz - 1; k++)
-    for (let j = 1; j < ny - 1; j++)
-      for (let i = 1; i < nx - 1; i++) {
-        const s = D[at(i, j, k)] < 0;
-        if (s !== D[at(i + 1, j, k)] < 0) quad(cell[at(i, j - 1, k - 1)], cell[at(i, j, k - 1)], cell[at(i, j, k)], cell[at(i, j - 1, k)], !s);
-        if (s !== D[at(i, j + 1, k)] < 0) quad(cell[at(i - 1, j, k - 1)], cell[at(i - 1, j, k)], cell[at(i, j, k)], cell[at(i, j, k - 1)], !s);
-        if (s !== D[at(i, j, k + 1)] < 0) quad(cell[at(i - 1, j - 1, k)], cell[at(i, j - 1, k)], cell[at(i, j, k)], cell[at(i - 1, j, k)], !s);
-      }
-  return { positions, normals, index };
+/** Unit gradient of a field: four samples at the corners of a tetrahedron. */
+export function gradientOf(field: Field, x: number, y: number, z: number, e: number): [number, number, number] {
+  const a = field(x + e, y - e, z - e), b = field(x - e, y - e, z + e), c = field(x - e, y + e, z - e), d = field(x + e, y + e, z + e);
+  const g = [a - b - c + d, d - a - b + c, d - a + b - c];
+  const l = Math.hypot(g[0], g[1], g[2]) || 1;
+  return [g[0] / l, g[1] / l, g[2] / l];
 }
 
 /* ---------- skin and pattern ---------- */
@@ -310,7 +227,6 @@ function surfaceNets(field: (x: number, y: number, z: number) => number, h: numb
 interface Mesh {
   pos: number[];
   normal: number[];
-  rest: number[];
   part: number[];
   line: number[];
   joint: number[];
@@ -373,10 +289,20 @@ function skinAt(s: Sculpt, x: number, y: number, z: number): [number[], number[]
   return [top.map(([b]) => b), top.map(([, v]) => v / sum)];
 }
 
+/** Signed distance to the sculpted glove, metres. */
+export function gloveField(): Field {
+  const s = sculpt();
+  return (x, y, z) => handDistance(s, x, y, z);
+}
+
 function gloveMesh(quality: HandQuality): Mesh {
   const s = sculpt();
-  const net = surfaceNets((x, y, z) => handDistance(s, x, y, z), CELL[quality]);
-  const m: Mesh = { pos: [], normal: [], rest: [], part: [], line: [], joint: [], skinIndex: [], skinWeight: [], index: [] };
+  const { positions, index } = unpackGlove(GLOVE[quality]);
+  const field = gloveField();
+  const normals: number[] = [];
+  for (let i = 0; i < positions.length; i += 3) normals.push(...gradientOf(field, positions[i], positions[i + 1], positions[i + 2], 0.0018));
+  const net = { positions, normals, index };
+  const m: Mesh = { pos: [], normal: [], part: [], line: [], joint: [], skinIndex: [], skinWeight: [], index: [] };
   const count = net.positions.length / 3;
   const owner = new Int8Array(count);
   const skins: [number[], number[]][] = [];
@@ -405,7 +331,6 @@ function gloveMesh(quality: HandQuality): Mesh {
     made.set(key, id);
     const [x, y, z] = net.positions.slice(i * 3, i * 3 + 3);
     m.pos.push(x, y, z);
-    m.rest.push(x, y, z);
     m.normal.push(...net.normals.slice(i * 3, i * 3 + 3));
     m.skinIndex.push(...skins[i][0]);
     m.skinWeight.push(...skins[i][1]);
@@ -447,7 +372,7 @@ function sleeveFold(theta: number, s: number): number {
 }
 
 function sleeveMesh(m: Mesh, quality: HandQuality) {
-  const [R, S] = quality === "full" ? [40, 62] : [18, 22];
+  const [R, S] = quality === "full" ? [26, 24] : [18, 16];
   const point = (theta: number, s: number, inset = 0) => {
     const open = smooth(0, 0.3, s);
     const gather = 1 - 0.1 * Math.exp(-(((s - 0.035) / 0.012) ** 2)); // the cuff tab draws it in
@@ -469,9 +394,9 @@ function sleeveMesh(m: Mesh, quality: HandQuality) {
       const ds = point(th, s + e, inset).sub(point(th, s - e, inset));
       const n = du.cross(ds).normalize();
       if (n.dot(new Vector3(p.x, 0, p.z)) < 0) n.negate();
-      if (inset > 0) n.lerp(new Vector3(0, 1, 0), 0.7).normalize();
+      // The lining faces the wrist.
+      if (inset > 0) n.negate().lerp(new Vector3(0, 1, 0), 0.7).normalize();
       m.pos.push(p.x, p.y, p.z);
-      m.rest.push(p.x, p.y, p.z);
       m.normal.push(n.x, n.y, n.z);
       m.part.push(PART.sleeve);
       m.line.push(j / R, s, sleeveFold(th, s));
@@ -495,15 +420,18 @@ function rightHand(quality: HandQuality): Mesh {
   if (!m) {
     m = gloveMesh(quality);
     sleeveMesh(m, quality);
+    m.index = Array.from(orderForCache(m.index, m.pos.length / 3));
     cache.set(quality, m);
   }
   return m;
 }
 
-/** Sculpt ahead of time (e.g. while idle), so the first use does not. */
+/** Unpack ahead of time (e.g. while idle), so the first use does not. */
 export const prepareHands = (quality: HandQuality = "full"): void => void rightHand(quality);
 
-/** Skinned glove geometry for one hand, in the sculpt pose. The sculpting is
+const withFourth = (xyz: ArrayLike<number>, w: ArrayLike<number>) => Float32Array.from({ length: w.length * 4 }, (_, i) => (i % 4 === 3 ? w[i >> 2] : xyz[(i >> 2) * 3 + (i % 4)]));
+
+/** Skinned glove geometry for one hand, in the sculpt pose. The work is
  *  shared by both hands and done once per quality. */
 export function buildHandGeometry(side: Side, quality: HandQuality = "full"): BufferGeometry {
   const m = rightHand(quality);
@@ -520,11 +448,10 @@ export function buildHandGeometry(side: Side, quality: HandQuality = "full"): Bu
   const g = new BufferGeometry();
   g.setAttribute("position", new BufferAttribute(pos, 3));
   g.setAttribute("normal", new BufferAttribute(normal, 3));
-  g.setAttribute("aRest", new BufferAttribute(Float32Array.from(m.rest), 3));
-  g.setAttribute("aPen", penNoise(m.rest));
-  g.setAttribute("aPart", new BufferAttribute(Float32Array.from(m.part), 1));
-  g.setAttribute("aLine", new BufferAttribute(Float32Array.from(m.line), 3));
-  g.setAttribute("aJoint", new BufferAttribute(Float32Array.from(m.joint), 1));
+  const pen = penNoise(m.pos).array;
+  const sign = side === "left" ? -1 : 1;
+  g.setAttribute("aPen", new BufferAttribute(withFourth(pen, m.part.map((p) => p * sign)), 4));
+  g.setAttribute("aLine", new BufferAttribute(withFourth(m.line, m.joint), 4));
   g.setAttribute("skinIndex", new BufferAttribute(Uint16Array.from(m.skinIndex), 4));
   g.setAttribute("skinWeight", new BufferAttribute(Float32Array.from(m.skinWeight), 4));
   g.setIndex(new BufferAttribute(index, 1));

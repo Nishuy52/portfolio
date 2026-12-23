@@ -243,10 +243,11 @@ describe("glove", () => {
       a.fromBufferAttribute(p, index.getX(i));
       b.fromBufferAttribute(p, index.getX(i + 1)).sub(a);
       c.fromBufferAttribute(p, index.getX(i + 2)).sub(a);
-      m.fromBufferAttribute(n, index.getX(i));
+      m.set(0, 0, 0);
+      for (let k = 0; k < 3; k++) m.add(new Vector3().fromBufferAttribute(n, index.getX(i + k)));
       if (b.cross(c).dot(m) < 0) bad++;
     }
     expect(bad / (index.count / 3)).toBeLessThan(0.006);
-    expect(index.count / 3).toBeLessThan(quality === "full" ? 32000 : 11000);
+    expect(index.count / 3).toBeLessThan(quality === "full" ? 7000 : 4600);
   });
 });
