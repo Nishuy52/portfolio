@@ -1,5 +1,6 @@
 /** One piece on a pitch: placed, tested, a draw on it, and the rope clipped. */
 
+import { easeInOut, vAdd } from "@/lib/gear/math";
 import { NUT_SIZES } from "@/lib/gear/nut";
 import type { Vec3 } from "@/lib/gear/types";
 import { BELAY } from "@/lib/scene/belayer";
@@ -33,7 +34,7 @@ export const PIECES: Partial<Record<WallSiteId, { piece: () => Placed; draw: Dra
   "p1-protection": {
     piece: () => {
       const { size, v } = bestNut(WALL_SITES["p1-protection"].v);
-      return placeNut("nut", size, v, 0.085);
+      return placeNut("nut", size, v, 0.085, 0.36);
     },
     draw: "sport",
   },
@@ -57,7 +58,7 @@ export const PIECES: Partial<Record<WallSiteId, { piece: () => Placed; draw: Dra
   "p5-protection": {
     piece: () => {
       const { u, v } = WALL_SITES["p5-protection"];
-      return placeScrew("screw", iceNear(u, v, 0.2)!);
+      return placeScrew("screw", iceNear(u + 0.08, v, 0.2)!);
     },
     draw: "twisted",
   },
@@ -76,9 +77,11 @@ export function protection(id: WallSiteId): Stop {
   // The way on is up and to the right of the crack, where the climber is: gates face left.
   const runner = hangDraw("draw", draw, piece, eye[0] >= piece.clip[0] ? -1 : 1, room);
   const seat = runner.seat, gate = eye[0] >= piece.clip[0] ? -1 : 1;
+  /** Up from the harness, clear of what bulges between. */
+  const carry = (t: number): Vec3 => vAdd(bring(hip, piece.clip, t), [0, 0, 0.12 * Math.sin(Math.PI * easeInOut(t) ** 1.6)]);
   const hang = runner.hangs((p) => {
     const on = phases(p), { push, slack } = clipLoad(on("rope"));
-    return { t: on("hook"), off: bring(hip, piece.clip, on("fetch")), push: -gate * push, slack };
+    return { t: on("hook"), off: carry(on("fetch")), push: -gate * push, slack };
   });
   const at = (progress: number): Moment => {
     const on = phases(progress);
@@ -88,7 +91,7 @@ export function protection(id: WallSiteId): Stop {
     for (const k in runner.strands) m.strands[k] = null;
     if (on("bring") < 1) return moved(m, bring(hip, p.grips.right?.position ?? piece.fit.at, on("bring")));
     if (on("fetch") <= 0) return m;
-    const d = runner.at(on("hook"), clipGate(on("rope")), bring(hip, piece.clip, on("fetch")), hang(progress));
+    const d = runner.at(on("hook"), clipGate(on("rope")), carry(on("fetch")), hang(progress));
     const rope = on("rope") > 0 ? clipRope(on("rope"), d.low, hip, out, room, { second: id === "p1-protection" ? BELAY.device : undefined }) : null;
     Object.assign(m.items, d.items);
     Object.assign(m.strands, d.strands);

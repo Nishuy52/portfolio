@@ -19,6 +19,7 @@
 import { ExtrudeGeometry, Shape, type BufferGeometry } from "three";
 import { DEG, clamp, easeInOut, lerp, quatAxisAngle, smoothstep, spans, vAdd, vScale } from "./math";
 import { grip, timelineFrame } from "./timeline";
+import { polylineLength } from "./tube";
 import type { PlacementFrame, Pose, Vec2, Vec3 } from "./types";
 
 export interface TricamSize {
@@ -149,22 +150,25 @@ export interface TricamTape {
   clip: Vec3;
 }
 
-/** The tape with the piece turned by `rotation`, about its tip. It runs in the groove to where the groove points along the pull. */
-export function tricamTape(size: TricamSize, rotation: number, lean = 0): TricamTape {
+/** The tape with the piece turned by `rotation`, about its tip. It runs in the groove to where the groove points along the pull. `placed`: how far it is turned once placed, which is what its length is measured by. */
+export function tricamTape(size: TricamSize, rotation: number, lean = 0, placed = rotation): TricamTape {
   const { sweep, radius, angle } = tricamDims(size);
   const start = sweep - 0.1;
   const leave = clamp(angle - rotation, 0, start);
   const inset = TRICAM_TAPE.b + 0.0006;
-  const strap: Vec3[] = Array.from({ length: 24 }, (_, i) => {
-    const a = lerp(start, leave, i / 23);
-    const [x, y] = polar(radius(a) - inset, a + rotation);
-    return [x, y, 0];
-  });
+  const groove = (leave: number, turn: number): Vec3[] =>
+    Array.from({ length: 24 }, (_, i) => {
+      const [x, y] = polar(radius(lerp(start, leave, i / 23)) - inset, lerp(start, leave, i / 23) + turn);
+      return [x, y, 0];
+    });
+  const strap = groove(leave, rotation);
+  // What more of it lies in the groove than once it is placed, hangs out less.
+  const hanging = STRAP + polylineLength(groove(clamp(angle - placed, 0, start), placed)) - polylineLength(strap);
   const end = strap[strap.length - 1];
   const dir: Vec3 = [0, -Math.cos(lean), Math.sin(lean)];
   for (let i = 1; i <= 12; i++) {
     // Eases from straight down in the groove to the way it is pulled.
-    const d = (STRAP * i) / 12;
+    const d = (hanging * i) / 12;
     const t = smoothstep(0, 0.03, d);
     strap.push([end[0], end[1] - d * lerp(1, -dir[1], t), d * dir[2] * t]);
   }
@@ -205,7 +209,7 @@ export function tricamPlacement(size: TricamSize, progress: number, opts: { crac
     const spare = Math.max(0, crackWidth - span);
     const tip: Vec3 = [-crackWidth / 2 + (spare / 2) * (1 - seat), -0.02 * (1 - approach), lerp(lerp(0.16, 0.1, approach), -depth, insert)];
     const lean = lerp(35, 18, at("load")) * DEG;
-    const tape = tricamTape(size, rotation, lean);
+    const tape = tricamTape(size, rotation, lean, fit.rotation);
     const tension = Math.max(Math.sin(Math.PI * at("set")) * 0.6, at("load"));
     const move = (p: Vec3) => vAdd(p, tip);
     const hold = seat < 1 || at("set") <= 0 ? tape.strap[27] : tape.clip;

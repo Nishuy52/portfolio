@@ -259,14 +259,14 @@ export function hangDraw(name: string, kind: DrawKind, piece: Pick<Placed, "clip
   const d = kind === "alpine" ? alpineDraw(0) : sportDraw();
   const face = quatMul(quatAxisAngle([0, 1, 0], yaw), quatAxisAngle([0, 1, 0], gate < 0 ? Math.PI : 0));
   const out = quatRotate(quatAxisAngle([0, 1, 0], yaw), [0, 0, 1]);
-  // Lean out over whatever bulges below.
+  // Lean out over whatever bulges below: it lies against it.
   let slope = 0;
   const low = d.ropeSeat[1] - 0.012;
-  for (let i = 4; i <= 40; i++) {
-    const y = (low * i) / 40, need = i > 30 ? 0.022 : 0.012;
-    for (const x of [-0.02, 0, 0.02]) {
+  for (let i = 5; i <= 40; i++) {
+    const y = (low * i) / 40, wide = i < 12 ? 0.02 : i > 28 ? 0.027 : 0.009;
+    for (const x of [-wide, 0, wide]) {
       const p = vAdd(piece.clip, [x, y, 0]);
-      slope = Math.max(slope, (need - room(p)) / -y);
+      slope = Math.max(slope, (0.0075 - room(p)) / -y);
     }
   }
   const lean = quatAxisAngle(vNorm(vCross([0, -1, 0], out)), Math.atan(slope));
@@ -290,7 +290,14 @@ export function hangDraw(name: string, kind: DrawKind, piece: Pick<Placed, "clip
   const web: Webbing = { ...soft, bow: soft.bow.map(([a, x, z]) => [a, x, gate < 0 ? -z : z]) };
   const upper: Vec3 = quatRotate(quatAxisAngle([0, 1, 0], twist), d.upperRod);
   // The piece stays: the draw moves the other way.
-  const from = (t: number, off: Vec3): Vec3 => vAdd(vAdd(origin, off), all.turn(vSub(seated, quatRotate(flip, intoBasket(t, piece.radius).strand))));
+  const from = (t: number, off: Vec3): Vec3 => {
+    const p = vAdd(vAdd(origin, off), all.turn(vSub(seated, quatRotate(flip, intoBasket(t, piece.radius).strand))));
+    if (t >= 1) return p;
+    // On its way there the hand keeps it off the rock.
+    const f = frameAt(p, turn);
+    const deep = Math.max(0, ...[0, -0.03, -0.06, -0.09, -0.13].flatMap((y) => [-0.024, 0, 0.024].map((x) => 0.009 - room(f.point([x, y, 0])))));
+    return vAdd(p, vScale(out, deep * (1 - smoothstep(0.7, 1, t))));
+  };
   const ends = kind === "alpine" ? { gate: "wire", color: "#D8A52E" } as const : null;
   return {
     items: {
@@ -308,7 +315,16 @@ export function hangDraw(name: string, kind: DrawKind, piece: Pick<Placed, "clip
       const at = from(t, off), f = frameAt(at, turn);
       // The hand holds the top one: only once it is let go does that swing too.
       const free = smoothstep(0.75, 1, t);
-      const held = swung([hang.swing[0] * free, hang.swing[1] * free], side, out), all = swung(hang.swing, side, out);
+      // Swinging against the rock, it comes out along it.
+      const [along, away] = hang.swing;
+      let clear = 0;
+      const plumb = swung([along, away], side, out);
+      for (const y of [0.55, 0.7, 0.85, 1]) for (const x of [-0.02, 0, 0.02]) {
+        const p = about(f.point([y > 0.6 ? 1.35 * x : x / 2, (low + 0.012) * y, 0]), at, plumb);
+        clear = Math.max(clear, (0.0075 - room(p)) / (-low * y));
+      }
+      const swing = [along, away + Math.atan(clear)] as const;
+      const held = swung([swing[0] * free, swing[1] * free], side, out), all = swung(swing, side, out);
       const pivot = about(f.point(upper), at, held);
       const g = frameAt(pivot, quatMul(all, turn));
       const point = (p: Vec3) => g.point(vSub(p, upper));
@@ -374,7 +390,7 @@ export function clipRope(t: number, { biner, seat }: Low, hip: Vec3, out: Vec3, 
   const loose = (x: number, y: number, z: number): Vec3 => vAdd(s, vAdd([x, y, 0], vScale(out, z)));
   const held = [loose(0, -0.17, -0.03), loose(0, -0.09, -0.024), loose(0, -0.014, -0.0135), s, ...leaves(s, 1)];
   const ended = [...behind, seat, ...front];
-  const points = catmullRom(held.map((p, i) => vLerp(p, ended[i], settle)), 49);
+  const points = catmullRom(held.map((p, i) => vLerp(p, ended[i], settle)), 49).map((p) => vAdd(p, vScale(out, Math.max(0, ROPE_RADIUS + 0.001 - room(p)))));
   const letting = t >= 0.92;
   return {
     points,
