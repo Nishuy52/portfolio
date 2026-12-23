@@ -15,6 +15,12 @@ type File = { HEAD: StopFile; DATA: string };
 export const BAKED: Partial<Record<StopId, () => Promise<File>>> = {
   "simul-ridge": () => import("./baked/simul-ridge"),
   "last-belay": () => import("./baked/last-belay"),
+  "simul-glacier": () => import("./baked/simul-glacier"),
+  "ridge-placement-1": () => import("./baked/ridge-placement-1"),
+  "ridge-placement-2": () => import("./baked/ridge-placement-2"),
+  "p1-belay": () => import("./baked/p1-belay"),
+  "p2-belay": () => import("./baked/p2-belay"),
+  "p4-belay": () => import("./baked/p4-belay"),
   "p1-protection": () => import("./baked/p1-protection"),
   "p2-protection": () => import("./baked/p2-protection"),
   "p3-protection": () => import("./baked/p3-protection"),

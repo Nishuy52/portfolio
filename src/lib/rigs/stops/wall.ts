@@ -31,23 +31,26 @@ export function rockUnder([x, y]: Vec3, upper: boolean): number {
 export interface Placed {
   items: Record<string, ItemSpec>;
   strands: Record<string, StrandSpec>;
-  at(t: number): { items: Record<string, ItemState>; strands: Record<string, StrandState>; grips: Grips };
+  /** `pull`: the way its sling is drawn, where it has one; plumb if left out. */
+  at(t: number, pull?: Vec3): { items: Record<string, ItemState>; strands: Record<string, StrandState>; grips: Grips };
   /** Where a carabiner's rod bears once it is in: the strand's middle, its radius, and the way through it. */
   clip: Vec3;
+  /** The same with the sling drawn some other way. */
+  clipWhen?(pull: Vec3): Vec3;
   radius: number;
   through: Vec3;
+  /** The pull it is set for, and how far off that it still holds, radians. */
+  holds: { along: Vec3; within: number };
   /** For the anchor library: which piece, and how it sits. */
   fit: { size: string; at: Vec3; width: number; good: boolean };
 }
 
-interface Spot {
+export interface Spot {
   frame: Frame;
   width: number;
-  v: number;
-  u: number;
 }
-/** The main crack at a height: a frame at its mouth, +y up the crack. */
-function crackSpot(v: number): Spot {
+/** The main crack at a height: a frame at its mouth, +y up the crack. `slab` leans it back with the rock. */
+function crackSpot(v: number, slab = 0): Spot {
   const face = getFace();
   const c = face.crackAt(MAIN, v), above = face.crackAt(MAIN, v + 0.05), below = face.crackAt(MAIN, v - 0.05);
   const lean = Math.atan2(above.u - below.u, 0.1);
@@ -55,33 +58,39 @@ function crackSpot(v: number): Spot {
   const w = face.hullHeightAt(c.u, v);
   // The walls close in towards the back: the width where the piece bears, some 3 cm in.
   const width = c.width - (c.flare * Math.min(0.03, c.depth)) / c.depth;
-  return { frame: frameAt(onStage([c.u, v, w]), quatAxisAngle([0, 0, 1], -lean)), width, v, u: c.u };
+  return { frame: frameAt(onStage([c.u, v, w]), quatMul(quatAxisAngle([0, 0, 1], -lean), quatAxisAngle([1, 0, 0], -slab))), width };
 }
 
-export function placeCam(name: string, id: string, v: number): Placed {
-  const spot = crackSpot(v), size = camSize(id), stem = 35 * DEG;
+export function placeCam(name: string, id: string, where: number | Pick<Spot, "frame" | "width">, stem = 35 * DEG): Placed {
+  const spot = typeof where === "number" ? crackSpot(where) : where, size = camSize(id);
   const end = camPlacement(size, 1, { crackWidth: spot.width, stemTilt: stem });
   const d = camDims(size);
   const sling = stitchedLoop(0.085, 0.0045, 0.0062, WEBBING.camSling.b, 0.014);
   const low = Math.min(...sling.map((p) => p[1]));
   const thumb = vAdd(end.state.position, quatRotate(end.state.orientation, [0, d.thumbY - d.thumbRadius * 1.12, 0]));
+  const down: Vec3 = [0, -1, 0];
+  const clipWhen = (pull: Vec3) => vAdd(spot.frame.point(thumb), vScale(pull, -low));
+  const [qx, qy, qz, qw] = spot.frame.pose.orientation, back: Quat = [-qx, -qy, -qz, qw];
   const e = (spot.width * 1000 - size.minWidth * 1000) / ((size.maxWidth - size.minWidth) * 1000);
   return {
     items: { [name]: { kind: "cam", size: id, stem } },
     strands: {},
-    at: (t) => {
+    at: (t, pull = down) => {
       const f = camPlacement(size, t, { crackWidth: spot.width, stemTilt: stem });
-      return { items: { [name]: { pose: spot.frame.place(f.state), params: [f.state.lobeAngle] } }, strands: {}, grips: spot.frame.grips(f.grips) };
+      const [x, y, z] = quatRotate(back, pull);
+      return { items: { [name]: { pose: spot.frame.place(f.state), params: [f.state.lobeAngle, Math.atan2(z, -y), Math.asin(x)] } }, strands: {}, grips: spot.frame.grips(f.grips) };
     },
-    clip: spot.frame.point(vAdd(thumb, [0, low, 0])),
+    clip: clipWhen(down),
+    clipWhen,
     radius: WEBBING.camSling.b,
     through: [0, 0, 1],
+    holds: { along: spot.frame.turn([0, -1, 0]), within: 42 * DEG },
     fit: { size: id, at: spot.frame.pose.position, width: spot.width, good: end.state.contact && e >= 0.15 && e <= 0.5 },
   };
 }
 
-export function placeNut(name: string, id: string, v: number, slide = 0.06): Placed {
-  const spot = crackSpot(v), size = nutSize(id);
+export function placeNut(name: string, id: string, v: number, slide = 0.06, slab = 0): Placed {
+  const spot = crackSpot(v, slab), size = nutSize(id);
   const opts = { crackWidth: Math.min(spot.width, size.maxWidth - 0.0002), slide };
   const end = nutPlacement(size, 1, opts).state;
   const place = (q: Vec3) => spot.frame.point(vAdd(end.position, quatRotate(end.orientation, q)));
@@ -95,6 +104,7 @@ export function placeNut(name: string, id: string, v: number, slide = 0.06): Pla
     clip: place(nutPoints(size).clipPoint),
     radius: size.wireRadius,
     through: [0, 0, 1],
+    holds: { along: spot.frame.turn([0, -1, 0]), within: 27 * DEG },
     fit: { size: id, at: spot.frame.pose.position, width: spot.width, good: spot.width >= size.minWidth && spot.width <= size.maxWidth },
   };
 }
@@ -121,6 +131,7 @@ export function placeHex(name: string, id: string, v: number): Placed {
     clip: spot.frame.point(end.clip),
     radius: HEX_CORD,
     through: [0, 0, 1],
+    holds: { along: spot.frame.turn([0, -1, 0]), within: 27 * DEG },
     fit: { size: id, at: spot.frame.pose.position, width: spot.width, good: end.fit.contact },
   };
 }
@@ -141,6 +152,7 @@ export function placeTricam(name: string, id: string, v: number, depth?: number)
     clip: spot.frame.point(end.tape.clip),
     radius: 0.0012,
     through: [0, 0, 1],
+    holds: { along: spot.frame.turn([0, -1, 0]), within: 27 * DEG },
     fit: { size: id, at: spot.frame.pose.position, width: spot.width, good: end.fit.contact },
   };
 }
@@ -200,6 +212,7 @@ export function placeScrew(name: string, spot: IceSpot): Placed {
     clip: vAdd(eye, vScale(y, -ICE_SCREW.loopThick / 2)),
     radius: ICE_SCREW.loopThick / 2,
     through: x,
+    holds: { along: [0, -1, 0], within: 60 * DEG },
     fit: { size: id, at: frame.pose.position, width: spot.thickness, good: spot.thickness >= size.length },
   };
 }
@@ -288,9 +301,10 @@ export function hangDraw(name: string, kind: DrawKind, piece: Pick<Placed, "clip
 /**
  * The rope being clipped, `t` 0 to 1: up from the harness, in through the
  * gate, over the basket. Its lower side comes from behind the carabiner, from
- * the wall and the second; the leader's side leaves in front.
+ * the wall and the second; the leader's side leaves in front. `ends`: three
+ * points of each side as it comes to lie, where that is not down the wall.
  */
-export function clipRope(t: number, { biner, seat }: Pick<Runner, "biner" | "seat">, hip: Vec3, out: Vec3, room: (p: Vec3) => number, back?: Vec3): { points: Vec3[]; gate: number; grips: Grips; ropeIn: Vec3; ropeOut: Vec3 } {
+export function clipRope(t: number, { biner, seat }: Pick<Runner, "biner" | "seat">, hip: Vec3, out: Vec3, room: (p: Vec3) => number, ends?: { back: readonly Vec3[]; front: readonly Vec3[] }): { points: Vec3[]; gate: number; grips: Grips; ropeIn: Vec3; ropeOut: Vec3 } {
   const lift = easeInOut(t / 0.45), k = (t - 0.45) / 0.35;
   const { strand, gate } = intoBasket(Math.min(1, Math.max(0, k)), ROPE_RADIUS);
   const there = biner.point(strand);
@@ -301,8 +315,8 @@ export function clipRope(t: number, { biner, seat }: Pick<Runner, "biner" | "sea
     const p = vAdd(seat, vAdd([0, y, 0], vScale(out, z)));
     return vAdd(p, vScale(out, Math.max(0, ROPE_RADIUS + 0.002 - room(p))));
   };
-  const behind = back ? [vAdd(seat, vScale(back, 0.16)), vAdd(seat, vScale(back, 0.08)), vAdd(seat, vScale(back, 0.02))] : [down(-0.17, -0.02), down(-0.085, -0.016), down(-0.014, -0.0125)];
-  const front = [vAdd(seat, vAdd([0, -0.001, 0], vScale(out, 0.0125))), vAdd(seat, vAdd([0, -0.016, 0], vScale(out, 0.03))), vAdd(seat, vAdd([0, -0.045, 0], vScale(out, 0.05)))];
+  const behind = ends ? [...ends.back] : [down(-0.17, -0.02), down(-0.085, -0.016), down(-0.014, -0.0125)];
+  const front = ends ? [...ends.front] : [vAdd(seat, vAdd([0, -0.001, 0], vScale(out, 0.0125))), vAdd(seat, vAdd([0, -0.016, 0], vScale(out, 0.03))), vAdd(seat, vAdd([0, -0.045, 0], vScale(out, 0.05)))];
   // While it is in the hand it hangs from it, a bight.
   const loose = (x: number, y: number, z: number): Vec3 => vAdd(s, vAdd([x, y, 0], vScale(out, z)));
   const held = [loose(0, -0.17, -0.03), loose(0, -0.09, -0.024), loose(0, -0.014, -0.0135), s, loose(0, -0.012, 0.0135), loose(0, -0.05, 0.03), loose(0, -0.1, 0.045)];

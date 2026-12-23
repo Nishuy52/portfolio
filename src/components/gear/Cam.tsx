@@ -72,7 +72,7 @@ export function Cam({ size, lobeAngle = 0, stemTilt = 0, slingColor, ...group }:
           <Rod from={a} to={b} radius={0.0006} color={GEAR_COLORS.steel} />
         </group>
       ))}
-      <group position={[0, thumbBottom, 0]} rotation={[stemTilt, 0, 0]}>
+      <group position={[0, thumbBottom, 0]} rotation={[stemTilt, 0, 0]} {...bone("sling")}>
         <SoftTube points={sling} closed section={WEBBING.camSling} up={X_UP} color={slingColor ?? s.color} />
       </group>
     </group>

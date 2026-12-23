@@ -4,7 +4,7 @@
  * plate. The rest of it is "root".
  */
 
-import { camPose, camSize } from "@/lib/gear/cam";
+import { camDims, camPose, camSize } from "@/lib/gear/cam";
 import { carabinerPoints, gateRotation, sleeveSpan } from "@/lib/gear/carabiner";
 import { alpineDraw, sportDraw, type DrawLayout } from "@/lib/gear/draw";
 import { iceScrewPoints } from "@/lib/gear/iceScrew";
@@ -20,7 +20,7 @@ const within = (a: Pose, b: Pose): Pose => ({ position: vAdd(a.position, quatRot
 type Bones = Record<string, Pose>;
 
 /** Params for each kind, in order:
- *  carabiner: gate open, sleeve locked. cam: lobe angle. ice-screw: crank open.
+ *  carabiner: gate open, sleeve locked. cam: lobe angle, sling swung out from plumb, and to the right. ice-screw: crank open.
  *  draws: top gate, bottom gate. pulley: plate, sheave, cam. */
 export function bonesOf(spec: ItemSpec, params: ArrayLike<number>): Bones {
   switch (spec.kind) {
@@ -34,7 +34,12 @@ export function bonesOf(spec: ItemSpec, params: ArrayLike<number>): Bones {
     }
     case "cam": {
       const { lobes, triggerY, wires } = camPose(camSize(spec.size), params[0]);
-      const bones: Bones = { root: REST, trigger: { position: [0, triggerY, 0], orientation: QUAT_IDENTITY } };
+      const d = camDims(camSize(spec.size));
+      const bones: Bones = {
+        root: REST,
+        trigger: { position: [0, triggerY, 0], orientation: QUAT_IDENTITY },
+        sling: { position: [0, d.thumbY - d.thumbRadius * 1.12, 0], orientation: quatMul(quatAxisAngle(X, spec.stem - params[1]), quatAxisAngle(Z, params[2])) },
+      };
       lobes.forEach((l, i) => (bones[`lobe${i}`] = { position: l.position, orientation: quatAxisAngle(Z, l.rotation) }));
       wires.forEach(([a, b], i) => {
         const y = vNorm(vSub(b, a)), x = vNorm(vCross(y, X));
@@ -74,7 +79,7 @@ export function layoutOf(spec: Extract<ItemSpec, { kind: "sport-draw" | "alpine-
 /** Params every piece can be drawn at to be taken apart. */
 export const AT_REST: Record<ItemSpec["kind"], readonly number[]> = {
   carabiner: [0, 1],
-  cam: [0.2],
+  cam: [0.2, 0, 0],
   "ice-screw": [0],
   "sport-draw": [0, 0],
   "alpine-draw": [0, 0],

@@ -67,7 +67,7 @@ export function finished(stop: Stop, reach = 0.018): Stop {
       if (!a || !b || vDist(a.position, b.position) < HOP) continue;
       // Is it a step, or only quick?
       let lo = (i - 1) * LOOK, hi = i * LOOK, p = a, q = b;
-      for (let k = 0; k < 20; k++) {
+      for (let k = 0; k < 20 && vDist(p.position, q.position) > HOP * 0.7; k++) {
         const mid = (lo + hi) / 2, m = inner(mid).grips[h];
         if (!m) break;
         if (vDist(m.position, p.position) < vDist(m.position, q.position)) [lo, p] = [mid, m];

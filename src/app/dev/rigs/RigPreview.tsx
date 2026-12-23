@@ -11,7 +11,7 @@ import { quatRotate, vAdd } from "@/lib/gear/math";
 import { GEAR_COLORS } from "@/lib/gear/style";
 import type { RigFrame, StopId } from "@/lib/rigs/contract";
 import { BAKED, loadRig, sampleRig } from "@/lib/rigs/sample";
-import { setJourney } from "@/lib/scene/climbView";
+import { getScene, setScene } from "@/lib/scene/climbView";
 import { createDraftsman, type Draftsman } from "@/lib/scene/draftsman";
 import { STAGE_SCALE, cameraPoseAt, journeyAt, scheduleOf } from "@/lib/scene/journey";
 import { groundInView } from "@/lib/scene/inView";
@@ -143,7 +143,7 @@ function View({ id, progress, tod, marks, draftsman, looking }: { id: StopId; pr
   useFrame((three) => {
     const camera = three.camera as PerspectiveCamera;
     const { width, height } = three.size;
-    setJourney(journey);
+    setScene({ ...getScene(), journey, inside: true, gear: true });
     const pose = cameraPoseAt(journey, TRAIL, { width, height });
     const away = new Vector3(...pose.target).sub(new Vector3(...pose.position)).normalize();
     // A look round, for the preview only.
