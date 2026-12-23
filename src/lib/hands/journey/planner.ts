@@ -319,9 +319,11 @@ export function planHands(): HandsPlan {
       else if (most > 0.5) q.free = s;
     }
   }
+  /** From a belay both hands come back, one after the other. */
+  const after = (q: { id: StopId }, side: Side) => (q.id.endsWith("-belay") ? CLEAR.left : CLEAR[side]);
   /** Where a hand leaves its tool for the gear: that has to be in ice. */
-  const leaves = stops.flatMap((q) => (LEAVES[q.id] ?? []).map((side) => ({ side, from: q.at - CLEAR[side], to: q.free + CLEAR[side] })));
-  const atStops = (side: Side) => stops.map((q) => [q.at - CLEAR[side], q.free + CLEAR[side]] as const);
+  const leaves = stops.flatMap((q) => (LEAVES[q.id] ?? []).map((side) => ({ side, from: q.at - CLEAR[side], to: q.free + after(q, side) })));
+  const atStops = (side: Side) => stops.map((q) => [q.at - CLEAR[side], q.free + after(q, side)] as const);
   const stay = (kind: Stay["kind"], from: number): Stay => ({ kind, from, to: from, position: V(0, 0, 0), quaternion: new Quaternion(), normal: V(0, 0, 1), lean: 0, pose: "rest", arc: 0 });
 
   /** Where the view is turned out to a card. */

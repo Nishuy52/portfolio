@@ -423,7 +423,7 @@ function atGear(m: Moment, plan: HandsPlan, s: number, now: Now): { grip: Pick<H
   else if (done && p < done[1] + HAND_OVER[side]) [from, share] = [done[1], ease(p, done[1] + HAND_OVER[side], done[1])];
   const grip = gripAt(m.rig, stop.id, side, from, now);
   // Reading a card at a belay, the hands go down the rope, out of its way.
-  if (grip && p >= 1) grip.position.add(DOWN_THE_ROPE.clone().setX(Math.sign(now.j.turn) * DOWN_THE_ROPE.x).applyQuaternion(now.body).multiplyScalar(ease(Math.abs(now.j.turn), 0.01, 0.2)));
+  if (grip && p >= 1) grip.position.add(DOWN_THE_ROPE.clone().setX(Math.sign(now.j.turn) * DOWN_THE_ROPE.x).applyQuaternion(now.body).multiplyScalar(ease(Math.abs(now.j.turn), 0, 0.12)));
   return grip && share > 0 ? { grip, share: share * before * after * easeInOut(m.ready?.(stop.id) ?? 1) } : null;
 }
 

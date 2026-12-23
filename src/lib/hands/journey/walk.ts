@@ -13,12 +13,12 @@ import { PLAN } from "./planData";
 import { type JourneyHand, handsAt, progressAt } from "./sample";
 
 /** Gear held at every stop about as the real rigs have it: the right hand
- *  brings it from the hip to the rock and lets go; at the last belay both
- *  hands stay on the rope. */
+ *  brings it from the hip to the rock and lets go; at the belays both hands
+ *  end on the rope. */
 export const pretendRig: SampleRig = (id, p) => {
   const none = { grips: {}, ropeOut: null, ropeIn: null };
   if (p <= 0) return none;
-  const last = id === "last-belay";
+  const last = id === "last-belay", belay = id.endsWith("-belay");
   const f = last ? { position: getRidge().stance.masterPoint, normal: [0, 0, 1] as Vec3 } : siteFeatures(id, getFace(), 4)[0];
   const out = f.position.map((v, i) => v + 0.1 * f.normal[i]) as Vec3;
   const at = id.startsWith("p") || id === "simul-glacier" ? onStage(out) : out;
@@ -26,7 +26,7 @@ export const pretendRig: SampleRig = (id, p) => {
   const from = hipAt(id);
   const grip = (dx: number, dy: number, pose: string) => ({ position: [lerp(from[0], at[0], up) + dx, lerp(from[1], at[1], up) + dy, lerp(from[2], at[2], up)] as Vec3, orientation: [0, 0, 0, 1] as const, phase: "set", pose });
   const right = grip(0.03, -0.12 * Math.sin(3 * p), p < 0.5 ? "place-nut" : "clip");
-  return { ...none, grips: last ? { right, ...(p > 0.2 && { left: grip(-0.1, 0.02, "pull-rope") }) } : p < 0.976 ? { right } : {} };
+  return { ...none, grips: belay ? { right, ...(p > (last ? 0.2 : 0.6) && { left: grip(-0.1, 0.02, "pull-rope") }) } : p < 0.976 ? { right } : {} };
 };
 
 /** Below and before the eye, half-way through the stop. */
