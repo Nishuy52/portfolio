@@ -51,7 +51,7 @@ const LOOK = 1 / 400;
 /** A hold has changed when a hand is this far on, or turned this much, at once. */
 const HOP = 0.012, TURN = 0.25;
 /** The quickest a hand goes over, for each screen the page moves: metres, radians. */
-const HASTE = { along: 24, about: 60 };
+const HASTE = { along: 19, about: 55 };
 
 type Hand = "left" | "right";
 const HANDS = ["left", "right"] as const;

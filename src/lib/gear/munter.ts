@@ -210,9 +210,10 @@ const PULLS = 4;
  * One hand ties; the other holds the brake strand throughout. `right` is the
  * tying hand, and then the hand on the load strand. The check: pull the brake
  * strand and the hitch rolls through; pull the load strand and it rolls back;
- * pull the brake strand again, and take in.
+ * pull the brake strand again, and take in. `below`: how far under the bar
+ * the hands stay on the strands.
  */
-export function munterBelay(progress: number, tail = 0.16): PlacementFrame<MunterPhase, MunterState> {
+export function munterBelay(progress: number, tail = 0.16, below = 0.062): PlacementFrame<MunterPhase, MunterState> {
   return timelineFrame<MunterPhase, MunterState>(MUNTER_PHASES, progress, (at) => {
     const stages: [MunterPhase, SimPhase][] = [["ready", "ready"], ["flipBack", "flipBack"], ["flip", "flip"], ["dress", "dress"], ["clipLoop", "clipLoop"], ["turn", "turn"], ["loop", "loop"], ["reach", "grab"], ["clip", "clip"]];
     const [phase, stage] = stages.find(([p]) => at(p) > 0) ?? ["clip", "clip"];
@@ -238,9 +239,9 @@ export function munterBelay(progress: number, tail = 0.16): PlacementFrame<Munte
     const s = [0];
     for (let i = 1; i < rope.length; i++) s.push(s[i - 1] + vDist(rope[i - 1], rope[i]));
     const total = s[s.length - 1];
-    /** A hand's width below the hitch and `moved` further down, as a distance along the rope: 0 the brake strand, 1 the load strand. */
+    /** `below` the bar and `moved` further down, as a distance along the rope: 0 the brake strand, 1 the load strand. */
     const onStrand = (which: 0 | 1, moved: number): number => {
-      const y = BAR.centre[1] - 0.062 - moved;
+      const y = BAR.centre[1] - below - moved;
       const [end, dir] = which ? [rope.length - 1, -1] : [0, 1];
       if (y <= rope[end][1]) return which ? total + rope[end][1] - y : y - rope[end][1];
       let i = end;
