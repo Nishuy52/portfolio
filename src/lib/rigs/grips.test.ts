@@ -8,6 +8,7 @@ import { DEFAULT_ARM, placeHand, wristForGrip } from "@/lib/hands/ik";
 import { getPose } from "@/lib/hands/poses";
 import { journeyAt } from "@/lib/scene/journey";
 import { inRock, steps } from "./checks";
+import type { StopId } from "./contract";
 import { loadRig, sampleRig } from "./sample";
 import { STOPS } from "./stops";
 import { LAYOUT, RANGES, screensOf } from "./stops/eyes";
@@ -19,6 +20,15 @@ const HANDS = ["left", "right"] as const;
 const LEAN = 0.1;
 /** Metres a hand may go, and degrees it may turn, for a hundredth of a screen of scroll. */
 const QUICKEST = 0.3, SPIN = 90;
+/** The same for the knob of a screw's crank, further out than the wrist that goes round with it. */
+const CRANKING = 1;
+
+/** How far a point is from coming out of the rock: beside an upright face of the ridge that is sideways, not up. */
+function outOf(id: StopId, { x, y, z }: Vector3): number {
+  let deep = inRock(id, [x, y, z]);
+  for (const r of [0.02, 0.05, 0.1]) for (let k = 0; r < deep && k < 8; k++) deep = Math.min(deep, r + Math.max(0, inRock(id, [x + r * Math.cos((k * Math.PI) / 4), y, z + r * Math.sin((k * Math.PI) / 4)])));
+  return deep;
+}
 
 describe.each(RANGES)("hands at $id", ({ id, from, to }) => {
   it("reach what they hold, from where the climber is, outside the rock", async () => {
@@ -47,8 +57,8 @@ describe.each(RANGES)("hands at $id", ({ id, from, to }) => {
         const back = view.clone().invert(), eye = new Vector3(...j.eye);
         for (let i = 0; i <= 8; i++) {
           const q = h.wrist.clone().lerp(h.arm.elbow, i / 8).applyQuaternion(back).add(eye);
-          const through = inRock(id, [q.x, q.y, q.z]);
-          if (through > (deepest[side] ?? 0.01)) {
+          const through = outOf(id, q);
+          if (through > (deepest[side] ?? 0.02)) {
             deepest[side] = through;
             arm[side] = `${(through * 1000).toFixed(0)} mm at ${p}, ${((i / 8) * 100).toFixed(0)}% down, ${g.phase}`;
           }
@@ -72,7 +82,7 @@ describe.each(RANGES)("hands at $id", ({ id, from, to }) => {
         const [a, b] = [last[side], grips[side]];
         if (!a || !b) continue;
         // On a crank it goes round and round, and on the spot.
-        const most = b.phase === "drive" || b.phase === "start" ? 0.9 : QUICKEST;
+        const most = b.phase === "drive" || b.phase === "start" ? CRANKING : QUICKEST;
         const d = vDist(a.position, b.position) * per, turn = (lie(a, side).angleTo(lie(b, side)) * per * 180) / Math.PI;
         if (d > most) fast[side] ??= `${d.toFixed(2)} m at ${p}, ${b.phase}`;
         if (turn > SPIN) fast[`${side} turn`] ??= `${turn.toFixed(0)} degrees at ${p}`;

@@ -203,7 +203,7 @@ export interface MunterState {
 }
 
 /** Rope taken in by one pull. */
-const PULL = 0.25;
+const PULL = 0.24;
 const PULLS = 3;
 
 /**

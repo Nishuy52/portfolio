@@ -26,7 +26,7 @@ import { CINCH_LIFT, cinchHold, RIDGE_BOULDER, waistedBoulder, type CinchHold } 
 import { narrowWrap } from "./draw";
 import { hornRock, type Horn } from "./horn";
 import { DEG, bisect, clamp, easeInOut, lerp, quatAxisAngle, quatMul, quatRotate, smoothstep, spans, vAdd, vCross, vDist, vDot, vLerp, vNorm, vScale, vSub } from "./math";
-import { PULLEY, PULLEY_PHASES, camAngleOnRope, pulleyPlacement, pulleyRope, type PulleyPhase, type PulleyState, type Threading } from "./progressCapture";
+import { clipping, PULLEY, PULLEY_PHASES, camAngleOnRope, pulleyPlacement, pulleyRope, type PulleyPhase, type PulleyState, type Threading } from "./progressCapture";
 import { bearing, creepAngle, crestRope, lockerAt, pulleyAt, ridgeRopePath, rigTurn, seatFrom, settle, swingTowards, type RidgeRope } from "./ridgeRope";
 import { WEBBING } from "./sling";
 import { lengths } from "./taut";
@@ -46,7 +46,7 @@ const EYE = { past: 0.009, open: 0.0118, over: 0.0036 };
 /** How far the weight draws the hitch down below the waist. */
 const DIP = 0.012;
 /** Or, on a horn, how far under it the hitch lies, and how far off the rock. */
-const UNDER = 0.055, FLAT = 0.006;
+const UNDER = 0.055, FLAT = 0.0075;
 /** The tail from the hitch down to the locker: long enough for the gate, short enough for nothing to swing. */
 const TAIL = { least: 0.05, most: 0.7 };
 /** How far out from the hitch the sling is fed in, and how far round the rock, as a share of its depth, a hand goes with the end. */
@@ -525,7 +525,7 @@ function loaded(boulder: Horn, line: RidgeRope, layout: Layout & { fit: { fits: 
  */
 export function cinchPulleyPlacement(
   progress: number,
-  opts: CinchOptions & { rope?: number; threading?: Threading; run?: number; fall?: number; /** How far the pull on the rope has lifted the rig into line, 0 to 1: left out, the timeline draws it tight and keeps it so. */ drawn?: number } = {},
+  opts: CinchOptions & { rope?: number; threading?: Threading; run?: number; fall?: number; /** How far the pull on the rope has lifted the rig into line, 0 to 1: left out, the timeline draws it tight and keeps it so. */ fitted?: boolean; drawn?: number } = {},
 ): PlacementFrame<CinchPulleyPhase, CinchPulleyState> {
   const { boulder = CINCH_BOULDER, sling, line = RIDGE_ROPE, fall = 0, rope = 0.0095, ...pulleyOpts } = opts;
   const all = layoutOf(boulder, line, sling ? [sling] : CINCH_SLINGS);
@@ -547,7 +547,7 @@ export function cinchPulleyPlacement(
     const { state, seat } = cinched(boulder, line, layout, angle, lie);
     const turn = rigTurn(lie, line);
     // In the hands it is kept off the rock until it is brought to the sling.
-    const off = spun(layout.fit.bearing).out([0, 0, 0.05 * (1 - smoothstep(0.35, 0.65, at("clip")))]);
+    const off = spun(layout.fit.bearing).out([0, 0, 0.05 * (1 - smoothstep(0.35, 0.65, clipping(at("clip"), !!pulleyOpts.fitted)))]);
     const place = (p: Vec3) => vAdd(vAdd(seat, off), quatRotate(turn, p));
     const clipped = at("clip") >= 1;
     const pulley = clipped

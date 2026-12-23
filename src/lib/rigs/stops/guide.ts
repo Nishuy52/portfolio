@@ -44,6 +44,8 @@ export interface GuideSite {
   out: Vec3;
   room: (p: Vec3) => number;
   hip: Vec3;
+  /** Where things come up from. */
+  pocket: Vec3;
   /** Down the climber's sling, 0 at its carabiner, 1 at the harness. */
   sling: (t: number) => Vec3;
   /** Share of a move that goes on bringing the thing up from the harness. */
@@ -52,7 +54,7 @@ export interface GuideSite {
   pulls: number;
 }
 
-export function guidePlate({ bar, out, room, hip, sling, fetch: FETCH, pulls }: GuideSite) {
+export function guidePlate({ bar, out, room, hip, pocket, sling, fetch: FETCH, pulls }: GuideSite) {
   const flat = vNorm([out[0], 0, out[2]]), side = vCross([0, 1, 0], flat);
   const upright = quatFromBasis(side, [0, 1, 0], flat);
   const narrow = carabinerBar("offset-d", "narrow").centre, wide = carabinerBar("offset-d", "wide").centre;
@@ -112,7 +114,7 @@ export function guidePlate({ bar, out, room, hip, sling, fetch: FETCH, pulls }: 
   const at = (on: (n: GuidePhase) => number): GuideFrame | null => {
     if (on("hang") <= 0) return null;
     const { strand, gate } = hookOver("offset-d", clamp((on("hang") - FETCH) / (1 - FETCH)));
-    const off = vAdd(bring(hip, bar, on("hang") / FETCH), hung.turn(vSub(narrow, strand)));
+    const off = vAdd(bring(pocket, bar, on("hang") / FETCH), hung.turn(vSub(narrow, strand)));
     const body = frameAt(vAdd(hung.point(vScale(narrow, -1)), off), turn);
     const f: GuideFrame = {
       items: { plateLocker: { pose: body.pose, params: [gate, easeInOut(on("lockPlate"))] }, plate: { pose: { position: vAdd(plate.pose.position, off), orientation: turn } } },
@@ -130,7 +132,7 @@ export function guidePlate({ bar, out, room, hip, sling, fetch: FETCH, pulls }: 
     // Pushed on a little to make room for the locker, then drawn up to it.
     const ahead = lerp(0.075, -0.006, pushed) + 0.006 * smoothstep(0.8, 1, clip);
     const front = plate.point([PLATE.slot.at, 0, 0.09]);
-    const up = bring(hip, front, feed / FETCH);
+    const up = bring(pocket, front, feed / FETCH);
     // Pulled on, it bites; the brake hand frees it again to take in.
     const locked = smoothstep(0, 0.35, on("test")) * (1 - smoothstep(0, 0.05, on("take")));
     const all = on("take") * pulls, done = Math.min(pulls, Math.floor(all)), stroke = all - done;
@@ -149,7 +151,7 @@ export function guidePlate({ bar, out, room, hip, sling, fetch: FETCH, pulls }: 
     }
     if (clip > 0) {
       const l = ropeLocker(clamp((clip - FETCH) / (1 - FETCH)), locked), whole = plate.place(l.pose);
-      const from = bring(hip, whole.position, clip / FETCH);
+      const from = bring(pocket, whole.position, clip / FETCH);
       // Up beside the plate, not through it.
       const beside = vScale(side, 0.07 * Math.sin(Math.PI * smoothstep(0, 1, clip / FETCH)));
       const here = frameAt(vAdd(whole.position, vAdd(from, beside)), whole.orientation);

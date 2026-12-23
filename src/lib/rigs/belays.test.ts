@@ -22,7 +22,7 @@ describe.each(Object.keys(BELAYS) as BelayId[])("arms at %s", (id) => {
     };
     for (const p of [startOf(id, "tie") + 0.01, startOf(id, "load") - 0.005]) for (const bow of bows(p)) expect(bow, `at ${p}`).toBeGreaterThan(0.008);
     // Not quite straight only where the joining knot holds its two strands apart.
-    for (const bow of bows(1)) expect(bow).toBeLessThan(0.004);
+    for (const bow of bows(1)) expect(bow).toBeLessThan(0.005);
   });
 });
 

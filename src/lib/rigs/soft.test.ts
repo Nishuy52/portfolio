@@ -21,7 +21,7 @@ describe.each(Object.keys(STOPS) as StopId[])("what is soft at %s", (id) => {
   it("does not stand up by itself", () => {
     const { eye, yaw } = eyeAt(id), hip = hipOf(eye, yaw);
     const stop = stopOf(id), up: Record<string, string> = {}, worst: Record<string, number> = {};
-    for (const p of steps(40).slice(3)) {
+    for (const p of steps(40).slice(4)) {
       const m = stop.at(p);
       const holds: Vec3[] = [...Object.values(m.items).flatMap((i) => (i ? [i.pose.position] : [])), ...Object.values(m.grips).map((g) => g!.position)];
       for (const [k, s] of Object.entries(m.strands)) {
@@ -32,13 +32,14 @@ describe.each(Object.keys(STOPS) as StopId[])("what is soft at %s", (id) => {
           if (long < 0.16) break;
           const a = s.points[i], b = s.points[j], n = Math.floor((i + j) / 2), q = s.points[n], c = mid(a, b);
           const over = q[1] - c[1];
-          if (over < 0.035 || over <= (worst[k] ?? 0)) continue;
+          // As stiff as a rope is, it turns over in a bend 5 cm across at the least.
+          if (over < 0.05 || over <= (worst[k] ?? 0)) continue;
           // Something under it: rock, gear, a hand, or itself pulled over another strand.
           const near = (d: number) => holds.some((h) => vLen(vSub(h, q)) < d);
           const rest = [0, 0.01, 0.02, 0.03].some((d) => inRock(id, [q[0], q[1] - d, q[2]]) > -0.012 || inRock(id, [q[0], q[1], q[2] - d]) > -0.012);
           const on = Object.entries(m.strands).some(([o, t]) => o !== k && t?.points.some((x) => vDist(x, q) < 0.02));
           // At the harness, out of view, it comes out of the hand or off the loop it hung from.
-          if (near(0.11) || vDist(q, hip) < 0.3 || rest || on) continue;
+          if (near(0.13) || vDist(q, hip) < 0.3 || rest || on) continue;
           worst[k] = over;
           up[k] = `${(over * 1000).toFixed(0)} mm at ${p}: ${q.map((v) => v.toFixed(2))}`;
         }

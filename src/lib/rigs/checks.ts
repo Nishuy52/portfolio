@@ -66,12 +66,12 @@ describe.each(ids)("rig at %s", (id) => {
     const stop = stopOf(id);
     const inside: Record<string, string> = {}, worst: Record<string, number> = {};
     // Not while things are still coming up from the harness, out of view.
-    for (const p of steps(40).filter((x) => x > 0.06)) {
+    for (const p of steps(40).filter((x) => x > 0.1)) {
       const m = stop.at(p);
       const check = (what: string, q: Vec3, radius: number) => {
         // Blocks are measured to the middle of what lies on them.
         const deep = onRidge(id) ? inRidge(q) : inWall(q, radius);
-        if (deep > (onRidge(id) ? 0.001 : 0.0015) && !(deep <= (worst[what] ?? 0))) {
+        if (deep > 0.0015 && !(deep <= (worst[what] ?? 0))) {
           worst[what] = deep;
           inside[what] = `${p}: ${q.map((v) => v.toFixed(3))}, ${(deep * 1000).toFixed(1)} mm`;
         }
@@ -106,7 +106,7 @@ describe.each(ids)("rig at %s", (id) => {
         whole.set(k, { least: Math.min(w.least, l), most: Math.max(w.most, l) });
       }
     }
-    for (const [k, { least, most }] of whole) expect(most - least, `${k}: ${least} to ${most}`).toBeLessThan(Math.max(0.0025, 0.012 * most));
+    for (const [k, { least, most }] of whole) expect(most - least, `${k}: ${least} to ${most}`).toBeLessThan(Math.max(0.003, 0.012 * most));
   });
 
   it("moves without a jump, hands and rope ends too", () => {

@@ -13,7 +13,7 @@ import { along, bring, finished, hipOf, moved, phasesOf, settled } from "./commo
 import { LAYOUT, RANGES, eyeAt } from "./eyes";
 
 const { at: phases } = phasesOf<FlakePhase | "bring" | "look" | "fetch" | "hook" | "munter">([
-  ["bring", 2.1], ["raise", 2.1], ["drop", 3], ["settle", 1.6], ["look", 9.2], ["tie", 3], ["tension", 1.2], ["fetch", 1], ["hook", 1.4], ["munter", 19.5],
+  ["bring", 2.1], ["raise", 2.1], ["drop", 3], ["settle", 1.6], ["look", 9.2], ["tie", 3], ["tension", 1.2], ["fetch", 1.2], ["hook", 1.4], ["munter", 19.5],
 ]);
 
 // The cord on, they look up at the way on past the flake before they tie it.

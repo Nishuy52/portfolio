@@ -25,12 +25,12 @@ export function glacierBolt(): Stop {
   const held = rock.point([0, 0, 0.13]);
   const at = (progress: number): Moment => {
     const on = phases(progress);
-    const { state: s, grips } = pulleyPlacement(along(PULLEY_PHASES, onTheRope(on)));
+    const { state: s, grips } = pulleyPlacement(along(PULLEY_PHASES, onTheRope(on)), { fitted: true });
     const body = rock.place(s.pulley), inside = frameAt(body.position, body.orientation);
     // It is on the rope already, on the harness: it comes up from there by its own locker.
     const rope = fallingAway(around(s.rope.map(inside.point), Math.floor(s.rope.length / 2), SECOND, LEADER, 80), 0.18, hip);
     const pull = smoothstep(0, 0.5, on("pull"));
-    const pulling = on("release") >= 1 && on("pull") < 1;
+    const pulling = on("lock") >= 1 && on("pull") < 1;
     const m: Moment = {
       items: { pulley: { pose: body, params: [s.plate, s.sheave, s.cam] }, locker: { pose: rock.place(s.carabiner), params: [s.gateOpen, s.locked] } },
       strands: { rope: { points: rope, slide: -s.run } },

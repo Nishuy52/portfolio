@@ -58,7 +58,11 @@ function miss(a: Moment, b: Moment, m: Moment, t: number): number {
   const at = (p: Vec3, q: Vec3, r: Vec3) => (worst = Math.max(worst, vDist(vLerp(p, q, t), r)));
   for (const k in m.strands) {
     const [p, q, r] = [a.strands[k], b.strands[k], m.strands[k]];
-    if (p && q && r) for (let i = 0; i < r.points.length; i += 2) at(p.points[i], q.points[i], r.points[i]);
+    if (p && q && r) {
+      for (let i = 0; i < r.points.length; i += 2) at(p.points[i], q.points[i], r.points[i]);
+      const end = r.points.length - 1;
+      at(p.points[end], q.points[end], r.points[end]);
+    }
   }
   for (const k in m.items) {
     const [p, q, r] = [a.items[k], b.items[k], m.items[k]];
@@ -80,15 +84,15 @@ function miss(a: Moment, b: Moment, m: Moment, t: number): number {
 const FINEST = 1 / 2048;
 /** Frames so that nothing is ever further than `within` from where it belongs. */
 function sample(stop: Stop, within: number): { times: number[]; moments: Moment[] } {
-  const first = 24;
+  const first = 48;
   const times: number[] = [], moments: Moment[] = [];
   const add = (t: number, m: Moment) => (times.push(t), moments.push(m));
   const between = (t0: number, m0: Moment, t1: number, m1: Moment) => {
     if (t1 - t0 <= FINEST) return;
     const same = signature(m0) === signature(m1);
     const mid = (t0 + t1) / 2, m = stop.at(mid);
-    const quarter = stop.at((t0 + mid) / 2);
-    if (same && signature(m) === signature(m0) && miss(m0, m1, m, 0.5) < within && miss(m0, m1, quarter, 0.25) < within) return;
+    const quarter = stop.at((t0 + mid) / 2), late = stop.at((mid + t1) / 2);
+    if (same && signature(m) === signature(m0) && miss(m0, m1, m, 0.5) < within && miss(m0, m1, quarter, 0.25) < within && miss(m0, m1, late, 0.75) < within) return;
     between(t0, m0, mid, m);
     add(mid, m);
     between(mid, m, t1, m1);

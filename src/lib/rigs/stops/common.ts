@@ -6,7 +6,7 @@ import { lengths, pointsAt } from "@/lib/gear/taut";
 import type { GripPoint, Grips, PhaseSpan, Quat, Vec3 } from "@/lib/gear/types";
 import type { ItemState, Moment, Stop, StrandState } from "../model";
 import { screensOf } from "./eyes";
-import { palmsClear } from "./palms";
+import { fromArm, palmsClear } from "./palms";
 
 export type Phases<P extends string> = (name: P) => number;
 
@@ -41,8 +41,8 @@ export const bring = (from: Vec3, to: Vec3, t: number): Vec3 => vScale(vSub(from
 /** 0 to 1 the way something hanging does when the pull on it changes: a little past, and back. */
 export const settled = (t: number): number => (t <= 0 ? 0 : t >= 1 ? 1 : 1 - Math.exp(-5 * t) * Math.cos(8 * t) * (1 - t * t));
 
-/** The progress capture is on the rope from the start, hung from the harness by its own locker: its timeline with everything up to the clip done. */
-export const onTheRope = <P extends string>(at: (name: P) => number) => (name: P | "open" | "rope" | "close"): number => (name === "open" || name === "rope" || name === "close" ? 1 : at(name as P));
+/** The progress capture is on the rope from the start, hung from the harness by its own locker: its timeline with opening, threading and closing it done, once `ready`: what comes before them there has to be over. */
+export const onTheRope = <P extends string>(at: (name: P) => number, ready = true) => (name: P | "open" | "rope" | "close"): number => (name === "open" || name === "rope" || name === "close" ? Number(ready) : at(name as P));
 
 /** The point `d` metres along a path, straight on past its end. */
 export function pointAlong(path: readonly Vec3[], d: number): Vec3 {
@@ -64,7 +64,7 @@ const LOOK = 1 / 400;
 /** A hold has changed when a hand is this far on, or turned this much, at once. */
 const HOP = 0.012, TURN = 0.25;
 /** The quickest a hand goes over, for each screen the page moves: metres, radians. */
-const HASTE = { along: 17, about: 55 };
+const HASTE = { along: 16, about: 50 };
 
 type Hand = "left" | "right";
 const HANDS = ["left", "right"] as const;
@@ -75,6 +75,8 @@ function gripLying(g: GripPoint, side: Hand, position: Vec3, lie: Quat): GripPoi
   const [x, y, z, w] = fromGripPoint({ ...g, orientation: [0, 0, 0, 1] }, { side }).quaternion.toArray();
   return { ...g, position, orientation: quatMul(lie, [-x, -y, -z, w]) };
 }
+const STILL: Quat = [0, 0, 0, 1];
+const inverse = ([x, y, z, w]: Quat): Quat => [-x, -y, -z, w];
 const turnOf = (p: Quat, q: Quat) => 2 * Math.acos(Math.min(1, Math.abs(p[0] * q[0] + p[1] * q[1] + p[2] * q[2] + p[3] * q[3])));
 
 /**
@@ -84,12 +86,19 @@ const turnOf = (p: Quat, q: Quat) => 2 * Math.acos(Math.min(1, Math.abs(p[0] * q
  * out yet.
  */
 export function finished(stop: Stop): Stop {
-  const inner = stop.at;
+  const natural = fromArm(stop.id);
+  const inner = (progress: number): Moment => {
+    const m = stop.at(progress);
+    return { ...m, grips: Object.fromEntries(HANDS.flatMap((h) => (m.grips[h] ? [[h, natural(progress, h, m.grips[h])]] : []))) };
+  };
   const screens = screensOf(stop.id);
   interface Hop {
     at: number;
     before: number;
     after: number;
+    /** How the hand lies on each side of it. */
+    from: Quat;
+    to: Quat;
   }
   const hops: Record<Hand, Hop[]> = { left: [], right: [] };
   const apart = (p: GripPoint, q: GripPoint, h: Hand) => Math.max(vDist(p.position, q.position) / HOP, turnOf(lieOf(p, h), lieOf(q, h)) / TURN);
@@ -110,7 +119,7 @@ export function finished(stop: Stop): Stop {
       if (apart(p, q, h) <= 0.7) continue;
       // Eased in and out, the middle is half as quick again as the whole.
       const half = (0.75 * Math.max(vDist(p.position, q.position) / HASTE.along, turnOf(lieOf(p, h), lieOf(q, h)) / HASTE.about, 0.01)) / screens;
-      hops[h].push({ at: (lo + hi) / 2, before: half, after: half });
+      hops[h].push({ at: (lo + hi) / 2, before: half, after: half, from: lieOf(p, h), to: lieOf(q, h) });
     }
     last = now;
   }
@@ -136,7 +145,10 @@ export function finished(stop: Stop): Stop {
       const a = inner(Math.min(progress, hop.at - 1e-6)).grips[h], b = inner(Math.max(progress, hop.at + 1e-6)).grips[h];
       if (!a || !b) continue;
       const t = smoothstep(hop.at - hop.before, hop.at + hop.after, progress);
-      grips[h] = gripLying(t < 0.5 ? a : b, h, vLerp(a.position, b.position, t), quatSlerp(lieOf(a, h), lieOf(b, h), t));
+      // Always round the same way, though both holds may turn meanwhile and be half a turn apart.
+      const [a0, b0] = [hop.from, hop.to], away = quatMul(lieOf(b, h), inverse(b0)), left = quatMul(lieOf(a, h), inverse(a0));
+      const lie = quatMul(quatMul(quatSlerp(STILL, away, t), quatSlerp(STILL, left, 1 - t)), quatSlerp(a0, b0, t));
+      grips[h] = gripLying(t < 0.5 ? a : b, h, vLerp(a.position, b.position, t), lie);
     }
     return { ...m, grips };
   };
@@ -145,7 +157,14 @@ export function finished(stop: Stop): Stop {
     ...stop,
     at: (progress) => {
       const m = at(progress);
-      return { ...m, grips: Object.fromEntries(HANDS.flatMap((h) => (m.grips[h] ? [[h, palm(progress, h, m.grips[h])]] : []))) };
+      let grips: Grips | null = null;
+      return {
+        ...m,
+        // Only for those who ask: finding the way out of the rock takes a second or two for a stop.
+        get grips() {
+          return (grips ??= Object.fromEntries(HANDS.flatMap((h) => (m.grips[h] ? [[h, palm(progress, h, m.grips[h])]] : []))));
+        },
+      };
     },
   };
 }

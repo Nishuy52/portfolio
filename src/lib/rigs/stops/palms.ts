@@ -78,6 +78,13 @@ const ROUND: readonly PoseName[] = ["slingPinch", "slingTug", "ropeFist", "nutPi
 /** About where the right forearm comes from, from the eye. */
 const ELBOW = new Vector3(0.32, -0.55, 0.35);
 const Y = new Vector3(0, 1, 0);
+const straight = (g: GripPoint, side: Hand) => fromGripPoint(g, { side }).quaternion.toArray() as unknown as Quat;
+/** The grip that a hand lying like this has. */
+function gripLying(g: GripPoint, side: Hand, lie: Quat): GripPoint {
+  const [x, y, z, w] = straight({ ...g, orientation: [0, 0, 0, 1] }, side);
+  return { ...g, orientation: quatMul(lie, [-x, -y, -z, w]) };
+}
+
 /** How a hand lies on a grip before the rock is asked. */
 function lieOf(g: GripPoint, side: Hand, eye: Vector3, yaw: number): Quaternion {
   const { pose, position, quaternion } = fromGripPoint(g, { side });
@@ -93,6 +100,15 @@ function lieOf(g: GripPoint, side: Hand, eye: Vector3, yaw: number): Quaternion 
   return new Quaternion().setFromRotationMatrix(new Matrix4().makeBasis(x, y, new Vector3().crossVectors(x, y)));
 }
 
+/** A stop's grips as a hand comes to them by itself. To be asked before the hands are eased from hold to hold: the next hold may be of another kind. */
+export function fromArm(id: StopId): (progress: number, side: Hand, grip: GripPoint) => GripPoint {
+  const { from, to } = RANGES.find((r) => r.id === id)!;
+  return (progress, side, grip) => {
+    const j = journeyAt(from + (to - from) * progress, LAYOUT);
+    return gripLying(grip, side, lieOf(grip, side, new Vector3(...j.eye), j.heading + j.aside).toArray() as unknown as Quat);
+  };
+}
+
 /** Turns to try, in steps about the axes of the stage, and how many steps at most. */
 const STEP = (12 * Math.PI) / 180;
 const REACH = 9;
@@ -100,7 +116,7 @@ const NEAR: readonly Vec3[] = [0, 1, 2].flatMap((i) => [-1, 1].map((d): Vec3 => 
 /** A glove may press on the rock by this. */
 const TOUCH = 0.008;
 /** Looks at a stop, and over how many the turn is spread. */
-const LOOKS = 180, SPREAD = 4;
+const LOOKS = 180, SPREAD = 5;
 
 const turn = (r: Vec3): Quat => {
   const a = Math.hypot(...r);
@@ -134,7 +150,7 @@ export function palmsClear(id: StopId, at: (progress: number) => Moment): (progr
       q.copy(b.at).applyQuaternion(lie).add(wrist);
       deep = Math.max(deep, deepAt(q.x, q.y, q.z) + b.r);
     }
-    for (const k of [0.05, 0.13, 0.21]) {
+    for (const k of [0.05, 0.12, 0.19, 0.26]) {
       q.set(0, -k, 0).applyQuaternion(fore).add(wrist);
       deep = Math.max(deep, deepAt(q.x, q.y, q.z) + 0.034);
     }
@@ -153,7 +169,7 @@ export function palmsClear(id: StopId, at: (progress: number) => Moment): (progr
           found[side].push(null);
           continue;
         }
-        const was = found[side][i - 1] ?? null, lie = lieOf(g, side, eye, j.heading + j.aside).toArray() as unknown as Quat;
+        const was = found[side][i - 1] ?? null, lie = straight(g, side);
         const worth = (r: Vec3) => cost(g, lie, side, r, eye, view) * 60 + 0.12 * Math.hypot(...r) ** 2 + (was ? 0.5 * Math.hypot(r[0] - was[0], r[1] - was[1], r[2] - was[2]) ** 2 : 0);
         // From as it is, or as it was a moment ago, step by step to where it is better.
         let best: Vec3 = [0, 0, 0], least = worth(best);
@@ -183,7 +199,15 @@ export function palmsClear(id: StopId, at: (progress: number) => Moment): (progr
     }
     // Spread out, so that it turns in time and not all at once.
     for (const side of HANDS) {
-      const raw = found[side];
+      // Begun early and held a little longer, so that it is all there when it is needed.
+      const raw = found[side].map((r, i) => {
+        let most = r;
+        for (let k = -SPREAD; r && k <= SPREAD; k++) {
+          const q = found[side][i + k];
+          if (q && Math.hypot(...q) > Math.hypot(...most!)) most = q;
+        }
+        return most;
+      });
       found[side] = raw.map((r, i) => {
         if (!r) return null;
         const sum = [0, 0, 0];
@@ -205,10 +229,6 @@ export function palmsClear(id: StopId, at: (progress: number) => Moment): (progr
     const [a, b] = [list[i] ?? list[i + 1], list[i + 1] ?? list[i]];
     if (!a || !b) return grip;
     const r: Vec3 = [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f];
-    const j = journeyAt(from + (to - from) * progress, LAYOUT);
-    const lie = quatMul(turn(r), lieOf(grip, side, new Vector3(...j.eye), j.heading + j.aside).toArray() as unknown as Quat);
-    // Back to the grip that a hand lying like this has.
-    const [x, y, z, w] = fromGripPoint({ ...grip, orientation: [0, 0, 0, 1] }, { side }).quaternion.toArray();
-    return { ...grip, orientation: quatMul(lie, [-x, -y, -z, w]) };
+    return Math.hypot(...r) < 1e-4 ? grip : gripLying(grip, side, quatMul(turn(r), straight(grip, side)));
   };
 }
