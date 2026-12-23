@@ -49,7 +49,7 @@
   /* Time-of-day variables. Default = fixed paper/day state used by every
      non-home route. The home page starts at night (see :has() rule below)
      and TimeOfDayController overrides these inline while scrolling. */
-  --tod: 0.62;
+  --tod: 1;
   --sky: #a9cbe0;
   --surface: var(--c-paper);
   --text: var(--c-ink);
@@ -58,7 +58,7 @@
 }
 
 /* Registered so they can transition (see [data-tod-live] below). Values must
-   stay in sync with paletteAt() in src/lib/timeOfDay.ts (tested). */
+   stay in sync with THEMES.paper in src/lib/timeOfDay.ts (tested). */
 @property --sky {
   syntax: "<color>";
   inherits: true;
@@ -85,31 +85,55 @@
   initial-value: #8a3312;
 }
 
-/* Home page, once TimeOfDayController is live: surfaces flip from dark to
-   light at a single scroll position (TOD_CROSSOVER), so this short
-   time-based crossfade is what the eye sees instead of a hard cut. It is
-   enabled only after the first synchronous apply so reloads don't fade in
-   from night, and reduced motion collapses it (see Accessibility). */
-:root[data-tod-live] {
-  transition:
-    --sky 220ms ease-out,
-    --surface 220ms ease-out,
-    --text 220ms ease-out,
-    --text-muted 220ms ease-out,
-    --accent 220ms ease-out;
+/* Fixed colours of the cards, whatever the light behind them: THEMES in
+   src/lib/timeOfDay.ts (tested). The default is paper. */
+[data-theme] {
+  color: var(--text);
 }
-
-/* Home page first paint = night (paletteAt(0)), before JS takes over. On a
-   reload mid-page the inline script in the root layout restores the last
-   state instead. */
-:root:has([data-tod-home]) {
-  --tod: 0;
-  --sky: var(--c-sky);
+[data-theme="night"] {
   --surface: #16233a;
   --text: var(--c-ice);
   --text-muted: #a7b9c3;
   --accent: var(--c-headlamp);
+}
+[data-theme="dusk"] {
+  --surface: #2a2440;
+  --text: #f7efe6;
+  --text-muted: #cdbfc4;
+  --accent: #f9b189;
+}
+[data-theme="paper"] {
+  --surface: var(--c-paper);
+  --text: var(--c-ink);
+  --text-muted: #43474b;
+  --accent: #8a3312;
+}
+
+/* Home page: what is not on a card (the navigation, the view switch) is in
+   the night theme until the day is up, then goes over to paper, once. On a
+   reload mid-page the inline script in the root layout restores the light
+   and [data-daylight]. */
+:root:has([data-tod-home]) {
+  --tod: 0;
+  --sky: var(--c-sky);
   background: var(--sky);
+}
+:root:has([data-tod-home]):not([data-daylight]) {
+  --surface: #16233a;
+  --text: var(--c-ice);
+  --text-muted: #a7b9c3;
+  --accent: var(--c-headlamp);
+}
+
+/* Enabled only after the first synchronous apply so reloads don't fade in
+   from night; reduced motion collapses it (see Accessibility). The sky needs
+   none: it changes with the scroll itself. */
+:root[data-tod-live] {
+  transition:
+    --surface 500ms ease-in-out,
+    --text 500ms ease-in-out,
+    --text-muted 500ms ease-in-out,
+    --accent 500ms ease-in-out;
 }
 
 /* ==========================================================================

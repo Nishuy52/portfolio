@@ -1,23 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { PARSE_TOD_VARS_SOURCE, TOD_RESTORE_SCRIPT } from "./todRestore";
-import { paletteAt } from "./timeOfDay";
+import { DAYLIGHT, PARSE_TOD_VARS_SOURCE, TOD_RESTORE_SCRIPT } from "./todRestore";
+import { skyColorAt } from "./timeOfDay";
 
 // Execute the exact source that is inlined into <head>.
 const parseTodVars = new Function(`${PARSE_TOD_VARS_SOURCE}; return parseTodVars;`)() as (
   json: string,
 ) => Record<string, string> | null;
 
-const valid = () => {
-  const p = paletteAt(0.5);
-  return {
-    "--tod": "0.5000",
-    "--sky": p.sky,
-    "--surface": p.surface,
-    "--text": p.text,
-    "--text-muted": p.textMuted,
-    "--accent": p.accent,
-  };
-};
+const valid = () => ({ "--tod": "0.5000", "--sky": skyColorAt(0.5) });
 const parse = (v: unknown) => parseTodVars(JSON.stringify(v));
 
 describe("parseTodVars (inline restore script)", () => {
@@ -26,8 +16,10 @@ describe("parseTodVars (inline restore script)", () => {
   });
 
   it("accepts rgb() / rgba() colours as browsers may serialise them", () => {
-    const v = { ...valid(), "--sky": "rgb(169, 203, 224)", "--accent": "rgba(138, 51, 18, 0.5)", "--text": "rgb(1,2,3)" };
-    expect(parse(v)).toEqual(v);
+    for (const sky of ["rgb(169, 203, 224)", "rgba(138, 51, 18, 0.5)", "rgb(1,2,3)"]) {
+      const v = { ...valid(), "--sky": sky };
+      expect(parse(v)).toEqual(v);
+    }
   });
 
   it.each(["0", "1", "0.62", "1.0000"])("accepts --tod %j", (tod) => {
@@ -54,12 +46,12 @@ describe("parseTodVars (inline restore script)", () => {
     "var(--x)",
     "expression(alert(1))",
   ])("rejects colour %j", (colour) => {
-    expect(parse({ ...valid(), "--surface": colour })).toBeNull();
+    expect(parse({ ...valid(), "--sky": colour })).toBeNull();
   });
 
   it("is all-or-nothing: a missing, extra or non-string key rejects the whole state", () => {
-    const { "--accent": _accent, ...missing } = valid();
-    void _accent;
+    const { "--sky": _sky, ...missing } = valid();
+    void _sky;
     expect(parse(missing)).toBeNull();
     expect(parse({ ...valid(), "--evil": "#000000" })).toBeNull();
     expect(parse({ ...valid(), "--tod": 0.5 })).toBeNull();

@@ -1,8 +1,10 @@
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { TOD_CROSSOVER, contrastRatio, heroScrimAt, luminance, mixHex, paletteAt } from "../timeOfDay";
-import { isLightRegime, sceneColorsAt, scenePaletteAt } from "./scenePalette";
+import { THEMES, type Theme, contrastRatio, heroScrimAt, luminance, mixHex, skyColorAt, themeOfNav, toOklab } from "../timeOfDay";
+import { lightAlong } from "./light";
+import { INK_TURNS, sceneColorsAt, scenePaletteAt } from "./scenePalette";
+import { cardPage, walkPage } from "./testPage";
 
 /**
  * Contrast over the 3D backdrop. The scene is a drawing, not a flat --sky:
@@ -13,13 +15,9 @@ import { isLightRegime, sceneColorsAt, scenePaletteAt } from "./scenePalette";
  * strokes over them in sRGB; every step is monotonic per channel). So each channel of any scene pixel lies between the
  * per-channel minimum and maximum of that list, and so does its luminance:
  * the "darkest" and "brightest" bound colours below are a strict envelope,
- * not a sample. Panels are composited over both ends of that envelope.
- *
- * The bound is for the steady state at each tod. At the crossover the
- * terrain colours crossfade over 220ms and the sky follows the live CSS --sky
- * for 300ms (MountainScene), so a few transient frames mix the dark and light
- * palettes and are not covered; by design they coincide with the 220ms CSS
- * crossfade of the text colours, which is not covered either.
+ * not a sample. Panels are composited over both ends of that envelope, in
+ * every theme at every time of day, whether or not a card is ever read in
+ * that light: there is no exception.
  */
 
 const STEPS = 2000;
@@ -72,18 +70,18 @@ function hex([r, g, b]: number[]): string {
 
 /** Per-channel envelope of every colour behind the page at `tod`. */
 function envelopeAt(tod: number) {
-  const p = paletteAt(tod);
-  const colours = [...sceneColorsAt(tod), mixHex(p.sky, p.surface, FALLBACK_SURFACE_MIX)].map(rgb);
+  const fallback = mixHex(skyColorAt(tod), THEMES[themeOfNav(tod)].surface, FALLBACK_SURFACE_MIX);
+  const colours = [...sceneColorsAt(tod), fallback].map(rgb);
   const lo = [0, 1, 2].map((i) => Math.min(...colours.map((c) => c[i])));
   const hi = [0, 1, 2].map((i) => Math.max(...colours.map((c) => c[i])));
   return { darkest: hex(lo), brightest: hex(hi) };
 }
 
 const ROLES = [
-  { role: "text", min: 7, pick: (tod: number) => paletteAt(tod).text },
-  { role: "textMuted", min: 4.5, pick: (tod: number) => paletteAt(tod).textMuted },
-  { role: "accent", min: 4.5, pick: (tod: number) => paletteAt(tod).accent },
-] as const;
+  { role: "text", min: 7 },
+  { role: "textMuted", min: 4.5 },
+  { role: "accent", min: 4.5 },
+] as const satisfies readonly { role: keyof Theme; min: number }[];
 
 /**
  * Worst contrast of `fg` against any background whose luminance lies between
@@ -97,43 +95,59 @@ function worstAgainstRange(fg: string, a: string, b: string): number {
   return Math.min(contrastRatio(fg, a), contrastRatio(fg, b));
 }
 
+const WASHES = ["horizon", "glow", "rockShade", "rockLit", "snowShade", "snowLit", "ice"] as const;
+const difference = (a: string, b: string) => {
+  const [p, q] = [toOklab(a), toOklab(b)];
+  return Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
+};
+
 describe("scene palette", () => {
-  const WASHES = ["horizon", "glow", "rockShade", "rockLit", "snowShade", "snowLit", "ice"] as const;
-
-  it("washes are dark below the crossover and light above it, like the CSS surfaces", () => {
+  it("the ink stands out from every wash it is drawn on (>= 3:1), but for the dusk in which it turns over", () => {
     for (let i = 0; i <= STEPS; i++) {
       const tod = i / STEPS;
-      const p = scenePaletteAt(tod);
-      for (const k of WASHES) {
-        if (isLightRegime(tod)) expect(luminance(p[k]), `${k} at ${tod}`).toBeGreaterThan(0.35);
-        else expect(luminance(p[k]), `${k} at ${tod}`).toBeLessThan(0.15);
-      }
-    }
-  });
-
-  it("the ink always stands out from every wash it is drawn on (>= 3:1)", () => {
-    // The linework carries the drawing, so it must never fade into the paper:
-    // dark ink by day, a pale negative at night.
-    for (let i = 0; i <= STEPS; i++) {
-      const tod = i / STEPS;
+      if (tod > INK_TURNS[0] - 0.035 && tod < INK_TURNS[1] + 0.02) continue;
       const p = scenePaletteAt(tod);
       for (const k of WASHES) expect(contrastRatio(p.ink, p[k]), `${k} at ${tod}`).toBeGreaterThanOrEqual(3);
-      expect(p.negative).toBe(isLightRegime(tod) ? 0 : 1);
     }
   });
 
-  it("interpolates smoothly within each regime (no jumps except the crossover)", () => {
-    let prev = scenePaletteAt(0);
-    for (let i = 1; i <= STEPS; i++) {
-      const tod = i / STEPS;
-      const next = scenePaletteAt(tod);
-      if (isLightRegime(tod) === isLightRegime((i - 1) / STEPS)) {
-        const jump = contrastRatio(prev.snowLit, next.snowLit);
-        expect(jump, `snowLit jump at ${tod}`).toBeLessThan(1.05);
-      }
-      prev = next;
+  it("light and shade tell the shapes apart all the way", () => {
+    for (let i = 0; i <= STEPS; i++) {
+      const p = scenePaletteAt(i / STEPS);
+      expect(difference(p.rockLit, p.rockShade), `rock at ${i / STEPS}`).toBeGreaterThan(0.045);
+      expect(difference(p.snowLit, p.snowShade), `snow at ${i / STEPS}`).toBeGreaterThan(0.045);
     }
   });
+
+  const layouts = { "in first person": walkPage(900).layout, "in Progression": cardPage(), "on a phone": cardPage(true) };
+  for (const [name, layout] of Object.entries(layouts)) {
+    it(`changes gradually ${name}: no colour moves far in one per cent of the page`, () => {
+      const light = lightAlong(layout);
+      const worst = { move: 0, what: "", at: 0 };
+      const at = (p: number) => {
+        const { ink, ...rest } = scenePaletteAt(light(p));
+        const washes = Object.entries(rest).filter((e): e is [string, string] => typeof e[1] === "string");
+        return { ink, washes: [...washes, ["sky", skyColorAt(light(p))] as [string, string]] };
+      };
+      for (let p = 0; p <= 0.99; p += 0.002) {
+        const [a, b] = [at(p), at(p + 0.01)];
+        a.washes.forEach(([k, c], i) => {
+          const move = difference(c, b.washes[i][1]);
+          if (move > worst.move) Object.assign(worst, { move, what: k, at: p });
+        });
+        // The pale lines of the night turn dark: quicker, but no flash.
+        expect(difference(a.ink, b.ink), `ink at ${p}`).toBeLessThan(0.42);
+      }
+      console.log(`fastest colour ${name}: ${worst.what}, ${worst.move.toFixed(3)} per 1% at ${worst.at.toFixed(3)}`);
+      expect(worst.move, `${worst.what} at ${worst.at}`).toBeLessThan(0.16);
+    });
+
+    it(`only ever gets lighter ${name}, from night to full day`, () => {
+      const light = lightAlong(layout);
+      expect([light(0), light(1)]).toEqual([0, 1]);
+      for (let p = 0.002; p <= 1; p += 0.002) expect(light(p)).toBeGreaterThanOrEqual(light(p - 0.002));
+    });
+  }
 });
 
 describe("contrast over the 3D backdrop", () => {
@@ -146,54 +160,43 @@ describe("contrast over the 3D backdrop", () => {
     expect(HERO_PLATE).toMatch(/opacity:\s*var\(--hero-scrim,\s*0\);/);
   });
 
-  it("never thins the hero backplate as the scene brightens within a regime", () => {
-    for (let i = 1; i <= STEPS; i++) {
-      const [a, b] = [(i - 1) / STEPS, i / STEPS];
-      if (b !== TOD_CROSSOVER) expect(heroScrimAt(b)).toBeGreaterThanOrEqual(heroScrimAt(a));
-    }
-  });
-
-  for (const { role, min, pick } of ROLES) {
-    it(`${role} on every panel stays >= ${min}:1 over the darkest and brightest scene pixel`, () => {
-      let worst = { ratio: Infinity, tod: 0, bg: "" };
-      for (let i = 0; i <= STEPS; i++) {
-        const tod = i / STEPS;
-        const p = paletteAt(tod);
-        const fg = pick(tod);
-        const { darkest, brightest } = envelopeAt(tod);
-        for (const a of PANEL_OPACITIES) {
-          const over = (bg: string) => mixHex(bg, p.surface, a);
-          const withContour = (c: string) => mixHex(c, p.textMuted, CONTOUR_OPACITY);
-          const cases = [
-            { name: `panel ${a * 100}%`, lo: over(darkest), hi: over(brightest) },
-            { name: `panel ${a * 100}% + contour`, lo: withContour(over(darkest)), hi: withContour(over(brightest)) },
-          ];
-          for (const c of cases) {
-            const ratio = worstAgainstRange(fg, c.lo, c.hi);
-            if (ratio < worst.ratio) worst = { ratio, tod, bg: c.name };
+  for (const { role, min } of ROLES) {
+    for (const [name, theme] of Object.entries(THEMES)) {
+      it(`${role} on every ${name} panel stays >= ${min}:1 over the darkest and brightest scene pixel at any time`, () => {
+        let worst = { ratio: Infinity, tod: 0, bg: "" };
+        for (let i = 0; i <= STEPS; i++) {
+          const tod = i / STEPS;
+          const { darkest, brightest } = envelopeAt(tod);
+          for (const a of PANEL_OPACITIES) {
+            const over = (bg: string) => mixHex(bg, theme.surface, a);
+            const withContour = (c: string) => mixHex(c, theme.textMuted, CONTOUR_OPACITY);
+            const cases = [
+              { name: `panel ${a * 100}%`, lo: over(darkest), hi: over(brightest) },
+              { name: `panel ${a * 100}% + contour`, lo: withContour(over(darkest)), hi: withContour(over(brightest)) },
+            ];
+            for (const c of cases) {
+              const ratio = worstAgainstRange(theme[role], c.lo, c.hi);
+              if (ratio < worst.ratio) worst = { ratio, tod, bg: c.name };
+            }
           }
         }
-      }
-      console.log(`min ${role} on panels over scene: ${worst.ratio.toFixed(2)}:1 at tod=${worst.tod.toFixed(4)} on ${worst.bg}`);
-      expect(worst.ratio, `${role} at tod=${worst.tod} on ${worst.bg}`).toBeGreaterThanOrEqual(min);
-    });
+        expect(worst.ratio, `${role} at tod=${worst.tod} on ${worst.bg}`).toBeGreaterThanOrEqual(min);
+      });
+    }
 
-    it(`${role} in the hero stays >= ${min}:1 over the whole scene at every tod (any viewport)`, () => {
+    it(`${role} in the hero stays >= ${min}:1 over the whole scene at any time (any viewport)`, () => {
       // Not tied to when the hero leaves the viewport (that depends on the
-      // viewport's height): the backplate opacity is a function of tod only.
+      // viewport's height): the backplate opacity is a function of the light.
+      const { night } = THEMES;
       let worst = { ratio: Infinity, tod: 0, scrim: 0 };
       for (let i = 0; i <= STEPS; i++) {
         const tod = i / STEPS;
-        const p = paletteAt(tod);
         const scrim = heroScrimAt(tod);
         const { darkest, brightest } = envelopeAt(tod);
-        const ratio = worstAgainstRange(pick(tod), mixHex(darkest, p.surface, scrim), mixHex(brightest, p.surface, scrim));
+        const ratio = worstAgainstRange(night[role], mixHex(darkest, night.surface, scrim), mixHex(brightest, night.surface, scrim));
         if (ratio < worst.ratio) worst = { ratio, tod, scrim };
       }
-      console.log(
-        `min ${role} in hero over scene: ${worst.ratio.toFixed(2)}:1 at tod=${worst.tod.toFixed(4)} (scrim ${worst.scrim})`,
-      );
-      expect(worst.ratio, `${role} at tod=${worst.tod}`).toBeGreaterThanOrEqual(min);
+      expect(worst.ratio, `${role} at tod=${worst.tod}, scrim ${worst.scrim}`).toBeGreaterThanOrEqual(min);
     });
   }
 });

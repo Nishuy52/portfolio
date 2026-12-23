@@ -45,6 +45,7 @@ function Pitch({ project }: { project: ContentEntry<ProjectFrontmatter> }) {
       className={styles.segment}
       aria-labelledby={`${id}-title`}
       data-segment="pitch"
+      data-theme={fm.pitch === 1 ? "night" : "dusk"}
       data-pitch={fm.pitch}
       data-terrain={gear.terrain}
       data-side={CARD_SIDE[id]}
@@ -120,7 +121,7 @@ export default function Home() {
     <div className={styles.climb} data-tod-home>
       <SceneBackdrop />
 
-      <section id="approach" className={styles.hero} aria-labelledby="approach-title" data-segment="approach">
+      <section id="approach" className={styles.hero} aria-labelledby="approach-title" data-segment="approach" data-theme="night">
         {/* Backplate behind the text, opacity --hero-scrim (lib/timeOfDay). */}
         <div className={styles.heroText}>
           <h1 id="approach-title">{approach.name}</h1>
@@ -139,7 +140,7 @@ export default function Home() {
 
       {/* The climb itself. The rope layer mounts here (phase 4). */}
       <div className={styles.route} data-rope-track>
-        <section id="base" className={styles.segment} aria-labelledby="base-title" data-segment="base">
+        <section id="base" className={styles.segment} aria-labelledby="base-title" data-segment="base" data-theme="night">
           <div className={styles.panel} data-card>
             <Topo seed="base" />
             <div className={styles.ropeSlot} data-rope-slot="base-coil" aria-hidden="true" />
@@ -175,7 +176,7 @@ export default function Home() {
           <Pitch key={p.frontmatter.slug} project={p} />
         ))}
 
-        <section id="glacier" className={`${styles.segment} ${styles.glacier}`} aria-labelledby="glacier-title" data-segment="glacier">
+        <section id="glacier" className={`${styles.segment} ${styles.glacier}`} aria-labelledby="glacier-title" data-segment="glacier" data-theme="dusk">
           <div className={styles.panel} data-card>
             <Topo seed="glacier" />
             <div className={styles.ropeSlot} data-rope-slot="glacier-team" aria-hidden="true" />
@@ -213,7 +214,7 @@ export default function Home() {
           <Pitch key={p.frontmatter.slug} project={p} />
         ))}
 
-        <section id="on-lead" className={`${styles.segment} ${styles.ridge}`} aria-labelledby="on-lead-title" data-segment="on-lead">
+        <section id="on-lead" className={`${styles.segment} ${styles.ridge}`} aria-labelledby="on-lead-title" data-segment="on-lead" data-theme="paper">
           <div className={styles.panel} data-card>
             <Topo seed="on-lead" />
             <div className={styles.panelBody}>
@@ -250,6 +251,7 @@ export default function Home() {
           className={styles.segment}
           aria-labelledby="still-climbing-title"
           data-segment="still-climbing"
+          data-theme="paper"
         >
           {/* In the walk the card stays while the view pulls out. */}
           <div className={styles.stay}>

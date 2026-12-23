@@ -7,7 +7,12 @@
 export const TOD_STORAGE_KEY = "tod-vars";
 
 /** Every variable the controller writes; a saved state must have all of them. */
-export const TOD_VAR_NAMES = ["--tod", "--sky", "--surface", "--text", "--text-muted", "--accent"] as const;
+export const TOD_VAR_NAMES = ["--tod", "--sky"] as const;
+
+/** The time of day (timeOfDay.ts) at which the navigation goes over from the
+ *  night theme to paper: the light is up, between the last pitch and the
+ *  first card on the ridge. */
+export const DAYLIGHT = 0.63;
 
 /**
  * Plain-JS source (ES5, no dependencies) of `parseTodVars(json)`: returns the
@@ -45,4 +50,4 @@ return out;}`;
  * night state is already right. Invalid or partial saved state applies
  * nothing.
  */
-export const TOD_RESTORE_SCRIPT = `(function(){${PARSE_TOD_VARS_SOURCE}try{if(location.pathname!=="/")return;var n=performance.getEntriesByType("navigation")[0];if(!n||(n.type!=="reload"&&n.type!=="back_forward"))return;var s=sessionStorage.getItem(${JSON.stringify(TOD_STORAGE_KEY)});if(!s)return;var v=parseTodVars(s);if(!v)return;var r=document.documentElement.style;for(var k in v)r.setProperty(k,v[k]);}catch(e){}})();`;
+export const TOD_RESTORE_SCRIPT = `(function(){${PARSE_TOD_VARS_SOURCE}try{if(location.pathname!=="/")return;var n=performance.getEntriesByType("navigation")[0];if(!n||(n.type!=="reload"&&n.type!=="back_forward"))return;var s=sessionStorage.getItem(${JSON.stringify(TOD_STORAGE_KEY)});if(!s)return;var v=parseTodVars(s);if(!v)return;var r=document.documentElement.style;for(var k in v)r.setProperty(k,v[k]);if(Number(v["--tod"])>=${DAYLIGHT})document.documentElement.setAttribute("data-daylight","");}catch(e){}})();`;

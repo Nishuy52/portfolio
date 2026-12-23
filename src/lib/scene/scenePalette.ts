@@ -1,20 +1,20 @@
 /**
  * Colours and light of the 3D backdrop over the time of day: night (moonlit,
- * blue hour) -> alpenglow -> day -> summit glare. Split at TOD_CROSSOVER
- * exactly like the CSS palette, so the scene is dark while the panels are
- * dark and light while they are light.
+ * blue hour) -> alpenglow -> day, one continuous list of stops, mixed so that
+ * equal steps look equal.
  *
  * A reduced palette (SPEC §13): paper, ink and one ice tint, with the time of
- * day as a light wash over them. By day it is ink on paper; in the dark
- * regime the same drawing is a negative, pale lines on blue paper, so the
- * linework never disappears.
+ * day as a light wash over them. From the alpenglow on it is ink on tinted
+ * paper; at night the same drawing is a negative, pale lines on blue paper.
+ * The lines turn over in the dusk between the first two pitches, inside
+ * INK_TURNS, while the washes under them carry the drawing.
  *
  * Every pixel the shaders write is a blend of these colours (plus the CSS
  * sky), so the contrast tests can bound the scene behind the panels and the
  * hero from this table alone (see scenePalette.test.ts).
  */
 
-import { TOD_CROSSOVER, mixHex, skyColorAt } from "../timeOfDay";
+import { between, mixOklab, skyColorAt } from "../timeOfDay";
 
 export interface ScenePalette {
   /** Bare sheet: sky at the horizon, and what the drawing fades into. */
@@ -27,7 +27,7 @@ export interface ScenePalette {
   snowLit: string;
   /** The one tint: glacier and water ice. */
   ice: string;
-  /** Every drawn line. Pale in the dark regime (a negative). */
+  /** Every drawn line. Pale at night (a negative). */
   ink: string;
   /** Inside cracks and under overhangs: always the darkest tone. */
   void: string;
@@ -48,11 +48,10 @@ export interface ScenePalette {
   fogDensity: number;
   /** Opacity of the contour lines. */
   lineAlpha: number;
-  /** 1 in the dark regime (hatching marks light), 0 by day (marks shade). */
+  /** 1 at night (hatching marks light), 0 from the alpenglow on (it marks
+   *  shade). */
   negative: number;
 }
-
-type Stop = { at: number } & ScenePalette;
 
 const NIGHT: ScenePalette = {
   horizon: "#1B2B44",
@@ -66,7 +65,7 @@ const NIGHT: ScenePalette = {
   void: "#0A111C",
   lamp: "#F2B33D",
   firstLight: "#33425C",
-  sun: "#3A4A64",
+  sun: "#59505F",
   dawn: 0,
   blush: 0,
   glowStrength: 0.15,
@@ -75,107 +74,97 @@ const NIGHT: ScenePalette = {
   negative: 1,
 };
 
+/** The first pink on the summits, over ground still in blue shadow. */
+const FIRST_PINK: ScenePalette = {
+  ...NIGHT,
+  horizon: "#4B4263",
+  glow: "#64476A",
+  rockShade: "#1D2440",
+  rockLit: "#2B3150",
+  snowShade: "#2C3557",
+  snowLit: "#454B72",
+  ice: "#33507A",
+  ink: "#A6AABD",
+  void: "#0E1322",
+  firstLight: "#8C5564",
+  sun: "#A9766C",
+  dawn: 1,
+  blush: 0.8,
+  glowStrength: 0.4,
+};
+
+/** Violet shadows, and rose and orange where the light comes first. */
 const ALPENGLOW: ScenePalette = {
-  // The sun is still below the horizon for the valleys; the upper snow
-  // catches pink-orange light.
-  horizon: "#5A3D57",
-  glow: "#744659",
-  rockShade: "#262640",
-  rockLit: "#43344D",
-  snowShade: "#3F3C5A",
-  snowLit: "#6E4F62",
-  ice: "#3C4866",
-  ink: "#CFB5A8",
-  void: "#141322",
-  lamp: "#CF9A3A",
-  firstLight: "#9E584F",
-  sun: "#D9A884",
+  horizon: "#F1B9A4",
+  glow: "#FBC9A2",
+  rockShade: "#8C7F9F",
+  rockLit: "#D9A798",
+  snowShade: "#A9A2C6",
+  snowLit: "#F2C3B4",
+  ice: "#93B2D3",
+  ink: "#211E30",
+  void: "#211E30",
+  lamp: "#EE9A4A",
+  firstLight: "#F7A07E",
+  sun: "#F6A566",
   dawn: 1,
   blush: 1,
   glowStrength: 0.6,
   fogDensity: 0.0014,
-  lineAlpha: 0.16,
-  negative: 1,
+  lineAlpha: 0.2,
+  negative: 0,
 };
 
-const DARK_STOPS: readonly Stop[] = [
-  { at: 0, ...NIGHT },
-  // Night holds through the hero.
-  { at: 0.12, ...NIGHT },
-  // The first pink on the summits, over ground still in blue shadow.
-  { at: 0.19, ...NIGHT, firstLight: "#8C5054", sun: "#C98A6E", glow: "#4A3A54", horizon: "#33324C", glowStrength: 0.4, ink: "#A3AAB6", dawn: 1, blush: 0.9 },
-  { at: 0.28, ...ALPENGLOW },
-  { at: TOD_CROSSOVER, ...ALPENGLOW, glowStrength: 0.7 },
+/** The sun is up, low and warm; the shadows are still violet. */
+const SUNRISE: ScenePalette = {
+  ...ALPENGLOW,
+  horizon: "#F6CBAE",
+  glow: "#FCD8AE",
+  rockShade: "#9C8EA6",
+  rockLit: "#E9BFA3",
+  snowShade: "#B9B3D0",
+  snowLit: "#F9D6C0",
+  ice: "#A3C1DB",
+  firstLight: "#F9B28E",
+  sun: "#F8B86C",
+  glowStrength: 0.55,
+};
+
+/** Ink on guidebook paper. */
+const DAY: ScenePalette = {
+  horizon: "#F3EDE1",
+  glow: "#FBF8F2",
+  rockShade: "#C2BDB4",
+  rockLit: "#E8E1D5",
+  snowShade: "#D9E0E2",
+  snowLit: "#FBF8F1",
+  ice: "#B7D7E5",
+  ink: "#1E2328",
+  void: "#1E2328",
+  lamp: "#E2683C",
+  firstLight: "#FBF0E0",
+  sun: "#F6CF7E",
+  dawn: 0,
+  blush: 0,
+  glowStrength: 0.3,
+  fogDensity: 0.0011,
+  lineAlpha: 0.2,
+  negative: 0,
+};
+
+const STOPS: readonly (readonly [at: number, palette: ScenePalette])[] = [
+  [0, NIGHT],
+  [0.08, NIGHT],
+  [0.2, FIRST_PINK],
+  [0.4, ALPENGLOW],
+  [0.54, SUNRISE],
+  [0.6, SUNRISE],
+  [0.95, DAY],
+  [1, DAY],
 ];
 
-const LIGHT_STOPS: readonly Stop[] = [
-  {
-    // Sunrise: warm, long light from the east.
-    at: TOD_CROSSOVER,
-    horizon: "#F3E0CF",
-    glow: "#FBE6CF",
-    rockShade: "#C0AFAE",
-    rockLit: "#EBD7C5",
-    snowShade: "#DAD3D8",
-    snowLit: "#FBEFE2",
-    ice: "#C3D6E0",
-    ink: "#26262C",
-    void: "#26262C",
-    lamp: "#E2683C",
-    firstLight: "#F9CDB4",
-    sun: "#F6CF8E",
-    dawn: 1,
-    blush: 0.8,
-      glowStrength: 0.5,
-    fogDensity: 0.0012,
-    lineAlpha: 0.2,
-    negative: 0,
-  },
-  {
-    // Full day: ink on guidebook paper.
-    at: 0.62,
-    horizon: "#F3EDE1",
-    glow: "#FBF8F2",
-    rockShade: "#C2BDB4",
-    rockLit: "#E8E1D5",
-    snowShade: "#D9E0E2",
-    snowLit: "#FBF8F1",
-    ice: "#B7D7E5",
-    ink: "#1E2328",
-    void: "#1E2328",
-    lamp: "#E2683C",
-    firstLight: "#FBF0E0",
-    sun: "#F6CF7E",
-    dawn: 0,
-    blush: 0,
-      glowStrength: 0.3,
-    fogDensity: 0.0011,
-    lineAlpha: 0.2,
-    negative: 0,
-  },
-  {
-    // Summit glare: high sun, bleached snow, bright haze.
-    at: 1,
-    horizon: "#F9F6EF",
-    glow: "#FFFFFF",
-    rockShade: "#CDC9C1",
-    rockLit: "#F0EBE1",
-    snowShade: "#E2E9EB",
-    snowLit: "#FFFFFF",
-    ice: "#C4DFEA",
-    ink: "#23282D",
-    void: "#23282D",
-    lamp: "#E2683C",
-    firstLight: "#FFFFFF",
-    sun: "#F6CF7E",
-    dawn: 0,
-    blush: 0,
-      glowStrength: 0.8,
-    fogDensity: 0.0012,
-    lineAlpha: 0.18,
-    negative: 0,
-  },
-];
+/** Between these the lines go from pale to dark. */
+export const INK_TURNS = [0.255, 0.33] as const;
 
 const COLOR_KEYS = [
   "horizon",
@@ -194,34 +183,23 @@ const COLOR_KEYS = [
 
 const NUMBER_KEYS = ["glowStrength", "fogDensity", "lineAlpha", "negative", "dawn", "blush"] as const;
 
-/** Linear blend of two palettes (colours in sRGB space, like mixHex). */
-export function mixScenePalette(a: ScenePalette, b: ScenePalette, t: number): ScenePalette {
+function mixScenePalette(a: ScenePalette, b: ScenePalette, t: number): ScenePalette {
+  if (a === b) return a;
   const out = { ...a };
-  for (const k of COLOR_KEYS) out[k] = mixHex(a[k], b[k], t);
+  for (const k of COLOR_KEYS) out[k] = mixOklab(a[k], b[k], t);
   for (const k of NUMBER_KEYS) out[k] = a[k] + (b[k] - a[k]) * t;
   return out;
 }
 
-function sample(stops: readonly Stop[], t: number): ScenePalette {
-  for (let i = 0; i < stops.length - 1; i++) {
-    const a = stops[i];
-    const b = stops[i + 1];
-    if (t <= b.at) {
-      const local = b.at > a.at ? Math.max(0, (t - a.at) / (b.at - a.at)) : 1;
-      return mixScenePalette(a, b, local * local * (3 - 2 * local));
-    }
-  }
-  return stops[stops.length - 1];
-}
+const TURN_STOPS: readonly (readonly [number, Pick<ScenePalette, "ink" | "negative">])[] = [
+  [INK_TURNS[0], { ink: FIRST_PINK.ink, negative: 1 }],
+  [INK_TURNS[1], { ink: ALPENGLOW.ink, negative: 0 }],
+];
 
 export function scenePaletteAt(tod: number): ScenePalette {
-  const t = Math.min(1, Math.max(0, tod));
-  return t < TOD_CROSSOVER ? sample(DARK_STOPS, t) : sample(LIGHT_STOPS, t);
-}
-
-/** True when `tod` is in the light (day) regime. */
-export function isLightRegime(tod: number): boolean {
-  return tod >= TOD_CROSSOVER;
+  const p = between(STOPS, tod, mixScenePalette);
+  if (tod <= 0.2 || tod >= 0.4) return p;
+  return { ...p, ...between(TURN_STOPS, tod, (a, b, t) => ({ ink: mixOklab(a.ink, b.ink, t), negative: a.negative + (b.negative - a.negative) * t })) };
 }
 
 /** Every colour the scene can paint at `tod`, including the CSS sky (the

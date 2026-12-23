@@ -445,7 +445,7 @@ void main() {
     float r = length(p);
     float px = fwidth(r) + 1e-4;
     float turn = atan(p.y, p.x);
-    float hand = (vnoise(vec2(cos(turn), sin(turn)) * 2.2 + 9.0) - 0.5) * 0.07;
+    float hand = (vnoise(vec2(cos(turn), sin(turn)) * 2.2 + 9.0) - 0.5) * 0.045;
     // Warm wash around it, then haze bands, drawn with the brush.
     col = mix(col, uSun, uDiscStrength * 0.34 * exp(-max(0.0, r - 1.0) * 0.42));
     float level = p.y * 0.62 + vnoise(vec2(p.x * 0.16, 3.0)) * 0.9;
@@ -453,16 +453,26 @@ void main() {
     float band = (1.0 - smoothstep(0.6, 1.8, lane)) * smoothstep(0.42, 0.62, vnoise(vec2(p.x * 0.35, floor(level) * 7.3)));
     band *= exp(-abs(p.x) * 0.14) * smoothstep(7.0, 2.0, abs(p.y)) * step(1.0, r);
     col = mix(col, uSun, band * 0.5 * uDiscStrength);
-    // A few fine rays of uneven length.
-    float spoke = turn / 6.2832 * 26.0;
-    float id = floor(spoke + 0.5);
-    float off = abs(spoke - id) / 26.0 * 6.2832 * r / px;
-    float reach = 1.7 + 1.6 * hash21(vec2(mod(id, 26.0), 4.0));
-    float ray = (1.0 - smoothstep(0.5, 1.5, off)) * smoothstep(1.28, 1.42, r) * smoothstep(reach, reach - 0.5, r);
-    col = mix(col, uSun, ray * 0.7 * uDiscStrength * smoothstep(0.055, 0.1, uDisc.y));
-    col = mix(col, uSun, (1.0 - smoothstep(1.0 - px, 1.0 + px, r + hand)) * uDiscStrength);
-    float rim = 1.0 - smoothstep(0.7, 1.7, abs(r + hand * 1.6 - 1.02) / px);
-    col = mix(col, uInk, rim * 0.45 * uDiscStrength);
+    // Loose pen rays, none like the next: they start and end where they
+    // like, lean a little, and here and there the pen skips.
+    vec3 pen = mix(uSun, uInk, 0.3);
+    float spoke = (turn + 0.05 * (vnoise(vec2(r * 1.3, 5.0)) - 0.5)) / 6.2832 * 23.0;
+    float near = floor(spoke + 0.5);
+    float id = mod(near, 23.0);
+    float skew = (hash21(vec2(id, 1.0)) - 0.5) * 0.55 + (hash21(vec2(id, 2.0)) - 0.5) * 0.16 * (r - 1.0);
+    float off = abs(spoke - near - skew) / 23.0 * 6.2832 * r / px;
+    float from = 1.22 + 0.4 * hash21(vec2(id, 3.0));
+    float reach = from + 0.45 + 2.1 * pow(hash21(vec2(id, 4.0)), 1.8);
+    float heavy = 0.7 + 0.8 * hash21(vec2(id, 6.0));
+    float ray = (1.0 - smoothstep(heavy * 0.6, heavy * 0.6 + 1.0, off * mix(1.0, 1.7, smoothstep(from, reach, r)))) * smoothstep(from, from + 0.05, r) * smoothstep(reach, reach - 0.12, r);
+    ray *= step(0.12, hash21(vec2(id, 7.0))) * smoothstep(0.2, 0.34, vnoise(vec2(r * 3.1, id * 5.7)));
+    col = mix(col, pen, ray * 0.85 * uDiscStrength * smoothstep(0.055, 0.1, uDisc.y));
+    // The disc: colour laid on with the brush, a little past its line here
+    // and short of it there.
+    float fill = 1.0 - smoothstep(1.0 - px, 1.0 + px, r + hand);
+    col = mix(col, uSun, fill * (0.86 + 0.14 * vnoise(p * 2.3 + 4.0)) * uDiscStrength);
+    float rim = (1.0 - smoothstep(0.7, 1.7, abs(r - hand * 1.2 - 1.03) / px)) * smoothstep(0.1, 0.3, vnoise(vec2(cos(turn), sin(turn)) * 1.4 + 3.0));
+    col = mix(col, uInk, rim * 0.6 * uDiscStrength);
   }
   gl_FragColor = vec4(col, 1.0);
   #include <colorspace_fragment>

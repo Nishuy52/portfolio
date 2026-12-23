@@ -28,3 +28,18 @@ export function walkPage(vh: number, items = 6): { layout: RouteLayout; scrollMa
   const list = Array.from({ length: items }, (_, i) => ({ top: tops.glacier + i * 0.86 * vh, height: 0.86 * vh }));
   return { layout: layoutFromBoxes(boxes, vh, y - vh, list, leads), scrollMax: y - vh, top: tops };
 }
+
+/** The page with one card a section, as measured in a browser: Progression
+ *  on a desktop (1440 x 900), and on a phone (375 x 812). */
+export function cardPage(phone = false): RouteLayout {
+  const heights = phone ? [812, 951, 910, 935, 793, 1695, 732, 744, 1023, 538] : [900, 891, 787, 720, 687, 1415, 638, 687, 920, 510];
+  const vh = phone ? 812 : 900;
+  let y = 0;
+  const boxes = SEGMENT_IDS.map((id, i) => {
+    if (id === "still-climbing") y += 0.34 * vh;
+    const [top, height] = [y, heights[i]];
+    y += height;
+    return { id, top, height, ...(i > 0 && i < 9 && { card: { top: top + 96, height: height - 192 } }) };
+  });
+  return layoutFromBoxes(boxes, vh, y - vh);
+}

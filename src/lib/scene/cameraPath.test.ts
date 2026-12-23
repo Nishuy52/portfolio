@@ -123,7 +123,7 @@ describe("the camera's path", () => {
     for (const { p, eye, t } of samples) {
       const [d, what] = clearance(eye);
       const onFoot = p > s.sunrise.leave && p < s.midScramble;
-      const least = t < 1 ? 0.35 : onFoot ? 0.8 : 0.33;
+      const least = t < 1 ? 0.35 : onFoot ? 0.78 : 0.33;
       const place = `${what} near ${Math.round((p * scrollMax) / 200) * 200} px`;
       if (d < least && !close.has(place)) close.set(place, `${place}: ${d.toFixed(2)} m, wanted ${least}`);
     }

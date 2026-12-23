@@ -325,6 +325,11 @@
   margin: 0;
 }
 
+/* Room for the last view: the mountain in full day, the sun beside it. */
+.segment:global(#still-climbing) {
+  margin-top: 34svh;
+}
+
 /* ---------- First person on a capable desktop (SPEC §16) ----------
    <html data-journey="walk"> (lib/scene/viewMode.ts). The cards are spaced
    out along the route, and "Also built" and "On lead" become one card per

@@ -3,11 +3,10 @@
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { type Group, MathUtils, type Mesh, type PerspectiveCamera, SphereGeometry, Vector3 } from "three";
-import { getTimeOfDay, skyColorAt, subscribeTimeOfDay } from "@/lib/timeOfDay";
+import { getPageProgress, getTimeOfDay, skyColorAt, subscribePageProgress } from "@/lib/timeOfDay";
 import { setClimbSegment } from "@/lib/scene/climbSegment";
 import { setJourney } from "@/lib/scene/climbView";
 import {
-  type CardGroup,
   STAGE_SCALE,
   STEPS_LAYOUT,
   END_AZIMUTH,
@@ -22,13 +21,9 @@ import {
   turnBy,
 } from "@/lib/scene/journey";
 import { groundInView } from "@/lib/scene/inView";
-import { DEFAULT_LAYOUT, type RouteLayout, layoutFromBoxes, segmentAt } from "@/lib/scene/route";
-import {
-  type ScenePalette,
-  isLightRegime,
-  mixScenePalette,
-  scenePaletteAt,
-} from "@/lib/scene/scenePalette";
+import { DEFAULT_LAYOUT, segmentAt } from "@/lib/scene/route";
+import { measurePage } from "@/lib/scene/measurePage";
+import { scenePaletteAt } from "@/lib/scene/scenePalette";
 import { type SceneConfig, createFrameMonitor, lowerDpr } from "@/lib/scene/sceneMode";
 import { RESTORE_TIMEOUT_MS, createContextLossTracker } from "@/lib/scene/contextLoss";
 import { type Draftsman, createDraftsman } from "@/lib/scene/draftsman";
@@ -46,14 +41,6 @@ import { applyPalette, applyView, createSceneUniforms, createSkyMaterial } from 
 
 type WebGLConfig = Extract<SceneConfig, { kind: "webgl" }>;
 
-/** Slightly longer than the 220ms CSS transition on the colour variables
- *  (globals.css). While it runs the sky follows the live computed --sky. */
-const FOLLOW_MS = 300;
-/** The crossover crossfade of the terrain colours, matching the CSS one.
- *  Its frames (and the sky follow's) mix the dark and light palettes, so
- *  they sit outside the steady-state envelope scenePalette.test.ts proves;
- *  they coincide with the CSS text crossfade by design. */
-const CROSSFADE_MS = 220;
 /** Damping of the journey (1/s). Low = weighty and deliberate (SPEC §3). */
 const DAMPING = { walk: 5, steps: 2.4, wide: 2.8 } as const;
 /** Jumps longer than this many screens (a link to a card, a dragged scroll
@@ -80,27 +67,6 @@ function sunFor(tod: number, firstPerson: boolean, width: number, height: number
   const shift = 0.86 * lensShift(width);
   const day = daySun(width, across, shift, -END_AZIMUTH);
   return sunAt(tod, firstPerson ? VALLEY_SUNRISE : wideSunrise(width, across, shift), day, !firstPerson);
-}
-
-/** Where every section, its card, and in the walk every card along the
- *  way sit in scroll progress; and the right edge of the cards. */
-function measurePage(walk: boolean): { layout: RouteLayout; cardRight: number } {
-  const root = document.documentElement;
-  const boxOf = (el: Element) => {
-    const r = el.getBoundingClientRect();
-    return { top: r.top + window.scrollY, height: r.height };
-  };
-  let cardRight = 0;
-  const boxes = [...document.querySelectorAll<HTMLElement>("[data-segment]")].map((el) => {
-    const card = el.querySelector("[data-card]");
-    if (card && el.id === "p1") cardRight = card.getBoundingClientRect().right;
-    return { id: el.id, ...boxOf(el), ...(card && { card: boxOf(card) }) };
-  });
-  const along = (group: CardGroup) => (walk ? [...document.querySelectorAll(`[data-way-item="${group}"]`)].map(boxOf) : []);
-  return {
-    layout: layoutFromBoxes(boxes, window.innerHeight, root.scrollHeight - window.innerHeight, along("glacier"), along("ridge")),
-    cardRight: cardRight / window.innerWidth,
-  };
 }
 
 interface SceneProps {
@@ -224,11 +190,6 @@ function Journey({
     progress: -1,
     moving: false,
     target: 0,
-    tod: -1,
-    light: isLightRegime(getTimeOfDay()),
-    fadeFrom: null as ScenePalette | null,
-    fadeStart: 0,
-    followUntil: 0,
     readySent: false,
     lightKey: "",
     monitor: createFrameMonitor(),
@@ -265,40 +226,39 @@ function Journey({
     const view = (): Viewport => ({ width: window.innerWidth, height: window.innerHeight, cardRight: s.cardRight });
     // A change of view is a cut, softened: the new picture fades in. At the
     // top of the page both views are the same one.
-    if (s.progress >= 0 && (mode !== "wide") !== s.firstPerson && getTimeOfDay() > 0.01) {
+    if (s.progress >= 0 && (mode !== "wide") !== s.firstPerson && getPageProgress() > 0.01) {
       get().gl.domElement.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 450, easing: "ease-out" });
     }
     s.firstPerson = mode !== "wide";
     s.progress = -1;
     s.itemCards = mode === "walk" ? createItemCards() : null;
-    const retarget = (tod: number) => {
-      const segment = segmentAt(tod, s.layout);
-      s.target = motion === "static" ? 0 : mode === "steps" ? stepOf(segment) : tod;
+    const retarget = (progress: number) => {
+      const segment = segmentAt(progress, s.layout);
+      s.target = motion === "static" ? 0 : mode === "steps" ? stepOf(segment) : progress;
       setClimbSegment(segment);
     };
-    const onTod = (tod: number) => {
-      retarget(tod);
+    // The light is set just before (TimeOfDayController).
+    const onScroll = (progress: number) => {
+      retarget(progress);
       if (motion === "static") {
         // The camera never moves: draw only when the light would change.
+        const tod = getTimeOfDay();
         const key = lightKey(tod, sunFor(tod, mode !== "wide", window.innerWidth, window.innerHeight));
         if (key === s.lightKey) return;
         s.lightKey = key;
-      } else {
-        // The CSS colour variables transition on every change; follow them.
-        s.followUntil = performance.now() + FOLLOW_MS;
       }
       invalidate();
     };
     const remeasure = () => {
       ({ layout: s.layout, cardRight: s.cardRight } = measurePage(pageLayout === "walk"));
       s.itemCards?.measure(view());
-      retarget(getTimeOfDay());
+      retarget(getPageProgress());
       invalidate();
     };
 
     remeasure();
-    const unsubscribe = subscribeTimeOfDay(onTod);
-    // Layout only (no scroll listener: scroll arrives through the tod store).
+    const unsubscribe = subscribePageProgress(onScroll);
+    // Layout only (no scroll listener: scroll arrives through the store).
     const resizeObserver = new ResizeObserver(remeasure);
     resizeObserver.observe(document.body);
     window.addEventListener("resize", remeasure);
@@ -392,32 +352,8 @@ function Journey({
     stand.rotation.y = pose.climberFacing;
     closeUpRef.current?.show(pose, journey.frame === "end" ? "belay" : "reach");
 
-    // Light. Terrain colours follow the store's tod, with a short crossfade
-    // when it crosses between the dark and light regimes.
     const tod = getTimeOfDay();
-    const light = isLightRegime(tod);
-    if (light !== s.light) {
-      s.fadeFrom = motion === "static" ? null : scenePaletteAt(s.tod < 0 ? tod : s.tod);
-      s.fadeStart = now;
-      s.light = light;
-    }
-    let palette = scenePaletteAt(tod);
-    if (s.fadeFrom) {
-      const t = Math.min(1, (now - s.fadeStart) / CROSSFADE_MS);
-      palette = mixScenePalette(s.fadeFrom, palette, 1 - (1 - t) * (1 - t));
-      if (t >= 1) s.fadeFrom = null;
-      else busy = true;
-    }
-    s.tod = tod;
-    // Sky zenith = the page's --sky, live while the CSS transition runs.
-    let zenith = skyColorAt(tod);
-    if (now < s.followUntil) {
-      const live = getComputedStyle(document.documentElement).getPropertyValue("--sky").trim();
-      if (live) zenith = live;
-      busy = true;
-    }
-    const sun = sunFor(tod, s.firstPerson, width, height);
-    applyPalette(uniforms, palette, zenith, sun);
+    applyPalette(uniforms, scenePaletteAt(tod), skyColorAt(tod), sunFor(tod, s.firstPerson, width, height));
     // The dome travels with the camera so it never parallaxes.
     skyRef.current?.position.copy(camera.position);
 

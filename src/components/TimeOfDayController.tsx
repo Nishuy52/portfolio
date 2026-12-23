@@ -8,12 +8,15 @@ import {
   applyTodToDocument,
   clearTodFromDocument,
   readTodVars,
+  setPageProgress,
   setTimeOfDay,
 } from "@/lib/timeOfDay";
+import { lightAlong } from "@/lib/scene/light";
+import { measurePage } from "@/lib/scene/measurePage";
 
 /**
- * Maps scroll progress on the home page to the time-of-day value and CSS
- * variables. Updates are throttled to one per animation frame. Every other
+ * Maps scroll on the home page to the page progress, the time of day at that
+ * place (lib/scene/light.ts) and its CSS variables. Updates are throttled to one per animation frame. Every other
  * route uses the fixed paper/day state from globals.css.
  *
  * First paint on reload: the inline script in the root layout restores the
@@ -48,6 +51,7 @@ export function TimeOfDayController() {
     }
 
     let frame = 0;
+    let light = lightAlong(measurePage(false).layout);
     let saveTimer = 0;
     const save = () => {
       window.clearTimeout(saveTimer);
@@ -62,8 +66,10 @@ export function TimeOfDayController() {
       frame = 0;
       const max = root.scrollHeight - window.innerHeight;
       const progress = max > 0 ? window.scrollY / max : 0;
-      setTimeOfDay(progress);
-      applyTodToDocument(progress, root);
+      const tod = light(progress);
+      setTimeOfDay(tod);
+      setPageProgress(progress);
+      applyTodToDocument(tod, root);
       // Throttled save: once updates have settled for SAVE_SETTLE_MS.
       window.clearTimeout(saveTimer);
       saveTimer = window.setTimeout(save, SAVE_SETTLE_MS);
@@ -73,17 +79,21 @@ export function TimeOfDayController() {
     };
 
     update();
-    // Enable the short colour crossfade only after the first synchronous
+    const remeasure = () => {
+      light = lightAlong(measurePage(false).layout);
+      schedule();
+    };
+    // Enable the soft change of the navigation's colours only after the first synchronous
     // apply, so a reload never animates in from night.
     const enable = requestAnimationFrame(() => root.setAttribute("data-tod-live", ""));
 
     // Page height can change without a scroll or resize (fonts, images,
     // content loading in): observe the document's size directly.
-    const resizeObserver = new ResizeObserver(schedule);
+    const resizeObserver = new ResizeObserver(remeasure);
     resizeObserver.observe(document.body);
 
     window.addEventListener("scroll", schedule, { passive: true });
-    window.addEventListener("resize", schedule);
+    window.addEventListener("resize", remeasure);
     window.addEventListener("pagehide", save);
     return () => {
       if (frame) cancelAnimationFrame(frame);
@@ -91,7 +101,7 @@ export function TimeOfDayController() {
       cancelAnimationFrame(enable);
       resizeObserver.disconnect();
       window.removeEventListener("scroll", schedule);
-      window.removeEventListener("resize", schedule);
+      window.removeEventListener("resize", remeasure);
       window.removeEventListener("pagehide", save);
       root.removeAttribute("data-tod-live");
       clearTodFromDocument(root);

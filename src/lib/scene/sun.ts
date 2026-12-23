@@ -27,14 +27,15 @@ const MOON: Vec3 = normalize3([-0.6, 0.55, 0.45]);
 const NOON: Vec3 = normalize3([0.6, 0.66, 0.42]);
 
 /** The disc is above the horizon from here on. */
-export const SUNRISE_TOD = 0.29;
-const OVER_TOP = 0.46;
+export const SUNRISE_TOD = 0.47;
+const OVER_TOP = 0.62;
 /** Degrees over the horizon until the sun starts on its way over. */
 const elevation = createTrack([
-  [0.13, -7.5],
-  [0.27, -1],
-  [0.345, 5.5],
-  [0.42, 8.5],
+  [0.12, -7.5],
+  [0.4, -1.6],
+  [SUNRISE_TOD, 0],
+  [0.52, 5],
+  [0.6, 9],
   [OVER_TOP, 10.5],
 ]);
 
@@ -63,7 +64,7 @@ function slerp(a: Vec3, b: Vec3, t: number): Vec3 {
   return [0, 1, 2].map((i) => (a[i] * Math.sin((1 - t) * angle) + b[i] * Math.sin(t * angle)) / s) as Vec3;
 }
 
-/** The sun at `tod`, rising `bearing` degrees left of -z and
+/** The sun at time of day `tod`, rising `bearing` degrees left of -z and
  *  standing at `dayBearing` by day; `wide` for the view
  *  of the whole mountain. */
 export function sunAt(tod: number, bearing: number, dayBearing: number, wide = false): Sun {
@@ -71,10 +72,10 @@ export function sunAt(tod: number, bearing: number, dayBearing: number, wide = f
   const over = clamp01((tod - OVER_TOP) / (1 - OVER_TOP));
   const from = (b: number) => (over > 0 ? slerp(towards(b, elevation(OVER_TOP)), NOON, over ** 1.1) : towards(b, up));
   // The light climbs over to the front; the disc stays where it can be seen.
-  const disc = towards(lerp(bearing, dayBearing, smoothstep(0.4, 0.66, tod)), up);
+  const disc = towards(lerp(bearing, dayBearing, smoothstep(0.56, 0.9, tod)), up);
   const lit = from(wide ? WIDE_LIGHT : bearing);
   // Before dawn the moon lights the snow; the coming light takes over.
-  const dawn = smoothstep(0.12, 0.2, tod);
+  const dawn = smoothstep(0.1, 0.24, tod);
   return {
     disc,
     direction: dawn >= 1 ? lit : normalize3([0, 1, 2].map((i) => lerp(MOON[i], lit[i], dawn)) as Vec3),
