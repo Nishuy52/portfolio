@@ -235,6 +235,8 @@ const CLEAR: Record<Side, number> = { left: STOP_REACH + 0.02, right: 0.105 };
 const LONGEST = 2;
 /** Two tools stand this far either side of the climber. */
 const APART = 0.17;
+/** ... and a hand on the rock is at least this far out, clear of what the other one does. */
+const OUTWARD = 0.3;
 /** The hands that go to the gear at a stop on the ice pitches. */
 const LEAVES: Partial<Record<StopId, readonly Side[]>> = { "p4-protection": ["right"], "p4-belay": ["left", "right"], "p5-protection": ["right"] };
 /** Turned out this far, the hand on the card's side is off the rock. */
@@ -292,6 +294,18 @@ export function planHands(): HandsPlan {
     return metres;
   };
 
+  /** Metres of the way over which the elbow is in the picture: the arm then fills much of it. */
+  const armSeen = (side: Side, h: Hold, s: number, end: number): number => {
+    let metres = 0;
+    for (let q = s; q < end; q += 0.15) {
+      const j = at(q);
+      const { view, body } = facingOf(j, turnYaw(j));
+      const e = armFor({ position: h.position.clone().sub(V(...j.eye)), quaternion: h.quaternion, pose: getPose(h.pose), loose: 0 }, side, view, body).arm.elbow.clone().applyQuaternion(view.clone().invert());
+      if (e.z < 0 && Math.abs(e.x) < -e.z * 0.92 && Math.abs(e.y) < -e.z * 0.58) metres += 0.15;
+    }
+    return metres;
+  };
+
   /** Up to where it serves, from `s`. */
   const lasts = (side: Side, h: Hold, s: number, end: number): number => {
     // Hooked on an edge a tool is not left alone.
@@ -334,6 +348,9 @@ export function planHands(): HandsPlan {
     if (last && s - last[1] < 0.05) last[1] = s;
     else turned.push([s, s]);
   }
+
+  /** How far to the right of the climber a hold is, metres. */
+  const across = (h: Hold, j: Journey) => h.position.clone().sub(V(...j.eye)).applyQuaternion(facingOf(j, turnYaw(j)).body.invert()).x;
 
   /** Tools that are in while a card is read stand a little away from it. */
   const beside = (s: number, end: number) => {
@@ -419,7 +436,7 @@ export function planHands(): HandsPlan {
         // The last tool in before a stop has to see it through: that counts
         // for more than where it goes in.
         const ahead = still.find(([a, z]) => z > end && a < end + 0.6);
-        const score = (ahead && e < ahead[1] ? -1 - 6 * (ahead[1] - e) : 0) + Math.min(serves, 1) + 0.9 * Math.min(1, seen(side, h, end, e)) + h.worth - (idle === "ready" ? 2.5 * Math.abs(h.position.x - j.eye[0] - signOf(side) * APART - beside(end, e)) - (ahead ? 0.3 : 1.5) * inPicture(h, j) : 0) - (last.kind !== idle && last.position.distanceTo(h.position) < 0.12 ? 1 : 0);
+        const score = (ahead && e < ahead[1] ? -1 - 6 * (ahead[1] - e) : 0) + Math.min(serves, 1) + 0.9 * Math.min(1, seen(side, h, end, e)) + h.worth - (idle === "ready" ? 2.5 * Math.abs(h.position.x - j.eye[0] - signOf(side) * APART - beside(end, e)) - (ahead ? 0.3 : 1.5) * inPicture(h, j) : 2.5 * Math.max(0, OUTWARD - signOf(side) * across(h, j)) + 2 * armSeen(side, h, end, e)) - (last.kind !== idle && last.position.distanceTo(h.position) < 0.12 ? 1 : 0);
         able.push({ h, end: e, score });
       }
       // The best there is a clear way to.
