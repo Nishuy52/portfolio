@@ -12,7 +12,7 @@ import { along, bring, finished, hipOf, moved, phasesOf } from "./common";
 import { eyeAt } from "./eyes";
 
 const { at: phases } = phasesOf<FlakePhase | "bring" | "look" | "fetch" | "hook" | "munter">([
-  ["bring", 1], ["raise", 2], ["drop", 3], ["settle", 1.6], ["look", 8.4], ["tie", 3], ["tension", 1.2], ["fetch", 1], ["hook", 1.4], ["munter", 19.5],
+  ["bring", 1.6], ["raise", 2], ["drop", 3], ["settle", 1.6], ["look", 9.2], ["tie", 3], ["tension", 1.2], ["fetch", 1], ["hook", 1.4], ["munter", 19.5],
 ]);
 
 // The cord on, they look up at the way on past the flake before they tie it.
@@ -20,8 +20,8 @@ const { at: phases } = phasesOf<FlakePhase | "bring" | "look" | "fetch" | "hook"
 /** The top of the flake is higher than they reach: the cord is flicked over it from down here, in the flake's frame. */
 const TOSS = { hands: [-0.22, -0.2, 0.35] as Vec3 };
 
-/** Rope drawn below the hitch, metres. */
-const TAIL = 0.3;
+/** Rope drawn below the hitch, and how far under the bar the hands stay so that it is seen, metres. */
+const TAIL = 0.3, HANDS = 0.11;
 
 /** Way of a strand into a carabiner held still, in its frame, `t` 0 to 1: past the open gate and along to its narrow end. Returns the strand and how far the gate is open. */
 export function hookOver(kind: "hms" | "offset-d", t: number): { strand: Vec3; gate: number } {
@@ -60,11 +60,11 @@ export function lastBelay(): Stop {
       m.grips = { right: { ...m.grips.right!, position: vAdd(m.grips.right!.position, off) } };
       return m;
     }
-    const belay = munterBelay(on("munter"), TAIL);
+    const belay = munterBelay(on("munter"), TAIL, HANDS);
     const here = frameAt(rock.point(hms), rock.pose.orientation);
     const s = belay.state;
     // The rope comes up in the hand before it goes over the bar.
-    const up = bring([0, -0.5, 0.25], [0, 0, 0], on("munter") / 0.045);
+    const up = bring([0, -0.36, 0.12], [0, 0, 0], on("munter") / 0.045);
     const rope = s.rope.map((p) => here.point(vAdd(p, up)));
     m.items.hms = { pose: here.pose, params: [s.gateOpen * easeInOut(on("munter") / 0.045), s.locked] };
     m.strands.rope = { points: rope, slide: s.drawn };

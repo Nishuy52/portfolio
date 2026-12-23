@@ -1,0 +1,81 @@
+import { Quaternion, Vector3 } from "three";
+import { describe, expect, it, vi } from "vitest";
+import { carabinerBar } from "@/lib/gear/carabiner";
+import { vDist } from "@/lib/gear/math";
+import type { Vec3 } from "@/lib/gear/types";
+import { fromGripPoint } from "@/lib/hands/grips";
+import { DEFAULT_ARM, placeHand, wristForGrip } from "@/lib/hands/ik";
+import { getPose } from "@/lib/hands/poses";
+import { journeyAt } from "@/lib/scene/journey";
+import { inRock, steps } from "./checks";
+import { loadRig, sampleRig } from "./sample";
+import { STOPS } from "./stops";
+import { LAYOUT, RANGES, screensOf } from "./stops/eyes";
+
+vi.setConfig({ testTimeout: 120_000 });
+
+const HANDS = ["left", "right"] as const;
+/** Anyone leans a little further into a move than the arm alone allows for: the hands do the same on the way. */
+const LEAN = 0.1;
+/** Metres a hand may go, and degrees it may turn, for a hundredth of a screen of scroll. */
+const QUICKEST = 0.3, SPIN = 90;
+
+describe.each(RANGES)("hands at $id", ({ id, from, to }) => {
+  it("reach what they hold, from where the climber is, outside the rock", async () => {
+    await loadRig(id);
+    const short: Record<string, string> = {}, inside: Record<string, string> = {};
+    const worst: Record<string, number> = {};
+    for (const p of steps(200)) {
+      const { grips } = sampleRig(id, p), j = journeyAt(from + (to - from) * p, LAYOUT);
+      const view = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), j.heading + j.aside).multiply(new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), j.pitch)).invert();
+      for (const side of HANDS) {
+        const g = grips[side];
+        if (!g) continue;
+        const t = fromGripPoint(g, { side });
+        const at = { position: t.position.sub(new Vector3(...j.eye)).applyQuaternion(view), quaternion: view.clone().multiply(t.quaternion) };
+        const h = placeHand({ ...at, pose: t.pose }, undefined, side, DEFAULT_ARM);
+        const missing = h.arm.reached ? 0 : wristForGrip({ position: at.position, quaternion: h.hand }, getPose(t.pose), side).distanceTo(h.wrist);
+        if (missing > LEAN && missing > (worst[side] ?? 0)) {
+          worst[side] = missing;
+          short[side] = `${missing.toFixed(2)} m at ${p}`;
+        }
+        // A hand that comes up from the harness passes nothing.
+        const deep = inRock(id, g.position as Vec3);
+        if (deep > 0.03) inside[side] ??= `${(deep * 1000).toFixed(0)} mm at ${p}`;
+      }
+    }
+    expect(short).toEqual({});
+    expect(inside).toEqual({});
+  });
+
+  it("let go, go over and take hold: never there at once, never spun round", async () => {
+    await loadRig(id);
+    const fast: Record<string, string> = {};
+    const N = 1000, per = N / (100 * screensOf(id));
+    const lie = (g: Parameters<typeof fromGripPoint>[0], side: "left" | "right") => fromGripPoint(g, { side }).quaternion;
+    let last = sampleRig(id, 0).grips;
+    for (const p of steps(N)) {
+      const { grips } = sampleRig(id, p);
+      for (const side of HANDS) {
+        const [a, b] = [last[side], grips[side]];
+        if (!a || !b) continue;
+        // On a crank it goes round and round, and on the spot.
+        const most = b.phase === "drive" || b.phase === "start" ? 0.85 : QUICKEST;
+        const d = vDist(a.position, b.position) * per, turn = (lie(a, side).angleTo(lie(b, side)) * per * 180) / Math.PI;
+        if (d > most) fast[side] ??= `${d.toFixed(2)} m at ${p}`;
+        if (turn > SPIN) fast[`${side} turn`] ??= `${turn.toFixed(0)} degrees at ${p}`;
+      }
+      last = grips;
+    }
+    expect(fast).toEqual({});
+  });
+});
+
+it("leaves the Munter in sight: from the moment it is tied, both hands are well below it", () => {
+  const stop = STOPS["last-belay"]!(), bar = carabinerBar("hms", "wide").centre[1];
+  for (const p of steps(200)) {
+    const m = stop.at(p), hms = m.items.hms;
+    if (!hms || !["flip", "flipBack", "ready", "takeIn"].includes(stop.at(Math.max(0, p - 0.02)).grips.left?.phase ?? "")) continue;
+    for (const side of HANDS) if (m.grips[side]) expect(hms.pose.position[1] + bar - m.grips[side].position[1], `${side} at ${p}`).toBeGreaterThan(0.1);
+  }
+});

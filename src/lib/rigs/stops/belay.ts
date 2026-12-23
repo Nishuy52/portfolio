@@ -35,7 +35,7 @@ export const BELAYS: Record<BelayId, () => readonly [Placed, Placed]> = {
 };
 
 const { at: phases } = phasesOf([
-  ["bring", 0.7], ["placeA", 2.6], ["placeB", 3.4], ["hookA", 1.6], ["hookB", 1.6], ["cordUp", 0.7], ["cordA", 1.2], ["cordB", 1.2], ["tie", 2.6], ["locker", 1.5], ["lock", 0.5], ["load", 0.9],
+  ["bring", 1.5], ["placeA", 2.6], ["placeB", 3.4], ["hookA", 2.1], ["hookB", 2.2], ["cordUp", 1.1], ["cordA", 1.2], ["cordB", 1.2], ["tie", 2.6], ["locker", 1.8], ["lock", 0.5], ["load", 0.9],
 ]);
 
 /** Share of a phase that goes on bringing the thing up from the harness. */

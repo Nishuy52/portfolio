@@ -64,7 +64,7 @@ export const PIECES: Partial<Record<WallSiteId, { piece: () => Placed; draw: Dra
   },
 };
 
-const timed = (place: number) => phasesOf([["bring", 1.2], ["place", place], ["fetch", 1.8], ["hook", 1.8], ["rope", 5]]).at;
+const timed = (place: number) => phasesOf([["bring", 1.7], ["place", place], ["fetch", 1.8], ["hook", 1.8], ["rope", 5.6]]).at;
 
 export function protection(id: WallSiteId): Stop {
   const { piece: make, draw } = PIECES[id]!;
