@@ -723,7 +723,7 @@ function stageOrigin(end: boolean, trail: Trail): Vec3 {
 /** The way through the climber's head, metres from their eye: the distance
  *  shrinks evenly in log space down to about `soft`, then the camera glides
  *  in. At `swap` the back of the helmet covers the frame. */
-const THROUGH = { soft: 0.11, swap: 0.25, near: 0.022 } as const;
+const THROUGH = { soft: 0.11, swap: 0.26, near: 0.022 } as const;
 /** Where the full drawings come in and go, by distance in metres. On the way
  *  in the wall comes when it fills the picture from edge to edge (flanks.ts),
  *  and is all there before the people are; on the way out they stay until
@@ -791,8 +791,7 @@ export function cameraPoseAt(j: Journey, trail: Trail, view: Viewport): CameraPo
     wide: !inside,
     stageAlpha: j.frame === "progression" ? 0 : inside ? 1 : smoothstep(...takeover.ground, metres),
     patch: inside ? null : patch,
-    // Their arms are the last to go: the reader's own hands take over.
-    climber: j.frame === "progression" || t <= 0 || t >= 1 ? 0 : smoothstep(...takeover.climber, metres) * smoothstep(0.004, 0.06, metres),
+    climber: j.frame === "progression" || t <= 0 || t >= 1 ? 0 : smoothstep(...takeover.climber, metres),
     marker: end ? 1 : smoothstep(...ICON.gone, metres),
     climberAt: standAt(end),
     climberFacing: end ? RIDGE_HEADING : 0,

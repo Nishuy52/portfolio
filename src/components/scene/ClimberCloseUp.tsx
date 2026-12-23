@@ -5,7 +5,6 @@ import { useThree } from "@react-three/fiber";
 import { type BufferGeometry, Group, Mesh } from "three";
 import { CLIMBER_HEIGHT, type ClimberPose } from "@/lib/scene/climberModel";
 import type { Draftsman } from "@/lib/scene/draftsman";
-import type { Party } from "@/lib/scene/party";
 import { type CameraPose, STAGE_SCALE } from "@/lib/scene/journey";
 import { type SceneUniforms, outlineShare, createOutlineMaterial, createStrokeGeometry, createStrokeMaterial, createSurfaceGeometry, createWashMaterial } from "./materials";
 
@@ -26,7 +25,7 @@ export function ClimberCloseUp({ ref, draftsman, uniforms, outlinePx }: { ref: R
   const invalidate = useThree((s) => s.invalidate);
   const get = useThree((s) => s.get);
   const group = useRef<Group>(null);
-  const [drawn, setDrawn] = useState<{ pose: ClimberPose; surface: BufferGeometry; ink: BufferGeometry; inside: Party["inside"] }[]>([]);
+  const [drawn, setDrawn] = useState<{ pose: ClimberPose; surface: BufferGeometry; ink: BufferGeometry }[]>([]);
   // Their outline gets finer as they get smaller.
   const own = useMemo(() => ({ ...uniforms, uDpr: { value: 1 } }), [uniforms]);
   const live = useRef(own);
@@ -52,7 +51,7 @@ export function ClimberCloseUp({ ref, draftsman, uniforms, outlinePx }: { ref: R
         const both = new Group().add(new Mesh(surface, materials.wash), new Mesh(surface, materials.outline), new Mesh(ink, materials.strokes));
         await gl.compileAsync(both, camera, scene);
         if (!live) return;
-        setDrawn((all) => [...all, { pose, surface, ink, inside: d.inside }]);
+        setDrawn((all) => [...all, { pose, surface, ink }]);
         invalidate();
       });
     }
@@ -66,32 +65,27 @@ export function ClimberCloseUp({ ref, draftsman, uniforms, outlinePx }: { ref: R
   useImperativeHandle(ref, () => ({
     show(pose, as) {
       const root = group.current!;
-      // At the belay their arm would swing across the view from inside.
       const { gl, size } = get();
       const tall = (CLIMBER_HEIGHT * STAGE_SCALE * size.height) / (2 * pose.distance * Math.tan((pose.fov * Math.PI) / 360));
       live.current.uDpr.value = gl.getPixelRatio() * outlineShare(tall);
-      root.visible = pose.climber > 0 && (as === "reach" || pose.wide);
+      // From inside, the reader's own hands take over (JourneyHands).
+      root.visible = pose.climber > 0 && pose.wide;
       // At the foot they are drawn where they stand (lib/scene/party).
       if (as === "belay") root.position.set(...pose.climberAt);
       else root.position.set(0, 0, 0);
       for (const figure of root.children) {
         figure.visible = figure.name === as;
-        // From inside, the far side of the outline would fill the frame.
+        // This close the camera is between the outline and the helmet.
         const outline = figure.children.find((m) => (m as Mesh).material === materials.outline);
-        if (outline) outline.visible = pose.wide;
-        // Nor may the face, in front of the camera there.
-        for (const m of figure.children as Mesh[]) {
-          const { surface, strokes } = figure.userData as Party["inside"];
-          m.geometry.setDrawRange(0, pose.wide ? Infinity : m.material === materials.strokes ? strokes : surface);
-        }
+        if (outline) outline.visible = pose.distance > 0.35 * STAGE_SCALE;
       }
     },
   }), [materials, get]);
 
   return (
     <group ref={group} name="climber-close-up" visible={false}>
-      {drawn.map(({ pose, surface, ink, inside }) => (
-        <group key={pose} name={pose} userData={inside}>
+      {drawn.map(({ pose, surface, ink }) => (
+        <group key={pose} name={pose}>
           <mesh geometry={surface} material={materials.wash} renderOrder={ORDER} frustumCulled={false} />
           <mesh geometry={surface} material={materials.outline} renderOrder={ORDER + 1} frustumCulled={false} />
           <mesh geometry={ink} material={materials.strokes} renderOrder={ORDER + 2} frustumCulled={false} />

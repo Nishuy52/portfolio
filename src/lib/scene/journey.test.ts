@@ -133,7 +133,7 @@ describe.each([800, 900, 1150, 2000])("the walk, in a window %i px high", (vh) =
         const pose = poseAt(from + ((to - from) * i) / 600);
         const metres = pose.distance / STAGE_SCALE;
         // The helmet is some 0.24 m across, just behind the eye.
-        if (!pose.wide) expect(metres).toBeLessThanOrEqual(0.25);
+        if (!pose.wide) expect(metres).toBeLessThanOrEqual(0.26);
         if (pose.wide && metres < 1) expect(pose.climber).toBe(1);
         expect(pose.near).toBeLessThan(Math.max(pose.distance, 0.06));
         // On the way in the icon goes before it gets big, and the climbers come

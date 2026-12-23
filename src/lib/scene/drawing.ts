@@ -15,7 +15,7 @@ import { drawMassif } from "./massif";
 import { type LandmarkId, drawLandmark } from "./landmarks";
 import { type MountainDrawing, type Surface, drawMountain } from "./mountain";
 import type { InkDetail } from "./mountainInk";
-import { type Party, drawParty } from "./party";
+import { drawParty } from "./party";
 import { createRidge, drawRidge } from "./ridge";
 import { type Drawing, drawScenery } from "./scenery";
 import { type SecondRig, drawSecond } from "./second";
@@ -31,7 +31,7 @@ export interface DrawJobs {
   glacier: { ask: { coarse: number }; answer: Drawing };
   massif: { ask: { coarse: number }; answer: Drawing };
   ridge: { ask: { coarse: number }; answer: Drawing };
-  climber: { ask: { pose: ClimberPose }; answer: Party };
+  climber: { ask: { pose: ClimberPose }; answer: Drawing };
   /** The second on the ridge, in pieces to be posed. */
   second: { ask: Record<string, never>; answer: SecondRig };
   /** The rock lit by the headlamps at the foot of the wall. */

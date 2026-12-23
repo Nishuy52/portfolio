@@ -222,8 +222,7 @@ export function drawLoadedPack(kit: Kit): void {
 
 /* ---------- the leader ---------- */
 
-/** The leader's face and lamp. The camera goes through their head, so these
- *  are left out once it is inside (party.ts). */
+/** The leader's face and lamp. */
 export function drawClimberFace(): Drawing {
   const kit = newKit();
   drawFace(kit);
