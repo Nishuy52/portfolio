@@ -7,7 +7,7 @@ import { getFace } from "@/lib/scene/climbView";
 import { onStage } from "@/lib/scene/face";
 import { wallFeatures } from "@/lib/scene/placements";
 import { frameAt, type Moment, type Stop } from "../model";
-import { along, around, bring, finished, hipOf, moved, phasesOf } from "./common";
+import { along, around, bring, fallingAway, finished, hipOf, moved, phasesOf } from "./common";
 import { eyeAt } from "./eyes";
 
 const { at: phases } = phasesOf<PulleyPhase | "bring">([["bring", 0.8], ["open", 1.2], ["rope", 1.8], ["close", 1.2], ["clip", 4], ["lock", 1], ["release", 0.9], ["run", 3.6]]);
@@ -24,7 +24,7 @@ export function glacierBolt(): Stop {
     const { state: s, grips } = pulleyPlacement(along(PULLEY_PHASES, on));
     const body = rock.place(s.pulley), inside = frameAt(body.position, body.orientation);
     // The rope is laid in the pulley at the harness: it comes up with it.
-    const rope = around(s.rope.map(inside.point), Math.floor(s.rope.length / 2), 0.3, 0.26, 80);
+    const rope = fallingAway(around(s.rope.map(inside.point), Math.floor(s.rope.length / 2), 0.3, 0.26, 80), 0.18, hip);
     const m: Moment = {
       items: { pulley: { pose: body, params: [s.plate, s.sheave, s.cam] }, locker: { pose: rock.place(s.carabiner), params: [s.gateOpen, s.locked] } },
       strands: { rope: { points: rope, slide: -s.run } },

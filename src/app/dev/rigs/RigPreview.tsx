@@ -49,6 +49,8 @@ declare global {
 
 /** Points on a hanging line from the rig to the tie-in, for want of the scene's own rope. */
 
+const RIDGE = new Set<StopId>(["simul-ridge", "ridge-placement-1", "ridge-placement-2", "last-belay"]);
+
 function View({ id, progress, tod, marks, draftsman, looking }: { id: StopId; progress: number; tod: number; marks: boolean; draftsman: Draftsman; looking: { yaw: number; pitch: number; back: number } }) {
   const invalidate = useThree((s) => s.invalidate);
   const get = useThree((s) => s.get);
@@ -68,6 +70,11 @@ function View({ id, progress, tod, marks, draftsman, looking }: { id: StopId; pr
   const now = useRef(progress);
   const [parts] = useState(() => new Map<string, Object3D>());
   const [frame, setFrame] = useState<RigFrame>(sampleRig(id, progress));
+  // The rope goes on to the pieces before this one.
+  const before = useMemo(() => {
+    const all = scheduleOf(walkPage(900).layout).placements.map((r) => r.id);
+    return all.slice(0, all.indexOf(id)).slice(-2).reverse();
+  }, [id]);
   const layout = useMemo(() => walkPage(window.innerHeight).layout, []);
   const { from, to } = useMemo(() => scheduleOf(layout).placements.find((r) => r.id === id)!, [layout, id]);
   const journey = useMemo(() => journeyAt(from + (to - from) * progress, layout), [layout, from, to, progress]);
@@ -77,13 +84,13 @@ function View({ id, progress, tod, marks, draftsman, looking }: { id: StopId; pr
   useEffect(() => {
     let live = true;
     now.current = progress;
-    void loadRig(id).then(() => {
+    void Promise.all([id, ...before].map(loadRig)).then(() => {
       if (!live) return;
       setFrame(sampleRig(id, progress));
       invalidate();
     });
     return () => void (live = false);
-  }, [id, progress, invalidate]);
+  }, [id, before, progress, invalidate]);
 
   useEffect(() => {
     window.rigBench = (steps = 400) => {
@@ -185,7 +192,7 @@ function View({ id, progress, tod, marks, draftsman, looking }: { id: StopId; pr
       {createPortal(
         <>
           <StopRig id={id} progress={read} quality="full" />
-          {leaderRope(journey, [frame]).map((points, i) => (
+          {leaderRope(journey, [frame, ...before.filter((b) => RIDGE.has(b) === RIDGE.has(id)).map((b) => sampleRig(b, 1))]).map((points, i) => (
             <SoftTube key={i} points={points} section={0.00475} color={GEAR_COLORS.rope} weave={GEAR_COLORS.ropeWeave} />
           ))}
           {marks &&
