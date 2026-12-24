@@ -175,7 +175,7 @@ export function leaveHold(h: ToolHold, t: number): RigidPose {
 }
 
 /** Shares of a swing by which the tool is drawn back, and is in. */
-export const SWING = [0.4, 0.72] as const;
+export const SWING = [0.4, 0.74] as const;
 /** The tool points this far back over the shoulder before it, degrees. */
 const COCKED = 105;
 
@@ -186,11 +186,15 @@ export function arriveOnHold(h: ToolHold, from: RigidPose, t: number, shoulder: 
   const base = toolOnHold(h);
   const tip = tipOf(h);
   if (h.kind === "hook") {
-    // Come in above the edge, set the pick down, then load it slowly.
+    // Up in front of the shoulder, in above the edge, set the pick down, then
+    // load it slowly.
+    const up = shoulder.clone().add(new Vector3(0, 0.08, 0));
+    up.addScaledVector(n, base.position.clone().addScaledVector(n, 0.16).sub(up).dot(n));
+    const raised: RigidPose = { position: up, quaternion: base.quaternion.clone().multiply(axis(X, 14)) };
     const over = pitched(base, tip.clone().addScaledVector(Y, 0.035).addScaledVector(n, 0.03), -4);
-    if (t < 0.5) return { tool: mixPose(from, over, easeInOut(t / 0.5)), phase: "reach", impact: 0, load: 0 };
-    const down = easeInOut(span(t, 0.5, 0.72));
-    const pull = easeInOut(span(t, 0.74, 1));
+    if (t < 0.8) return { tool: mixPose(mixPose(from, raised, easeInOut(span(t, 0, 0.45))), over, easeInOut(span(t, 0.45, 0.8))), phase: "reach", impact: 0, load: 0 };
+    const down = easeInOut(span(t, 0.8, 0.89));
+    const pull = easeInOut(span(t, 0.89, 1));
     const lift = 0.035 * (1 - down) + 0.004 * (1 - pull) * down;
     const tool = pitched(base, tip.clone().addScaledVector(Y, lift).addScaledVector(n, 0.03 * (1 - down)), -4 * (1 - down) + 5 * down * (1 - pull));
     return { tool, phase: down < 1 ? "place" : "pull", impact: 0, load: pull };
@@ -199,14 +203,23 @@ export function arriveOnHold(h: ToolHold, from: RigidPose, t: number, shoulder: 
   // tool behind the shoulder; the forearm comes over, the wrist flicks last
   // and the pick goes in nearly level. All in one plane, square to the ice.
   const [DRAWN, IN] = SWING;
-  const cocked: RigidPose = { position: shoulder.clone().add(new Vector3(0, 0.27, 0)).addScaledVector(n, 0.16), quaternion: base.quaternion.clone().multiply(axis(X, COCKED)) };
-  if (t < DRAWN) return { tool: mixPose(from, cocked, easeInOut(t / DRAWN)), phase: "draw", impact: 0, load: 0 };
+  // Drawn back it never leans in over the head, whichever way the ice faces.
+  const inward = n.x * shoulder.x < 0 ? Math.atan2(n.x, n.z) / DEG : 0;
+  const turned = (back: number, u: number) => axis(Y, -inward * (1 - u)).multiply(base.quaternion).multiply(axis(X, back));
+  const cocked: RigidPose = { position: shoulder.clone().add(new Vector3(0, 0.27, 0)).addScaledVector(n, 0.16), quaternion: turned(COCKED, 0) };
+  const side = cocked.position.clone().sub(base.position).addScaledVector(n, -cocked.position.clone().sub(base.position).dot(n)).setY(0);
+  if (t < DRAWN) {
+    // Out and to the side on the way back, clear of ice and face.
+    const tool = mixPose(from, cocked, easeInOut(t / DRAWN));
+    tool.position.addScaledVector(side, 0.15 * Math.sin((Math.PI * t) / DRAWN)).addScaledVector(n, 0.1 * Math.sin((Math.PI * t) / DRAWN));
+    return { tool, phase: "draw", impact: 0, load: 0 };
+  }
   if (t < IN) {
-    const u = span(t, DRAWN, IN) ** 1.7; // speeds up all the way in
-    const via = base.position.clone().addScaledVector(n, 0.24).addScaledVector(Y, 0.02);
+    const u = span(t, DRAWN, IN) ** 1.4; // speeds up all the way in
+    const via = base.position.clone().addScaledVector(n, 0.2).addScaledVector(Y, 0.16).addScaledVector(side, 0.7);
     const position = cocked.position.clone().multiplyScalar((1 - u) ** 2).addScaledVector(via, 2 * u * (1 - u)).addScaledVector(base.position, u * u);
     // The hand leads, the head follows.
-    return { tool: { position, quaternion: base.quaternion.clone().multiply(axis(X, COCKED * (1 - u ** 2.2))) }, phase: "swing", impact: 0, load: 0 };
+    return { tool: { position, quaternion: turned(COCKED * (1 - u ** 2.2), u) }, phase: "swing", impact: 0, load: 0 };
   }
   // Dead stop with a shiver, a pull to try it, and weight.
   const s = span(t, IN, 1);

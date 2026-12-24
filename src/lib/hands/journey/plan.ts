@@ -34,6 +34,9 @@ export interface Stay {
   pose: PoseName;
   /** How far a hand swings out from the rock on the way here, metres. */
   arc: number;
+  /** For a tool: how far along the way here it is after each quarter of the
+   *  scrolling, 0..1. The page does not climb evenly, and a swing should. */
+  pace?: readonly [number, number, number];
 }
 
 export interface HandsPlan {
@@ -49,7 +52,7 @@ export type StaysOf = Record<Side, readonly Stay[]>;
 
 /** What is kept of a stay, all whole numbers: kind, from and to (mm), then the
  *  swing (mm) and how far it hangs back (mm) if it does, or for a hold its pose, position (0.1 mm), hand (1/10000),
- *  normal (1/1000), lean (mrad) and swing (mm). */
+ *  normal (1/1000), lean (mrad), swing (mm), and for a tool its pace (1/1000). */
 export type StayRow = readonly number[];
 export interface PlanFile {
   /** Names the poses the rows count into. */
@@ -74,6 +77,7 @@ export function packPlan(plan: HandsPlan): PlanFile {
       ...s.normal.toArray().map((v) => whole(v, 1e3)),
       whole(s.lean, 1e3),
       whole(s.arc, 1e3),
+      ...(s.pace ?? []).map((v) => whole(v, 1e3)),
     ];
   };
   return { poses, stops: plan.stops.map(({ id, at, free }) => [id, whole(at, 1e7), whole(free, 1e7)]), left: plan.left.map(row), right: plan.right.map(row) };
@@ -83,7 +87,7 @@ export function unpackPlan(file: PlanFile): HandsPlan {
   const stay = ([kind, from, to, ...r]: StayRow): Stay => {
     const times = { kind: STAY_KINDS[kind], from: from / 1000, to: to / 1000 };
     if (r.length < 3) return { ...times, pose: "rest", position: new Vector3(), quaternion: new Quaternion(), normal: new Vector3(0, 0, 1), arc: r[0] / 1000, lean: (r[1] ?? 0) / 1000 };
-    const [pose, x, y, z, a, b, c, d, nx, ny, nz, lean, arc] = r;
+    const [pose, x, y, z, a, b, c, d, nx, ny, nz, lean, arc, ...pace] = r;
     return {
       ...times,
       pose: file.poses[pose],
@@ -92,6 +96,7 @@ export function unpackPlan(file: PlanFile): HandsPlan {
       normal: new Vector3(nx, ny, nz).normalize(),
       lean: lean / 1000,
       arc: arc / 1000,
+      ...(pace.length === 3 && { pace: [pace[0] / 1000, pace[1] / 1000, pace[2] / 1000] as const }),
     };
   };
   return { left: file.left.map(stay), right: file.right.map(stay), stops: file.stops.map(([id, at, free]) => ({ id, at: at / 1e7, free: free / 1e7 })) };

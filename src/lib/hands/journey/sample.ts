@@ -52,11 +52,12 @@ export interface Moment {
  *  of the arms is glove and forearm: coverage.test.ts. */
 export const JOURNEY_ARM: ArmSpec = { ...DEFAULT_ARM, shoulder: new Vector3(0.26, -0.75, -0.05), pole: new Vector3(0.3, -1.1, 0.05), lean: 0.75 };
 
-/** What a swing goes over: the shoulder as it is raised for it, beside the head,
- *  so that the shaft passes the eye well to its side. */
-const SWUNG_OVER = new Vector3(0.32, -0.24, 0);
-/** Where the elbow points in a swing: ahead, level with the shoulder. */
-const ELBOW_UP = new Vector3(0.2, 0.05, -1);
+/** What a swing goes over, for `arriveOnHold`: the hand is drawn back to beside
+ *  the head and a little before it, at the upper edge of the picture, and the
+ *  shaft passes the eye well to its side. */
+const SWUNG_OVER = new Vector3(0.31, -0.13, -0.44);
+/** Where the elbow points in a swing: up, forward and out. */
+const ELBOW_UP = new Vector3(0.5, -0.45, -0.6);
 /** ... and at the gear, where hanging as it does would put it, or the hand it
  *  turns, in the rock: under the hand, drawn back from it, or in towards the body. */
 const UNDER = new Vector3(-0.5, -0.87, -0.6), BACK = new Vector3(0, -1, 0.6), IN = new Vector3(-0.6, -0.8, 0);
@@ -243,9 +244,12 @@ function between(a: Held, b: Held, t: number, out: Vector3, open: number): Held 
 /** Where a tool comes from and goes to when it is on no hold. */
 const offHold = (s: Stay, { side, j, view, body }: Now): RigidPose => (s.kind === "ready" ? readyTool(side, j, view, s.lean) : packTool(side, body));
 
+/** Share of a move from hold to hold in which the tool comes out of the first. */
+export const LIFT = 0.14;
+
 export function moving(a: Stay, b: Stay, t: number, now: Now): Held {
   const { side, eye, body } = now;
-  const off = !isTool(a) ? 0 : isTool(b) ? 0.18 : 0.3;
+  const off = !isTool(a) ? 0 : isTool(b) ? LIFT : 0.3;
   if (t < off) return withTool(leaveHold(holdOf(a, eye), t / off), side, 0, "moving");
   if (isTool(b)) {
     // From the last hold, or from beside the body.
@@ -284,7 +288,13 @@ function planned(stays: readonly Stay[], s: number, now: Now): Held {
   const here = stays[i];
   if (s >= here.from || i === 0) return staying(here, now);
   const before = stays[i - 1];
-  return moving(before, here, span(s, before.to, here.from), now);
+  return moving(before, here, paced(here, span(s, before.to, here.from)), now);
+}
+/** The share of the scrolling, from the share of the way. */
+export function paced({ pace }: Pick<Stay, "pace">, t: number): number {
+  if (!pace) return t;
+  const knots = [0, ...pace, 1], i = Math.max(1, knots.findIndex((k) => k >= t));
+  return (i - 1 + span(t, knots[i - 1], knots[i])) / 4;
 }
 
 /* ---------- at a stop ---------- */

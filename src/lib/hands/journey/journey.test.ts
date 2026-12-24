@@ -5,11 +5,12 @@ import { beforeAll, describe, expect, it } from "vitest";
 import type { SampleRig } from "@/lib/rigs/contract";
 import { loadRig, sampleRig } from "@/lib/rigs/sample";
 import { type Journey, cardRightOf, itemPlacementAt, lensOf, standOf, turnFor } from "@/lib/scene/journey";
+import { SWING } from "../climb";
 import type { Side } from "../skeleton";
 import { unpackPlan } from "./plan";
 import { PLAN } from "./planData";
 import { routeAt } from "./route";
-import { type JourneyHand, STOP_REACH, armNearEye, facingOf, handsAt, stopNear, shiftOf } from "./sample";
+import { type JourneyHand, LIFT, STOP_REACH, armNearEye, facingOf, handsAt, stopNear, shiftOf } from "./sample";
 import { SHAFT, forearmDepth, gloveDepth, shaftDepth } from "./surface";
 import { walkOf } from "./walk";
 
@@ -54,13 +55,13 @@ const where = (l: Look, side: Side) => `${side} hand ${l.hands[side].on} at px $
 /** Outlines of the cards on the page, -1..1 each way. */
 /** Whether a hand or its forearm is in the picture, or close to it: what is
  *  not, need not be right. */
-function nearView({ j, hands }: Look, side: Side, view: { width: number; height: number }): boolean {
+function nearView({ j, hands }: Look, side: Side, view: { width: number; height: number }, margin = 1.3): boolean {
   const { across, up } = lensOf(view), turn = turnFor(view, j.ground), shift = shiftOf(j, turn);
   const back = facingOf(j, turn.yaw).view.invert();
   const { wrist, hand, forearm } = hands[side].placement;
   return ([[hand, 0.17], [hand, 0], [forearm, -0.12], [forearm, -0.24]] as [Quaternion, number][]).some(([q, d]) => {
     const { x, y, z } = new Vector3(0, d, 0).applyQuaternion(q).add(wrist).applyQuaternion(back);
-    return z < -0.02 && Math.abs(x / -z / across + shift) < 1.3 && Math.abs(y / -z / up) < 1.3;
+    return z < -0.02 && Math.abs(x / -z / across + shift) < margin && Math.abs(y / -z / up) < margin;
   });
 }
 
@@ -116,8 +117,8 @@ describe.each([{ width: 1440, height: 900 }, { width: 1280, height: 800 }])("at 
         // Where the page climbs fast another hold may follow within a step: that is no slide.
         if (moved < 0.12) expect(moved, where(l, side)).toBeLessThan(0.03);
       }
-      // Over the top they let go together.
-      if (l.j.ground.endsWith("wall") && l.s < 101 && !(l.s > 18.5 && l.s < 20) && !l.stop) expect(SIDES.filter((q) => l.hands[q].on === "moving").length, `px ${l.px}`).toBeLessThan(2);
+      // Over the top they let go together, and at the foot of the ice both tools go in from the snow.
+      if (l.j.ground.endsWith("wall") && l.s < 101 && !(l.s > 18.5 && l.s < 20) && !(l.s > 85 && l.s < 89) && !l.stop) expect(SIDES.filter((q) => l.hands[q].on === "moving").length, `px ${l.px}`).toBeLessThan(2);
       last = l;
     }
   });
@@ -189,6 +190,25 @@ describe.each([{ width: 1440, height: 900 }, { width: 1280, height: 800 }])("at 
     });
     expect(wrong).toEqual([]);
   });
+});
+
+it("a tool takes its time from hold to hold, and is seen to", { timeout: 60_000 }, () => {
+  const view = { width: 1614, height: 1030 }, w = walkOf(view, sampleRig);
+  const route = Array.from({ length: Math.floor(w.px) }, (_, px) => routeAt(w.journeyAt(px / w.px)));
+  const pxOf = (s: number) => route.findIndex((v) => v >= s);
+  let count = 0;
+  for (const side of SIDES)
+    plan[side].forEach((to, i) => {
+      if (to.kind !== "stick" && to.kind !== "hook") return;
+      const [a, b] = [pxOf(plan[side][i - 1].to), pxOf(to.from)];
+      const seen = Array.from({ length: b - a }, (_, k) => w.handsAt((a + k) / w.px)).filter(({ journey: j, hands }) => nearView({ px: 0, s: 0, j, stop: null, hands }, side, view, 1)).length;
+      count++;
+      expect(b - a, `${side} at px ${b}`).toBeGreaterThan(120);
+      // Forward, from beside the head to the ice.
+      expect((b - a) * (1 - (plan[side][i - 1].kind === "ready" ? 0 : LIFT)) * (SWING[1] - SWING[0]), `${side} at px ${b}`).toBeGreaterThan(35);
+      expect(seen, `${side} at px ${b}, pixels in the picture`).toBeGreaterThan(45);
+    });
+  expect(count).toBeGreaterThan(8);
 });
 
 describe("the hands as a function of the journey", () => {

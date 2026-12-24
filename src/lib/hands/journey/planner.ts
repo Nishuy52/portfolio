@@ -24,7 +24,7 @@ import type { Side } from "../skeleton";
 import { handOnTool } from "../tool";
 import type { HandsPlan, Stay } from "./plan";
 import { ON_RIDGE, routeAt, upperRoute } from "./route";
-import { JOURNEY_ARM, STOP_REACH, armFor, armNearEye, facingOf, moving, staying, shiftOf } from "./sample";
+import { JOURNEY_ARM, STOP_REACH, armFor, armNearEye, facingOf, moving, paced, staying, shiftOf } from "./sample";
 import { crestAt, face, forearmDepth, gloveDepth, groundAt, shaftDepth } from "./surface";
 
 const V = (x: number, y: number, z: number) => new Vector3(x, y, z);
@@ -52,16 +52,30 @@ interface Hold {
 
 /* ---------- the way of the eye ---------- */
 
-/** The journey at even steps of the route. */
-function wayOf(): (s: number) => Journey {
+/** The journey at even steps of the route, and the scrolling to it: pixels of
+ *  the page at `s`, and back. */
+function wayOf(): { at: (s: number) => Journey; pxAt: (s: number) => number; sAt: (px: number) => number } {
+  const pixels = new Float64Array(60001);
   const list: { s: number; j: Journey }[] = [];
   const n = 60000;
   for (let i = 0; i <= n; i++) {
     const j = journeyAt(i / n, LAYOUT);
     const s = routeAt(j);
+    pixels[i] = Math.max(s, i ? pixels[i - 1] : 0);
     if (!list.length || s >= list[list.length - 1].s + STEP / 2) list.push({ s, j });
   }
-  return (s) => {
+  const { scrollMax } = walkPage(VIEW.height);
+  const pxAt = (s: number) => {
+    let lo = 0, hi = n;
+    while (hi > lo) {
+      const mid = (lo + hi) >> 1;
+      if (pixels[mid] < s) lo = mid + 1;
+      else hi = mid;
+    }
+    return (lo / n) * scrollMax;
+  };
+  const sAt = (px: number) => pixels[Math.round(clamp(px / scrollMax, 0, 1) * n)];
+  const at = (s: number) => {
     let lo = 0, hi = list.length - 1;
     while (hi - lo > 1) {
       const mid = (lo + hi) >> 1;
@@ -70,6 +84,7 @@ function wayOf(): (s: number) => Journey {
     }
     return (s - list[lo].s < list[hi].s - s ? list[lo] : list[hi]).j;
   };
+  return { at, pxAt, sAt };
 }
 
 /* ---------- what there is to hold ---------- */
@@ -224,6 +239,8 @@ function toolHolds(side: Side, eye: Vector3): Hold[] {
 /* ---------- which, and when ---------- */
 
 const MOVE = { long: 0.6, short: 0.06 } as const;
+/** A tool from hold to hold, pixels of the page: long enough to be seen. */
+const SWING_PX = { long: 148 } as const;
 /** Standing at the foot of the wall. */
 const FOOT = 1.6;
 /** An arm nearer the eye than this hides the climb. */
@@ -245,7 +262,9 @@ const LEAVES: Partial<Record<StopId, readonly Side[]>> = { "p4-protection": ["ri
 const TURNED = 0.12;
 
 export function planHands(): HandsPlan {
-  const at = wayOf();
+  const { at, pxAt, sAt } = wayOf();
+  /** The way done in so many pixels from `s`, or before it. */
+  const further = (s: number, px: number) => sAt(pxAt(s) + px);
   const schedule = scheduleOf(LAYOUT);
   const stops = schedule.placements.map(({ id, from, to }) => ({ id, at: routeAt(journeyAt((from + to) / 2, LAYOUT)), free: 0 }));
   const turnYaw = (j: Journey) => turnFor(VIEW, j.ground).yaw;
@@ -383,24 +402,76 @@ export function planHands(): HandsPlan {
     return share.length / 2;
   };
 
+  function letGo(idle: "free" | "ready", side: Side, start: number, end: number) {
+    const list = plan[side], last = list[list.length - 1], next = stay(idle, end);
+    last.to = start;
+    next.arc = arcFor(side, last, next, at).arc;
+    list.push(next);
+  }
+
+  /** Tool after tool from `from` to `to`, which is where the last one is in:
+   *  evenly by the page and one at a time, the other holding. Every swing goes
+   *  to a hold that serves until that hand's next, or as long as may be. */
+  function ice(from: number, to: number, first: Side, count: number) {
+    const [a, b] = [pxAt(from), pxAt(to)];
+    const long = Math.min(SWING_PX.long, (b - a) / count), pitch = count > 1 ? (b - a - long) / (count - 1) : 0;
+    for (let i = 0; i < count; i++) {
+      const start = sAt(a + i * pitch);
+      strike(i % 2 ? other(first) : first, start, sAt(a + i * pitch + long), i + 2 < count ? sAt(a + (i + 2) * pitch) : null);
+    }
+  }
+
+  function strike(side: Side, start: number, end: number, next: number | null) {
+    const list = plan[side], last = list[list.length - 1], away = plan[other(side)][plan[other(side)].length - 1], j = at(end);
+    if (last.kind !== "ready" && last.to < start) {
+      // Before the other one sets off.
+      const theirs = plan[other(side)], off = theirs.length > 1 ? theirs[theirs.length - 2].to : 0;
+      letGo("ready", side, last.to, Math.min(last.to + 0.3, last.to + (start - last.to) / 2, off > last.to + 0.05 ? off : Infinity));
+    }
+    const before = list[list.length - 1];
+    before.to = start;
+    // A tool the hand leaves for the gear has to see that through.
+    const need = next ?? leaves.find((x) => x.side === side && x.from > end - 0.01 && x.from < end + 1.2)?.to ?? null;
+    const taken = away.kind === "ready" ? null : away.position;
+    const able = toolHolds(side, V(...j.eye))
+      .filter((h) => !taken || h.position.distanceTo(taken) > 0.2)
+      .map((h) => ({ h, end: lasts(side, h, end, next ?? end + LONGEST) }))
+      .filter((x) => x.end - end > 0.2)
+      .map((x) => {
+        const { h } = x, serves = x.end - end, short = need === null ? 0 : need - x.end;
+        const aside = Math.abs(h.position.x - j.eye[0] - signOf(side) * APART - beside(end, x.end));
+        return { ...x, score: ((next === null ? 3 * serves : 0) - 6 * Math.max(0, short)) + 0.9 * Math.min(1, seen(side, h, end, x.end)) + h.worth - 5 * aside + 6 * inPicture(h, j) };
+      })
+      .sort((p, q) => q.score - p.score);
+    // Evenly by the page, not by the way.
+    const [p, q] = [pxAt(start), pxAt(end)];
+    const quarter = (k: number) => clamp((sAt(p + ((q - p) * k) / 4) - start) / (end - start), 0, 1);
+    const pace = [quarter(1), quarter(2), quarter(3)] as const;
+    let best: { stay: Stay; deep: number } | null = null;
+    for (const { h, end: e } of able.slice(0, 14)) {
+      const to: Stay = { ...stay(h.kind, end), to: next === null ? e : Math.min(e, next), position: h.position, quaternion: h.quaternion, normal: h.normal, lean: h.lean, pose: h.pose };
+      // A tool in the hand will hang back from ice this close: see below.
+      to.pace = pace;
+      const { arc, deep } = arcFor(side, before.kind === "ready" ? { ...before, lean: 0.32 } : before, to, at);
+      to.arc = arc;
+      if (!best || deep < best.deep) best = { stay: to, deep };
+      if (deep < 0.012) break;
+    }
+    if (!best) throw new Error(`no hold for the ${side} tool at ${end.toFixed(2)}`);
+    list.push(best.stay);
+  }
+
   /** Hands on holds from `from` to `to`. What they do before must end by
    *  `from`; both are left on their last. */
-  function climb(from: number, to: number, plan: Record<Side, Stay[]>, find: (side: Side, j: Journey) => Hold[], idle: "free" | "ready" = "free") {
+  function climb(from: number, to: number, plan: Record<Side, Stay[]>, find: (side: Side, j: Journey) => Hold[]) {
+    const idle = "free";
     const blocksOf = { left: merged(atStops("left"), 0.05), right: merged(atStops("right"), 0.05) };
-    /** Where the tools have to stay as they are. */
-    const still = idle === "ready" ? merged(atStops("left")) : [];
     /** Up to where each hand's last stay serves. */
     const until: Record<Side, number> = { left: Math.max(from, plan.left[plan.left.length - 1].to), right: Math.max(from, plan.right[plan.right.length - 1].to) };
     let clock = from;
     const latest = (side: Side, e: number) => {
       const b = blocksOf[side].find(([a, z]) => e > a - 0.13 && e < z - 0.021);
       return b ? b[0] - 0.13 : e;
-    };
-    const letGo = (side: Side, start: number, end: number) => {
-      const list = plan[side], last = list[list.length - 1], next = stay(idle, end);
-      last.to = start;
-      next.arc = arcFor(side, last, next, at).arc;
-      list.push(next);
     };
     for (let guard = 0; guard < 400; guard++) {
       const dueOf = (q: Side) => (plan[q][plan[q].length - 1].kind === idle ? until[q] : latest(q, until[q]));
@@ -409,34 +480,18 @@ export function planHands(): HandsPlan {
       const off = other(side);
       const list = plan[side], last = list[list.length - 1], away = plan[off][plan[off].length - 1];
       // A hand on a hold sets off early if the other will soon want its turn.
-      let start = Math.max(clock, last.from, last.kind === idle ? due[side] : Math.min(due[side], due[off] - (idle === "ready" ? 0.5 : 0.4)));
-      let end = Math.min(start + MOVE.long, Math.max(start + (idle === "ready" ? 0.35 : 0.16), due[off] - 0.1));
+      let start = Math.max(clock, last.from, last.kind === idle ? due[side] : Math.min(due[side], due[off] - 0.4));
+      let end = Math.min(start + MOVE.long, Math.max(start + 0.16, due[off] - 0.1));
       const block = blocksOf[side].find(([a, z]) => end > a && start < z);
       if (block) {
         if (block[0] - start >= MOVE.short) end = block[0];
         else if (last.kind !== idle && until[side] < block[1]) {
           // No time for another hold before the stop, and this one is running out.
-          letGo(side, Math.max(last.from, Math.min(start, block[0] - MOVE.short)), block[0]);
+          letGo(idle, side, Math.max(last.from, Math.min(start, block[0] - MOVE.short)), block[0]);
           until[side] = block[1];
           clock = Math.max(clock, block[0]);
           continue;
         } else [start, end] = [Math.max(start, block[1]), Math.max(start, block[1]) + 0.18];
-      }
-      // Beside a card no tool goes in. One that is out of reach by then, and
-      // out of the picture, comes along in the hand.
-      const card = idle === "ready" ? turned.find(([a, z]) => end > a && start < z) : undefined;
-      if (card) {
-        if (last.kind !== idle && until[side] < card[1]) {
-          letGo(side, Math.max(last.from, clock, until[side] - 0.02), Math.max(last.from, clock, until[side] - 0.02) + 0.3);
-          until[side] = card[1];
-          continue;
-        }
-        // Not before the other hand has had its turn.
-        if (start < card[1] && until[side] < card[1]) {
-          until[side] = card[1];
-          continue;
-        }
-        [start, end] = [Math.max(start, card[1]), Math.max(start, card[1]) + 0.4];
       }
       if (end >= to) break;
       const j = at(end);
@@ -447,12 +502,8 @@ export function planHands(): HandsPlan {
         .map((h) => ({ h, end: lasts(side, h, end, to) }));
       for (const { h, end: e } of ranked) {
         const serves = latest(side, e) - end;
-        // A tool is not worth swinging for less.
-        if (serves < (idle === "ready" ? 0.2 : 0.1)) continue;
-        // The last tool in before a stop has to see it through: that counts
-        // for more than where it goes in.
-        const ahead = still.find(([a, z]) => z > end && a < end + 0.6);
-        const score = (ahead && e < ahead[1] ? -1 - 6 * (ahead[1] - e) : 0) + Math.min(serves, 1) + 0.9 * Math.min(1, seen(side, h, end, e)) + h.worth - (idle === "ready" ? 2.5 * Math.abs(h.position.x - j.eye[0] - signOf(side) * APART - beside(end, e)) - (ahead ? 0.3 : 1.5) * inPicture(h, j) : 2.5 * Math.max(0, OUTWARD - signOf(side) * across(h, j)) + 2 * armSeen(side, h, end, e) + 8 * overCrack(side, h, end, e)) - (last.kind !== idle && last.position.distanceTo(h.position) < 0.12 ? 1 : 0);
+        if (serves < 0.1) continue;
+        const score = Math.min(serves, 1) + 0.9 * Math.min(1, seen(side, h, end, e)) + h.worth - 2.5 * Math.max(0, OUTWARD - signOf(side) * across(h, j)) - 2 * armSeen(side, h, end, e) - 8 * overCrack(side, h, end, e) - (last.kind !== idle && last.position.distanceTo(h.position) < 0.12 ? 1 : 0);
         able.push({ h, end: e, score });
       }
       // The best there is a clear way to.
@@ -461,8 +512,7 @@ export function planHands(): HandsPlan {
       let best: { next: Stay; end: number; deep: number } | null = null;
       for (const { h, end: e } of able.sort((a, b) => b.score - a.score).slice(0, 14)) {
         const next: Stay = { ...stay(h.kind, end), position: h.position, quaternion: h.quaternion, normal: h.normal, lean: h.lean, pose: h.pose };
-        // A tool in the hand will hang back from ice this close: see below.
-        const { arc, deep } = arcFor(side, last.kind === "ready" ? { ...last, lean: 0.32 } : last, next, at);
+        const { arc, deep } = arcFor(side, last, next, at);
         next.arc = arc;
         if (!best || deep < best.deep) best = { next, end: e, deep };
         if (deep < 0.012) break;
@@ -484,7 +534,7 @@ export function planHands(): HandsPlan {
         if (find(side, later).some((h) => holds(side, h, again + 0.3) && latest(side, lasts(side, h, again + 0.2, to)) > again + 0.45)) break;
       }
       if (last.kind !== idle) {
-        letGo(side, start, end);
+        letGo(idle, side, start, end);
         clock = end;
       }
       until[side] = Math.min(again, to);
@@ -533,9 +583,15 @@ export function planHands(): HandsPlan {
   drop(plan.left, "left", 19.2, 20);
   swap(plan.right, 76.6, 78.6, "free");
   climb(79, 85.35, plan, (side, j) => topHolds(side, V(...j.eye), j.heading, "ground"));
-  swap(plan.right, 85.4, 86.6, "ready");
-  swap(plan.left, 86.7, 87.9, "ready");
-  climb(87, upperRoute(50.45), plan, (side, j) => toolHolds(side, V(...j.eye)), "ready");
+  swap(plan.right, 85.4, 86.15, "ready");
+  swap(plan.left, 85.95, 86.7, "ready");
+  // Still standing on the snow one tool may follow the other before it is in.
+  const [protection, belay, card] = [stops.find((q) => q.id === "p4-protection")!, stops.find((q) => q.id === "p4-belay")!, turned.findLast(([a]) => a < upperRoute(48))!];
+  ice(further(88.5, -SWING_PX.long), 88.5, "right", 1);
+  ice(further(protection.at - 0.12, -SWING_PX.long), protection.at - 0.12, "left", 1);
+  ice(protection.at + CLEAR.right, belay.at - CLEAR.left, "right", 4);
+  // Beside the cards what is in stays in, or comes along out of the picture.
+  ice(card[1], upperRoute(48.5), "right", 5);
   swap(plan.right, upperRoute(50.5), upperRoute(51.5), "free");
   swap(plan.left, upperRoute(51.55), ON_RIDGE + 0.6, "free");
   climb(ON_RIDGE + 0.7, ON_RIDGE + 23, plan, (side, j) => topHolds(side, V(...j.eye), j.heading + j.aside, "crest"));
@@ -592,7 +648,7 @@ function arcFor(side: Side, from: Stay, to: Stay, at: (s: number) => Journey): {
       const j = at(from.to + (to.from - from.to) * t);
       const eye = V(...j.eye);
       const { view, body } = facingOf(j, turnFor(VIEW, j.ground).yaw);
-      const h = moving(from, { ...to, arc }, t, { side, j, eye, view, body });
+      const h = moving(from, { ...to, arc }, paced(to, t), { side, j, eye, view, body });
       const p = armFor(h, side, view, body);
       const { palm, tips } = gloveDepth(p.wrist.clone().add(eye), p.hand, h.pose, side);
       deep = Math.max(deep, palm, tips - 0.008, forearmDepth(p, j.eye), h.tool && h.thing === "tool" ? shaftDepth(h.tool, j.eye) : 0);
