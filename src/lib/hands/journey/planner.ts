@@ -237,6 +237,8 @@ const LONGEST = 2;
 const APART = 0.17;
 /** ... and a hand on the rock is at least this far out, clear of what the other one does. */
 const OUTWARD = 0.3;
+/** The other hand's hold is this far to its side of the crack at a stop, or its arm hides the gear. */
+const BESIDE_CRACK = 0.14;
 /** The hands that go to the gear at a stop on the ice pitches. */
 const LEAVES: Partial<Record<StopId, readonly Side[]>> = { "p4-protection": ["right"], "p4-belay": ["left", "right"], "p5-protection": ["right"] };
 /** Turned out this far, the hand on the card's side is off the rock. */
@@ -312,6 +314,13 @@ export function planHands(): HandsPlan {
       if (e.z < 0 && Math.abs(e.x) < -e.z * 0.92 && Math.abs(e.y) < -e.z * 0.58) metres += 0.15;
     }
     return metres;
+  };
+
+  /** How far a left hand that holds on through a stop is over the crack the gear goes in, metres. */
+  const overCrack = (side: Side, h: Hold, s: number, end: number): number => {
+    if (side === "right" || h.kind !== "hand") return 0;
+    const v = h.position.y;
+    return Math.max(0, ...stops.filter((q) => ["p1-protection", "p2-protection", "p3-protection"].includes(q.id) && q.at > s && q.at < end).map(() => h.position.x + BESIDE_CRACK - face.crackAt(1, v - 0.2).u));
   };
 
   /** Up to where it serves, from `s`. */
@@ -443,7 +452,7 @@ export function planHands(): HandsPlan {
         // The last tool in before a stop has to see it through: that counts
         // for more than where it goes in.
         const ahead = still.find(([a, z]) => z > end && a < end + 0.6);
-        const score = (ahead && e < ahead[1] ? -1 - 6 * (ahead[1] - e) : 0) + Math.min(serves, 1) + 0.9 * Math.min(1, seen(side, h, end, e)) + h.worth - (idle === "ready" ? 2.5 * Math.abs(h.position.x - j.eye[0] - signOf(side) * APART - beside(end, e)) - (ahead ? 0.3 : 1.5) * inPicture(h, j) : 2.5 * Math.max(0, OUTWARD - signOf(side) * across(h, j)) + 2 * armSeen(side, h, end, e)) - (last.kind !== idle && last.position.distanceTo(h.position) < 0.12 ? 1 : 0);
+        const score = (ahead && e < ahead[1] ? -1 - 6 * (ahead[1] - e) : 0) + Math.min(serves, 1) + 0.9 * Math.min(1, seen(side, h, end, e)) + h.worth - (idle === "ready" ? 2.5 * Math.abs(h.position.x - j.eye[0] - signOf(side) * APART - beside(end, e)) - (ahead ? 0.3 : 1.5) * inPicture(h, j) : 2.5 * Math.max(0, OUTWARD - signOf(side) * across(h, j)) + 2 * armSeen(side, h, end, e) + 8 * overCrack(side, h, end, e)) - (last.kind !== idle && last.position.distanceTo(h.position) < 0.12 ? 1 : 0);
         able.push({ h, end: e, score });
       }
       // The best there is a clear way to.
@@ -513,7 +522,8 @@ export function planHands(): HandsPlan {
   for (const side of ["left", "right"] as const) {
     const [best] = gloves(side, at(FOOT))
       .map((h) => ({ h, end: lasts(side, h, FOOT, 9) }))
-      .sort((a, b) => b.end + 0.3 * b.h.worth - a.end - 0.3 * a.h.worth);
+      .map(({ h, end }) => ({ h, end, score: end + 0.3 * h.worth - 8 * overCrack(side, h, FOOT, end) }))
+      .sort((a, b) => b.score - a.score);
     plan[side] = [{ ...stay("hand", 0), ...best.h, to: best.end }];
   }
   // The first two pitches and the third, to the lip.

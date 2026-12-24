@@ -1,7 +1,8 @@
 /** What the climber's own hands and arms take of the picture, and what they hide. */
 
-import { Vector3 } from "three";
+import { Matrix4, Quaternion, Vector3 } from "three";
 import { beforeAll, expect, it } from "vitest";
+import { bonesOf } from "@/lib/rigs/articulate";
 import { loadRig, sampleRig } from "@/lib/rigs/sample";
 import { STOPS } from "@/lib/rigs/stops";
 import { lensOf, plannedOf, turnFor } from "@/lib/scene/journey";
@@ -35,6 +36,29 @@ it("mostly glove and forearm are seen, and never much of them", { timeout: 300_0
   expect(over((c) => c.upper + c.forearm + c.glove, 0.28)).toEqual([]);
   // More than a twentieth is rare.
   expect(over((c) => c.upper, 0.05).length / list.length).toBeLessThan(0.05);
+});
+
+it("the arm that holds on hides none of the draw", { timeout: 120_000 }, () => {
+  const seen = sightOf(), wrong: string[] = [];
+  for (const { id, from, to } of placements.filter((q) => q.id.endsWith("-protection"))) {
+    const stop = STOPS[id]!();
+    const draws = Object.entries(stop.items).filter(([name, spec]) => !pointsOf(spec) && name !== "rope");
+    for (const p of [0.6, 0.8, 1]) {
+      const { items } = stop.at(p), { journey, hands } = walk.handsAt(from + (to - from) * p), eye = new Vector3(...journey.eye);
+      const points = draws.flatMap(([name, spec]) => {
+        const item = items[name];
+        if (!item) return [];
+        const root = new Matrix4().compose(new Vector3(...item.pose.position), new Quaternion(...item.pose.orientation), new Vector3(1, 1, 1));
+        return Object.values(bonesOf(spec, item.params ?? [])).map((b) => new Vector3(...b.position).applyMatrix4(root).sub(eye));
+      });
+      if (!points.length) continue;
+      // The other one works on it, and may be in front of it.
+      const gone = { ...hands.right, placement: hands.left.placement, pose: hands.left.pose };
+      const free = seen({ ...hands, right: { ...gone, placement: { ...gone.placement, wrist: new Vector3(0, -5, 5), arm: { ...gone.placement.arm, shoulder: new Vector3(0, -5, 5.6), elbow: new Vector3(0, -5, 5.3), wrist: new Vector3(0, -5, 5) } } } }, points).filter(Boolean).length / points.length;
+      if (free < 0.9) wrong.push(`${id} ${p}: ${(100 * free).toFixed(0)} % of the draw past the left arm`);
+    }
+  }
+  expect(wrong).toEqual([]);
 });
 
 const LOOKS = 50;

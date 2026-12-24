@@ -10,7 +10,7 @@ import { unpackPlan } from "./plan";
 import { PLAN } from "./planData";
 import { routeAt } from "./route";
 import { type JourneyHand, STOP_REACH, armNearEye, facingOf, handsAt, stopNear, shiftOf } from "./sample";
-import { forearmDepth, gloveDepth, shaftDepth } from "./surface";
+import { SHAFT, forearmDepth, gloveDepth, shaftDepth } from "./surface";
 import { walkOf } from "./walk";
 
 const plan = unpackPlan(PLAN);
@@ -163,6 +163,22 @@ describe.each([{ width: 1440, height: 900 }, { width: 1280, height: 800 }])("at 
       }
     }
     expect(Math.min(...Object.values(seen))).toBeGreaterThan(20);
+    expect(wrong).toEqual([]);
+  });
+
+  it("no shaft is swung through the eye", { timeout: 60_000 }, () => {
+    const w = walkOf(view, sampleRig), wrong: string[] = [];
+    const at = looks(view).filter((l) => SIDES.some((side) => l.hands[side].on === "moving" && l.hands[side].thing === "tool" && l.hands[side].tool));
+    for (const { px } of at)
+      for (let d = 0; d < STEP; d++) {
+        const { journey, hands } = w.handsAt((px + d) / w.px), back = facingOf(journey, turnFor(view, journey.ground).yaw).view.invert();
+        for (const side of SIDES) {
+          const { tool } = hands[side];
+          if (!tool) continue;
+          const near = Math.min(...SHAFT.map((s) => new Vector3(...s).applyQuaternion(tool.quaternion).add(tool.position).applyQuaternion(back)).filter((q) => q.z < 0).map((q) => q.length()));
+          if (near < 0.09) wrong.push(`${side} at ${(px + d).toFixed(0)}: ${near.toFixed(3)} m`);
+        }
+      }
     expect(wrong).toEqual([]);
   });
 

@@ -157,7 +157,7 @@ export function forearmDepth(p: HandPlacement, eye: Vec3): number {
 }
 
 /** Down the shaft, and the back of the head, but not the pick. */
-const SHAFT: readonly Vec3[] = [[0, -0.02, 0.004], [0, 0.06, 0], [0, 0.14, 0.02], [0, 0.22, 0.02], [0, 0.3, 0.005], [0, 0.33, 0.02]];
+export const SHAFT: readonly Vec3[] = [[0, -0.02, 0.004], [0, 0.06, 0], [0, 0.14, 0.02], [0, 0.22, 0.02], [0, 0.3, 0.005], [0, 0.33, 0.02]];
 export function shaftDepth(tool: RigidPose, eye: Vec3 = [0, 0, 0]): number {
   let deep = 0;
   for (const s of SHAFT) {

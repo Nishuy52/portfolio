@@ -52,6 +52,9 @@ export interface Moment {
  *  of the arms is glove and forearm: coverage.test.ts. */
 export const JOURNEY_ARM: ArmSpec = { ...DEFAULT_ARM, shoulder: new Vector3(0.26, -0.75, -0.05), pole: new Vector3(0.3, -1.1, 0.05), lean: 0.75 };
 
+/** What a swing goes over: the shoulder as it is raised for it, beside the head,
+ *  so that the shaft passes the eye well to its side. */
+const SWUNG_OVER = new Vector3(0.32, -0.24, 0);
 /** Where the elbow points in a swing: ahead, level with the shoulder. */
 const ELBOW_UP = new Vector3(0.2, 0.05, -1);
 /** ... and at the gear, where hanging as it does would put it, or the hand it
@@ -248,7 +251,7 @@ export function moving(a: Stay, b: Stay, t: number, now: Now): Held {
     // From the last hold, or from beside the body.
     const from = isTool(a) ? leaveHold(holdOf(a, eye), 1) : offHold(a, now);
     const u = span(t, off, 1);
-    const shoulder = JOURNEY_ARM.shoulder.clone().setX(signOf(side) * JOURNEY_ARM.shoulder.x).applyQuaternion(body);
+    const shoulder = SWUNG_OVER.clone().setX(signOf(side) * SWUNG_OVER.x).applyQuaternion(body);
     // The elbow comes up to point at the ice, and is down again when the pick is in.
     const raise = b.kind === "stick" ? ease(u, 0.1, SWING[0]) * (1 - ease(u, SWING[0] + 0.05, SWING[1])) : 0;
     return { ...withTool(arriveOnHold(holdOf(b, eye), from, u, shoulder).tool, side, isTool(a) ? 0 : 1 - ease(t, 0, 0.5), "moving"), raise };
