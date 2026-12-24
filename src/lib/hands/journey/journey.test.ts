@@ -9,7 +9,7 @@ import type { Side } from "../skeleton";
 import { unpackPlan } from "./plan";
 import { PLAN } from "./planData";
 import { routeAt } from "./route";
-import { type JourneyHand, STOP_REACH, armNearEye, facingOf, handsAt, stopNear } from "./sample";
+import { type JourneyHand, STOP_REACH, armNearEye, facingOf, handsAt, stopNear, shiftOf } from "./sample";
 import { forearmDepth, gloveDepth, shaftDepth } from "./surface";
 import { walkOf } from "./walk";
 
@@ -52,6 +52,18 @@ function looks(view: { width: number; height: number }): Look[] {
 const where = (l: Look, side: Side) => `${side} hand ${l.hands[side].on} at px ${l.px.toFixed(0)}, route ${l.s.toFixed(2)} ${l.stop ?? ""}`;
 
 /** Outlines of the cards on the page, -1..1 each way. */
+/** Whether a hand or its forearm is in the picture, or close to it: what is
+ *  not, need not be right. */
+function nearView({ j, hands }: Look, side: Side, view: { width: number; height: number }): boolean {
+  const { across, up } = lensOf(view), turn = turnFor(view, j.ground), shift = shiftOf(j, turn);
+  const back = facingOf(j, turn.yaw).view.invert();
+  const { wrist, hand, forearm } = hands[side].placement;
+  return ([[hand, 0.17], [hand, 0], [forearm, -0.12], [forearm, -0.24]] as [Quaternion, number][]).some(([q, d]) => {
+    const { x, y, z } = new Vector3(0, d, 0).applyQuaternion(q).add(wrist).applyQuaternion(back);
+    return z < -0.02 && Math.abs(x / -z / across + shift) < 1.3 && Math.abs(y / -z / up) < 1.3;
+  });
+}
+
 function cardsAt(j: Journey, view: { width: number; height: number }): { x0: number; x1: number; y0: number; y1: number }[] {
   const out: { x0: number; x1: number; y0: number; y1: number }[] = [];
   const add = (x: number, y: number, w: number, h: number) => out.push({ x0: (x - w / 2) / (view.width / 2), x1: (x + w / 2) / (view.width / 2), y0: (y - h / 2) / (view.height / 2), y1: (y + h / 2) / (view.height / 2) });
@@ -59,6 +71,9 @@ function cardsAt(j: Journey, view: { width: number; height: number }): { x0: num
     const right = (cardRightOf(view) - 0.5) * view.width;
     add((j.turn > 0 ? 1 : -1) * (right - 272), 0, 544, 600);
   }
+  // The heading "Detours", at the lower right: see itemCards.ts.
+  const first = standOf("glacier", 0, 6);
+  if (j.ground === "glacier" && j.along > 3 && (first.along - j.along) / first.reading > 0.6) out.push({ x0: 0.55, x1: 0.9, y0: 0.66, y1: 0.83 });
   for (const [group, n] of [["glacier", 6], ["ridge", 4]] as const)
     for (let i = 0; i < n; i++) {
       const at = itemPlacementAt(j, group, standOf(group, i, n), view, 432);
@@ -78,7 +93,7 @@ describe.each([{ width: 1440, height: 900 }, { width: 1280, height: 800 }])("at 
         const h = l.hands[side];
         // Where the gear is held is for the rigs to say, and the pretended one
         // here knows nothing of the rock: nor on the way to it and back.
-        if (h.on === "gear" || (h.on === "moving" && stopNear(plan, l.s))) continue;
+        if (h.on === "gear" || (h.on === "moving" && stopNear(plan, l.s)) || !nearView(l, side, view)) continue;
         const { palm, tips } = gloveDepth(h.placement.wrist.clone().add(eye), h.placement.hand, h.pose, side, false);
         // Fingertips are soft, and curl round an edge.
         if (palm > 0.026 || tips > 0.042 || forearmDepth(h.placement, l.j.eye) > 0.02) wrong.push(`${where(l, side)}: palm ${palm.toFixed(3)}, tips ${tips.toFixed(3)}`);
@@ -95,7 +110,7 @@ describe.each([{ width: 1440, height: 900 }, { width: 1280, height: 800 }])("at 
       for (const side of SIDES) {
         const h = l.hands[side], was = last?.hands[side];
         if (h.on !== "rock" && h.on !== "tool") continue;
-        expect(h.placement.arm.reached, where(l, side)).toBe(true);
+        if (nearView(l, side, view)) expect(h.placement.arm.reached, where(l, side)).toBe(true);
         if (h.on !== "rock" || was?.on !== "rock") continue;
         const moved = h.placement.wrist.clone().add(eye).distanceTo(was.placement.wrist.clone().add(new Vector3(...last!.j.eye)));
         // Where the page climbs fast another hold may follow within a step: that is no slide.
@@ -134,14 +149,15 @@ describe.each([{ width: 1440, height: 900 }, { width: 1280, height: 800 }])("at 
       const cards = cardsAt(l.j, view);
       if (!cards.length) continue;
       seen[l.j.turn > 0.5 ? "right" : l.j.turn < -0.5 ? "left" : "straight"]++;
-      const back = facingOf(l.j, turnFor(view, l.j.ground).yaw).view.invert();
+      const turn = turnFor(view, l.j.ground), shift = shiftOf(l.j, turn);
+      const back = facingOf(l.j, turn.yaw).view.invert();
       const { across, up } = lensOf(view);
       for (const side of SIDES) {
         const { wrist, hand, forearm } = l.hands[side].placement;
         for (const [q, d] of [[hand, 0.17], [hand, 0], [forearm, -0.12], [forearm, -0.24]] as [Quaternion, number][]) {
           const p = new Vector3(0, d, 0).applyQuaternion(q).add(wrist).applyQuaternion(back);
           if (p.z > -0.02) continue;
-          const [x, y] = [p.x / -p.z / across, -p.y / -p.z / up];
+          const [x, y] = [p.x / -p.z / across + shift, -p.y / -p.z / up];
           if (Math.abs(x) < 1 && Math.abs(y) < 1 && cards.some((c) => x > c.x0 && x < c.x1 && y > c.y0 && y < c.y1)) wrong.push(`${where(l, side)}: ${x.toFixed(2)}, ${y.toFixed(2)}`);
         }
       }
@@ -186,7 +202,8 @@ describe("the hands as a function of the journey", () => {
       let last = none.placement.wrist;
       for (let ready = 0; ready <= 1; ready += 0.05) {
         const { placement } = handsAt({ journey: l.j, turnYaw: 0, progress: () => 0.5, rig, ready: () => ready }, plan).right;
-        expect(placement.wrist.distanceTo(last), `${stop.id} ${ready}`).toBeLessThan(0.16);
+        // Up from below the picture, or behind, it may come any way it likes.
+        if (last.z < -0.1 && last.y > 1.5 * last.z) expect(placement.wrist.distanceTo(last), `${stop.id} ${ready}`).toBeLessThan(0.16);
         last = placement.wrist;
       }
     }

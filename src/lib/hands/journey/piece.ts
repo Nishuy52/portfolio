@@ -10,7 +10,7 @@ import type { Pose } from "@/lib/gear/types";
 import { bonesOf } from "@/lib/rigs/articulate";
 import type { ItemSpec, ItemState } from "@/lib/rigs/model";
 
-const COUNT = 40;
+const COUNT = 16;
 
 /** Its head: what goes in the crack, or stays out of the ice. Not what the hand holds it by. */
 function partsOf(spec: ItemSpec): [bone: string, geometry: BufferGeometry][] | null {

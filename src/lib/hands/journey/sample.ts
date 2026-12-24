@@ -13,7 +13,7 @@
 import { Euler, Quaternion, Vector3 } from "three";
 import type { GripPoint } from "@/lib/gear";
 import type { SampleRig, StopId } from "@/lib/rigs/contract";
-import type { Journey } from "@/lib/scene/journey";
+import { type Journey, WORK_SHIFT, standOf } from "@/lib/scene/journey";
 import { SWING, type ToolHold, arriveOnHold, leaveHold, mixPose, toolOnHold } from "../climb";
 import { ELBOW_AT } from "../geometry";
 import { fromGripPoint, handFacing } from "../grips";
@@ -55,13 +55,14 @@ export const JOURNEY_ARM: ArmSpec = { ...DEFAULT_ARM, shoulder: new Vector3(0.26
 /** Where the elbow points in a swing: ahead, level with the shoulder. */
 const ELBOW_UP = new Vector3(0.2, 0.05, -1);
 /** ... and at the gear, where hanging as it does would put it, or the hand it
- *  turns, in the rock: under the hand, or drawn back from it. */
-const UNDER = new Vector3(0, -1, 0), BACK = new Vector3(0, -1, 0.6);
+ *  turns, in the rock: under the hand, drawn back from it, or in towards the body. */
+const UNDER = new Vector3(-0.5, -0.87, -0.6), BACK = new Vector3(0, -1, 0.6), IN = new Vector3(-0.6, -0.8, 0);
 const ELBOWS: Partial<Record<StopId, Partial<Record<Side, Vector3>>>> = {
   "p2-belay": { right: UNDER },
   "p4-protection": { right: BACK },
-  "ridge-placement-1": { right: BACK },
-  "last-belay": { left: BACK },
+  "simul-ridge": { right: BACK },
+  "ridge-placement-1": { right: IN },
+  "last-belay": { left: IN },
 };
 
 const V = (x: number, y: number, z: number) => new Vector3(x, y, z);
@@ -82,6 +83,10 @@ export function facingOf(j: Moment["journey"], turnYaw: number): { view: Quatern
     body: about(Y, ahead + 0.5 * j.turn * turnYaw),
   };
 }
+
+/** How far the lens is moved over, in half frames: for a card, and for what is
+ *  worked at beside one. */
+export const shiftOf = (j: Moment["journey"], turn: { shift: number }): number => turn.shift * j.turn + WORK_SHIFT * j.work;
 
 /** A hand before its arm is worked out. */
 interface Held {
@@ -156,6 +161,12 @@ function readyTool(side: Side, j: Moment["journey"], view: Quaternion, back: num
 export const STRIDE = 1.5;
 
 /** The axe, held by its head, planted and passed in turn. */
+/** The heading "Detours" is up over the hand with the axe from the edge of the
+ *  glacier until its first card has gone by (itemCards.ts): 0..1. */
+const FIRST_CARD = standOf("glacier", 0, 6);
+const underHeading = (j: Moment["journey"]) => (j.ground === "glacier" ? ease(j.along, 2, 2.9) * ease((FIRST_CARD.along - j.along) / FIRST_CARD.reading, 0.2, 0.5) : 0);
+const UNDER_HEADING = 0.24;
+
 function walking(side: Side, j: Moment["journey"], view: Quaternion): Held {
   const s = signOf(side);
   const k = ((j.along / STRIDE % 1) + 1) % 1;
@@ -165,7 +176,7 @@ function walking(side: Side, j: Moment["journey"], view: Quaternion): Held {
   // Level with the ground, not with the gaze.
   const yaw = about(Y, new Euler().setFromQuaternion(view, "YXZ").y);
   const tilt = about(X, ((-16 + 24 * u) * Math.PI) / 180);
-  const at = V(s * 0.29, -0.335 + 0.045 * lift, -0.58 + 0.15 * u);
+  const at = V(s * 0.29, -0.335 + 0.045 * lift - UNDER_HEADING * underHeading(j), -0.58 + 0.15 * u);
   const inHand = mirrored(handFacing(V(-0.25, -0.95, -0.1), V(-0.45, -0.15, -0.88)), side);
   const tool = { position: at.applyQuaternion(yaw), quaternion: yaw.multiply(tilt) };
   return { position: tool.position.clone(), quaternion: tool.quaternion.clone().multiply(inHand), pose: getPose("axeHead"), loose: 1, tool, thing: "axe", on: "tool" };
@@ -284,11 +295,15 @@ export const STOP_REACH = 0.15;
  *  the rope, on the side away from it. */
 const DOWN_THE_ROPE = new Vector3(0.12, -0.6, 0.1);
 /** Share of the stop over which a hand goes over to gear, or comes back. */
-const HAND_OVER: Record<Side, number> = { left: 0.13, right: 0.16 };
+const HAND_OVER: Record<Side, number> = { left: 0.17, right: 0.16 };
 /** The fingers change over three times this, either side. */
 const FINGERS = 0.007;
 /** ... and the wrist turns over ten times this. */
-const WRIST = 0.0025;
+const WRIST = 0.003;
+/** ... and where the rig turns it right over in a short stop. */
+const SLOW_WRIST: Partial<Record<StopId, number>> = { "simul-ridge": 0.0046 };
+/** How many of those either way. */
+const SPREAD = 11;
 /** A hand that is on the gear this near the start of the stop goes to it
  *  before; near the end, comes back after. */
 const EDGE = 0.07;
@@ -343,28 +358,33 @@ function gripAt(rig: SampleRig, id: StopId, side: Side, p: number, now: Now): Pi
   // The rig names a pose for each phase, and turns the hand quickly: the
   // fingers and the wrist go from one to the next over a little of the stop.
   let pose = getPose(target.pose);
-  const quaternion = target.quaternion.clone();
   for (let k = 1; k <= 3; k++)
     for (const q of [p - k * FINGERS, p + k * FINGERS]) {
       const near = rig(id, clamp01(q)).grips[side];
       if (!near) continue;
       pose = blendPoses(pose, getPose(heldAt(id, near, side, now).pose), q < p ? 1 / (2 * k) : 1 / (2 * k + 1));
     }
-  const around: Quaternion[] = [];
-  for (let k = -10; k <= 10; k++) {
-    const near = k && rig(id, clamp01(p + k * WRIST)).grips[side];
-    if (near) around.push(heldAt(id, near, side, now).quaternion);
-    else if (!k) around.push(quaternion);
+  // At fixed places, those at the ends coming in and going out by weight.
+  const around: Quaternion[] = [], weights: number[] = [];
+  const wrist = SLOW_WRIST[id] ?? WRIST, middle = p / wrist;
+  for (let k = Math.ceil(middle - SPREAD); k <= middle + SPREAD; k++) {
+    const near = rig(id, clamp01(k * wrist)).grips[side];
+    if (!near) continue;
+    around.push(heldAt(id, near, side, now).quaternion);
+    weights.push(Math.min(1, SPREAD - Math.abs(k - middle)));
   }
-  return { position: target.position.sub(now.eye), quaternion: meanTurn(around), pose };
+  return { position: target.position.sub(now.eye), quaternion: around.length ? meanTurn(around, weights) : target.quaternion, pose };
 }
 
 /** The mean of orientations that follow one another, each step the short way round. */
-function meanTurn(list: readonly Quaternion[]): Quaternion {
+function meanTurn(list: readonly Quaternion[], weights: readonly number[]): Quaternion {
   const mean = list[0].clone(), none = new Quaternion();
+  const all = weights.reduce((a, b) => a + b, 0);
+  let rest = all;
   for (let i = 1; i < list.length; i++) {
+    rest -= weights[i - 1];
     const step = list[i - 1].clone().invert().multiply(list[i]);
-    mean.multiply(none.clone().slerp(step, (list.length - i) / list.length));
+    mean.multiply(none.clone().slerp(step, all > 0 ? rest / all : 0));
   }
   return mean;
 }

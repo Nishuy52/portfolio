@@ -17,13 +17,13 @@ export interface Cover {
 const ROWS = 54;
 const NEAR = 0.05;
 
-/** `away` turns the eye's surroundings to the picture; `lens` as `lensOf` has it. */
-export function coverOf(lens: { across: number; up: number }): (hands: Record<Side, JourneyHand>, away: Quaternion) => Cover {
+/** `away` turns the eye's surroundings to the picture; `lens` as `lensOf` and `shift` as `shiftOf` have them. */
+export function coverOf(lens: { across: number; up: number }): (hands: Record<Side, JourneyHand>, away: Quaternion, shift: number) => Cover {
   const pair = createHandPair("lite");
   const cols = Math.round((ROWS * lens.across) / lens.up);
   const depth = new Float32Array(cols * ROWS), what = new Uint8Array(cols * ROWS);
   const v = new Vector3();
-  return (hands, away) => {
+  return (hands, away, shift) => {
     pair.update({ left: { placed: hands.left.placement, pose: hands.left.pose }, right: { placed: hands.right.placement, pose: hands.right.pose } });
     pair.object.updateMatrixWorld(true);
     depth.fill(Infinity);
@@ -43,7 +43,7 @@ export function coverOf(lens: { across: number; up: number }): (hands: Record<Si
           if (a.z < -NEAR) poly.push(a);
           if (a.z < -NEAR !== b.z < -NEAR) poly.push(a.clone().lerp(b, (-NEAR - a.z) / (b.z - a.z)));
         }
-        for (let i = 2; i < poly.length; i++) fill([poly[0], poly[i - 1], poly[i]], part);
+        for (let i = 2; i < poly.length; i++) fill([poly[0], poly[i - 1], poly[i]], part, shift);
       }
     }
     const share = [0, 0, 0, 0];
@@ -51,8 +51,8 @@ export function coverOf(lens: { across: number; up: number }): (hands: Record<Si
     return { glove: share[1], forearm: share[2], upper: share[3] };
   };
 
-  function fill(tri: Vector3[], part: number) {
-    const p = tri.map((q) => [((q.x / -q.z / lens.across + 1) / 2) * cols, ((1 - q.y / -q.z / lens.up) / 2) * ROWS, -q.z]);
+  function fill(tri: Vector3[], part: number, shift: number) {
+    const p = tri.map((q) => [((q.x / -q.z / lens.across + shift + 1) / 2) * cols, ((1 - q.y / -q.z / lens.up) / 2) * ROWS, -q.z]);
     const [x0, x1] = [Math.max(0, Math.floor(Math.min(p[0][0], p[1][0], p[2][0]))), Math.min(cols - 1, Math.ceil(Math.max(p[0][0], p[1][0], p[2][0])))];
     const [y0, y1] = [Math.max(0, Math.floor(Math.min(p[0][1], p[1][1], p[2][1]))), Math.min(ROWS - 1, Math.ceil(Math.max(p[0][1], p[1][1], p[2][1])))];
     const area = (p[1][0] - p[0][0]) * (p[2][1] - p[0][1]) - (p[2][0] - p[0][0]) * (p[1][1] - p[0][1]);

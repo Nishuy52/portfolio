@@ -11,7 +11,7 @@
 
 import { Quaternion, Vector3 } from "three";
 import { WALL_BREAK, onStage } from "@/lib/scene/face";
-import { type Journey, itemPlacementAt, journeyAt, scheduleOf, standOf, turnFor } from "@/lib/scene/journey";
+import { type Journey, itemPlacementAt, journeyAt, lensOf, scheduleOf, standOf, turnFor } from "@/lib/scene/journey";
 import { clamp } from "@/lib/scene/math";
 import { rockAt } from "@/lib/scene/massif";
 import { walkPage } from "@/lib/scene/testPage";
@@ -24,7 +24,7 @@ import type { Side } from "../skeleton";
 import { handOnTool } from "../tool";
 import type { HandsPlan, Stay } from "./plan";
 import { ON_RIDGE, routeAt, upperRoute } from "./route";
-import { JOURNEY_ARM, STOP_REACH, armFor, armNearEye, facingOf, moving, staying } from "./sample";
+import { JOURNEY_ARM, STOP_REACH, armFor, armNearEye, facingOf, moving, staying, shiftOf } from "./sample";
 import { crestAt, face, forearmDepth, gloveDepth, groundAt, shaftDepth } from "./surface";
 
 const V = (x: number, y: number, z: number) => new Vector3(x, y, z);
@@ -282,13 +282,20 @@ export function planHands(): HandsPlan {
   };
   const holds = (side: Side, h: Hold, s: number) => against(side, h, s) === null;
 
+  const { across: ACROSS } = lensOf(VIEW);
+  /** From the eye to the picture, as far to the side as it is seen with the lens moved over. */
+  const pictured = (v: Vector3, j: Journey): Vector3 => {
+    const p = v.applyQuaternion(facingOf(j, turnYaw(j)).view.invert());
+    return p.setX(p.x - p.z * ACROSS * shiftOf(j, turnFor(VIEW, j.ground)));
+  };
+
   /** Metres of the way from `s` to `end` over which the hand is in the picture. */
   const seen = (side: Side, h: Hold, s: number, end: number): number => {
     const hand = h.kind === "hand" ? h.position : handOnTool(toolOnHold(h as Hold & { kind: "hook" }), side).position;
     let metres = 0;
     for (let q = s; q < end; q += 0.1) {
       const j = at(q);
-      const p = hand.clone().sub(V(...j.eye)).applyQuaternion(facingOf(j, turnYaw(j)).view.invert());
+      const p = pictured(hand.clone().sub(V(...j.eye)), j);
       if (p.z < 0 && Math.abs(p.x) < -p.z * 0.75 && Math.abs(p.y) < -p.z * 0.48) metres += 0.1;
     }
     return metres;
@@ -300,7 +307,8 @@ export function planHands(): HandsPlan {
     for (let q = s; q < end; q += 0.15) {
       const j = at(q);
       const { view, body } = facingOf(j, turnYaw(j));
-      const e = armFor({ position: h.position.clone().sub(V(...j.eye)), quaternion: h.quaternion, pose: getPose(h.pose), loose: 0 }, side, view, body).arm.elbow.clone().applyQuaternion(view.clone().invert());
+      const e = armFor({ position: h.position.clone().sub(V(...j.eye)), quaternion: h.quaternion, pose: getPose(h.pose), loose: 0 }, side, view, body).arm.elbow.clone();
+      pictured(e, j);
       if (e.z < 0 && Math.abs(e.x) < -e.z * 0.92 && Math.abs(e.y) < -e.z * 0.58) metres += 0.15;
     }
     return metres;
@@ -359,9 +367,8 @@ export function planHands(): HandsPlan {
   };
   /** Whether pick and hand are both seen as it goes in there: a half each. */
   const inPicture = (h: Hold, j: Journey): number => {
-    const away = facingOf(j, turnYaw(j)).view.invert();
     const share = [h.position, toolOnHold(h as Hold & { kind: "hook" }).position].filter((v) => {
-      const p = v.clone().sub(V(...j.eye)).applyQuaternion(away);
+      const p = pictured(v.clone().sub(V(...j.eye)), j);
       return p.z < 0 && Math.abs(p.x) < -p.z * 0.7 && Math.abs(p.y) < -p.z * 0.45;
     });
     return share.length / 2;

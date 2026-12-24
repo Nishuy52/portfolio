@@ -49,8 +49,8 @@ export interface Walk {
   handsAt(p: number): { journey: Journey; stop: StopId | null; hands: Record<Side, JourneyHand> };
 }
 
-export function walkOf(view: { width: number; height: number }, rig: SampleRig = pretendRig): Walk {
-  const { layout, scrollMax } = walkPage(view.height);
+export function walkOf(view: { width: number; height: number }, rig: SampleRig = pretendRig, page: Pick<ReturnType<typeof walkPage>, "layout" | "scrollMax"> = walkPage(view.height)): Walk {
+  const { layout, scrollMax } = page;
   const { placements } = scheduleOf(layout);
   const plan = unpackPlan(PLAN);
   return {

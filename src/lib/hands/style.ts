@@ -314,7 +314,10 @@ void main() {
   col = mix(col, uInk, clamp(ink, 0.0, 1.0) * 0.85);
 
   // Ink where the surface turns away: folds and overlaps the hull misses.
-  float rim = 1.0 - smoothstep(0.1, 0.2 + 0.1 * wob, dot(n, v));
+  float facing = dot(n, v);
+  // A line along the edge, however slowly the arm turns away there: pointing
+  // at the eye it would else be a wide smear.
+  float rim = (1.0 - smoothstep(0.1, 0.2 + 0.1 * wob, facing)) * (1.0 - smoothstep(3.0, 9.0, facing / max(fwidth(facing), 1e-5)));
   col = mix(col, uInk, rim * 0.8);
 
   gl_FragColor = vec4(col, 1.0);

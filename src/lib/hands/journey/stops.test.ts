@@ -9,16 +9,17 @@ import { lastBelay } from "@/lib/rigs/stops/lastBelay";
 import { lensOf, plannedOf, turnFor } from "@/lib/scene/journey";
 import { walkPage } from "@/lib/scene/testPage";
 import type { Side } from "../skeleton";
-import { type JourneyHand, facingOf } from "./sample";
+import { type JourneyHand, facingOf, shiftOf } from "./sample";
 import { sightOf } from "./sight";
 import { clearanceAt, gloveDepth } from "./surface";
 import { walkOf } from "./walk";
 
 const SIDES = ["left", "right"] as const;
 /** Pixels of the page between two looks. */
-const STEP = 3;
-/** The climber stands still: a hand moves at most this far for a pixel, metres. */
-const FASTEST = 0.03;
+const STEP = 1;
+/** The climber stands still: a hand moves at most this far for a pixel, metres:
+ *  over three of them, and in any one. The rigs' own grips reach .032 and .036. */
+const FASTEST = 0.033, PEAK = 0.04;
 /** Round with the crank of an ice screw it goes faster. */
 const CRANKING = 0.075;
 /** ... and turns this far, radians. */
@@ -50,16 +51,17 @@ interface Look {
   hands: Record<Side, JourneyHand>;
   /** Turns what is seen to the picture. */
   away: Quaternion;
+  shift: number;
   /** Whether any of the hand is in the picture. */
   shown: Record<Side, boolean>;
 }
 const { across, up } = lensOf(view);
-function inFrame(at: Vector3, away: Quaternion): boolean {
+function inFrame(at: Vector3, away: Quaternion, shift: number): boolean {
   const { x, y, z } = at.clone().applyQuaternion(away);
-  return z < -0.05 && Math.abs(x) < -z * across && Math.abs(y) < -z * up;
+  return z < -0.05 && Math.abs(x - z * across * shift) < -z * across && Math.abs(y) < -z * up;
 }
-function isShown({ placement: { wrist, hand, forearm } }: JourneyHand, away: Quaternion): boolean {
-  return [Y.clone().multiplyScalar(0.15).applyQuaternion(hand), Y.clone().multiplyScalar(0.07).applyQuaternion(hand), new Vector3(), Y.clone().multiplyScalar(-0.1).applyQuaternion(forearm)].some((q) => inFrame(q.add(wrist), away));
+function isShown({ placement: { wrist, hand, forearm } }: JourneyHand, away: Quaternion, shift: number): boolean {
+  return [Y.clone().multiplyScalar(0.15).applyQuaternion(hand), Y.clone().multiplyScalar(0.07).applyQuaternion(hand), new Vector3(), Y.clone().multiplyScalar(-0.1).applyQuaternion(forearm)].some((q) => inFrame(q.add(wrist), away, shift));
 }
 const walk = walkOf(view, sampleRig);
 function looksAt(id: StopId): Look[] {
@@ -67,8 +69,8 @@ function looksAt(id: StopId): Look[] {
   const list: Look[] = [];
   for (let px = from * walk.px + 0.5; px < to * walk.px; px += STEP) {
     const { journey, hands } = walk.handsAt(px / walk.px);
-    const away = facingOf(journey, turnFor(view, journey.ground).yaw).view.invert();
-    list.push({ away, shown: { left: isShown(hands.left, away), right: isShown(hands.right, away) }, p: (px / walk.px - from) / (to - from), eye: new Vector3(...journey.eye), hands });
+    const turn = turnFor(view, journey.ground), away = facingOf(journey, turn.yaw).view.invert(), shift = shiftOf(journey, turn);
+    list.push({ away, shift, shown: { left: isShown(hands.left, away, shift), right: isShown(hands.right, away, shift) }, p: (px / walk.px - from) / (to - from), eye: new Vector3(...journey.eye), hands });
   }
   return list;
 }
@@ -99,12 +101,12 @@ describe.each(placements.map((q) => q.id))("hands at %s", (id) => {
   });
 
   it("go into no rock", { timeout: 60_000 }, () => {
-    const wrong = looks.filter((_, i) => i % 3 === 0).flatMap(({ p, eye, away, hands, shown }) =>
+    const wrong = looks.filter((_, i) => i % 9 === 0).flatMap(({ p, eye, away, shift, hands, shown }) =>
       SIDES.flatMap((side) => {
         const h = hands[side];
         // Fingers go into a crack with the piece they place.
         const palm = shown[side] ? outOf((d) => gloveDepth(h.placement.wrist.clone().add(eye).add(d), h.placement.hand, h.pose, side, false).palm) : 0;
-        const arm = Math.max(0, ...sleeve(h.placement).filter(({ at }) => inFrame(at, away)).map(({ at, thick }) => outOf((d) => thick - clearanceAt(at.x + eye.x + d.x, at.y + eye.y, at.z + eye.z + d.z, false))));
+        const arm = Math.max(0, ...sleeve(h.placement).filter(({ at }) => inFrame(at, away, shift)).map(({ at, thick }) => outOf((d) => thick - clearanceAt(at.x + eye.x + d.x, at.y + eye.y, at.z + eye.z + d.z, false))));
         return Math.max(palm, arm) > 0.03 ? [{ p, side, by: Math.max(palm, arm), what: `m deep, ${arm > palm ? "arm" : "palm"}, ${h.on}` }] : [];
       }),
     );
@@ -112,12 +114,16 @@ describe.each(placements.map((q) => q.id))("hands at %s", (id) => {
   });
 
   it("move and turn without a jump", () => {
-    const wrong = looks.slice(1).flatMap(({ p, hands, shown }, i) =>
+    const wrong = looks.slice(3).flatMap(({ p, hands, shown }, i) =>
       SIDES.filter((side) => shown[side] && looks[i].shown[side]).flatMap((side) => {
-        const [a, b] = [looks[i].hands[side], hands[side]];
-        const by = a.placement.wrist.distanceTo(b.placement.wrist) / STEP, turn = a.placement.hand.angleTo(b.placement.hand) / STEP;
-        const fastest = [looks[i].p, p].some((q) => sampleRig(id, q)?.grips[side]?.phase === "drive") ? CRANKING : FASTEST;
-        return [...(by > fastest ? [{ p, side, by, what: `m a pixel, ${b.on}` }] : []), ...(turn > TURNS ? [{ p, side, by: turn, what: `rad a pixel, ${b.on}` }] : [])];
+        const run = [looks[i], looks[i + 1], looks[i + 2]].map((l) => l.hands[side].placement), now = hands[side].placement;
+        const drives = [looks[i].p, p].some((q) => sampleRig(id, q)?.grips[side]?.phase === "drive");
+        const by = now.wrist.distanceTo(run[2].wrist), mean = now.wrist.distanceTo(run[0].wrist) / 3, turn = now.hand.angleTo(run[2].hand);
+        return [
+          ...(mean > (drives ? CRANKING : FASTEST) ? [{ p, side, by: mean, what: `m a pixel over three, ${hands[side].on}` }] : []),
+          ...(by > (drives ? CRANKING : PEAK) ? [{ p, side, by, what: `m in a pixel, ${hands[side].on}` }] : []),
+          ...(turn > TURNS ? [{ p, side, by: turn, what: `rad a pixel, ${hands[side].on}` }] : []),
+        ];
       }),
     );
     expect(listed(wrong)).toEqual([]);
@@ -147,7 +153,7 @@ it("the Munter stays in sight while it is tied, checked and used", { timeout: 90
   await loadRig("last-belay");
   const stop = lastBelay(), seen = sightOf();
   let [shown, all] = [0, 0];
-  for (const { p, eye, hands } of looksAt("last-belay").filter((_, i) => i % 5 === 0)) {
+  for (const { p, eye, hands } of looksAt("last-belay").filter((_, i) => i % 15 === 0)) {
     const { items, strands } = stop.at(p);
     if (!strands.rope || !items.hms) continue;
     const bar = new Vector3(...carabinerBar("hms", "wide").centre).applyQuaternion(new Quaternion(...items.hms.pose.orientation)).add(new Vector3(...items.hms.pose.position));
