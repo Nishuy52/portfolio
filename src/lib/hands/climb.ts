@@ -186,15 +186,15 @@ export function arriveOnHold(h: ToolHold, from: RigidPose, t: number, shoulder: 
   const base = toolOnHold(h);
   const tip = tipOf(h);
   if (h.kind === "hook") {
-    // Up in front of the shoulder, in above the edge, set the pick down, then
-    // load it slowly.
+    // Up in front of the shoulder and wait there in view while the edge comes
+    // within reach, then in above it, set the pick down and load it.
     const up = shoulder.clone().add(new Vector3(0, 0.08, 0));
     up.addScaledVector(n, base.position.clone().addScaledVector(n, 0.16).sub(up).dot(n));
     const raised: RigidPose = { position: up, quaternion: base.quaternion.clone().multiply(axis(X, 14)) };
     const over = pitched(base, tip.clone().addScaledVector(Y, 0.035).addScaledVector(n, 0.03), -4);
-    if (t < 0.8) return { tool: mixPose(mixPose(from, raised, easeInOut(span(t, 0, 0.45))), over, easeInOut(span(t, 0.45, 0.8))), phase: "reach", impact: 0, load: 0 };
-    const down = easeInOut(span(t, 0.8, 0.89));
-    const pull = easeInOut(span(t, 0.89, 1));
+    if (t < 0.92) return { tool: mixPose(mixPose(from, raised, easeInOut(span(t, 0, 0.45))), over, easeInOut(span(t, 0.58, 0.92)) ** 2), phase: "reach", impact: 0, load: 0 };
+    const down = easeInOut(span(t, 0.92, 0.965));
+    const pull = easeInOut(span(t, 0.96, 1));
     const lift = 0.035 * (1 - down) + 0.004 * (1 - pull) * down;
     const tool = pitched(base, tip.clone().addScaledVector(Y, lift).addScaledVector(n, 0.03 * (1 - down)), -4 * (1 - down) + 5 * down * (1 - pull));
     return { tool, phase: down < 1 ? "place" : "pull", impact: 0, load: pull };
