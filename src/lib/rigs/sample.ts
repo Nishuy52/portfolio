@@ -18,14 +18,17 @@ export const BAKED: Partial<Record<StopId, () => Promise<File>>> = {
   "simul-glacier": () => import("./baked/simul-glacier"),
   "ridge-placement-1": () => import("./baked/ridge-placement-1"),
   "ridge-placement-2": () => import("./baked/ridge-placement-2"),
-  "p1-belay": () => import("./baked/p1-belay"),
   "p2-belay": () => import("./baked/p2-belay"),
-  "p4-belay": () => import("./baked/p4-belay"),
   "p1-protection": () => import("./baked/p1-protection"),
+  "p1-protection-2": () => import("./baked/p1-protection-2"),
   "p2-protection": () => import("./baked/p2-protection"),
   "p3-protection": () => import("./baked/p3-protection"),
+  "p3-protection-2": () => import("./baked/p3-protection-2"),
   "p4-protection": () => import("./baked/p4-protection"),
+  "p4-protection-2": () => import("./baked/p4-protection-2"),
   "p5-protection": () => import("./baked/p5-protection"),
+  "p5-protection-2": () => import("./baked/p5-protection-2"),
+  "p5-protection-3": () => import("./baked/p5-protection-3"),
 };
 
 async function inflate(text: string): Promise<Uint8Array> {

@@ -33,6 +33,16 @@ function bestNut(v: number): { size: string; v: number } {
 /** The page is short there for a long screw: it is in by this many turns when the view comes to it. */
 const BITTEN = 8;
 
+function tricamAt(id: WallSiteId, size: string): Placed {
+  const f = wallFeatures(getFace(), id)[0] as CrackFeature;
+  const p = f.pocket?.position ?? f.position;
+  return placeTricam("tricam", size, p[1], f.position[2] - p[2]);
+}
+function screwAt(id: WallSiteId, quiet?: number): Placed {
+  const { u, v } = WALL_SITES[id];
+  return placeScrew("screw", iceNear(u + 0.08, v, 0.2, [], quiet)!, BITTEN);
+}
+
 export const PIECES: Partial<Record<WallSiteId, { piece: () => Placed; draw: DrawKind }>> = {
   "p1-protection": {
     piece: () => {
@@ -41,30 +51,23 @@ export const PIECES: Partial<Record<WallSiteId, { piece: () => Placed; draw: Dra
     },
     draw: "sport",
   },
-  "p2-protection": { piece: () => placeCam("cam", "cam-51", 7.15), draw: "alpine" },
-  "p3-protection": {
+  "p1-protection-2": { piece: () => placeCam("cam", "cam-24", WALL_SITES["p1-protection-2"].v), draw: "sport" },
+  "p2-protection": { piece: () => placeCam("cam", "cam-67", WALL_SITES["p2-protection"].v), draw: "alpine" },
+  "p3-protection": { piece: () => tricamAt("p3-protection", "tricam-2"), draw: "alpine" },
+  "p3-protection-2": {
     piece: () => {
-      const f = wallFeatures(getFace(), "p3-protection")[0] as CrackFeature;
+      const f = wallFeatures(getFace(), "p3-protection-2")[0] as CrackFeature;
       const v = f.constriction ? f.constriction.position[1] : f.position[1];
-      return placeHex("hex", "hex-6", seatAt(v + 0.03, 0.0466, 0.05));
+      return placeHex("hex", "hex-7", seatAt(v + 0.03, 0.0525, 0.05));
     },
     draw: "sport",
   },
-  "p4-protection": {
-    piece: () => {
-      const f = wallFeatures(getFace(), "p4-protection")[0] as CrackFeature;
-      const p = f.pocket?.position ?? f.position;
-      return placeTricam("tricam", "tricam-1.5", p[1], f.position[2] - p[2]);
-    },
-    draw: "alpine",
-  },
-  "p5-protection": {
-    piece: () => {
-      const { u, v } = WALL_SITES["p5-protection"];
-      return placeScrew("screw", iceNear(u + 0.08, v, 0.2)!, BITTEN);
-    },
-    draw: "twisted",
-  },
+  "p4-protection": { piece: () => tricamAt("p4-protection", "tricam-1.5"), draw: "alpine" },
+  // In the thin smear a short one has to do.
+  "p4-protection-2": { piece: () => screwAt("p4-protection-2", 0), draw: "twisted" },
+  "p5-protection": { piece: () => screwAt("p5-protection"), draw: "twisted" },
+  "p5-protection-2": { piece: () => screwAt("p5-protection-2"), draw: "twisted" },
+  "p5-protection-3": { piece: () => screwAt("p5-protection-3"), draw: "twisted" },
 };
 
 const timed = (place: number) => phasesOf([["bring", 2.5], ["place", place], ["fetch", 2.3], ["hook", 2.2], ["rope", 7.6]]).at;
@@ -76,7 +79,7 @@ export function protection(id: WallSiteId): Stop {
   const { piece: make, draw } = PIECES[id]!;
   const piece = make();
   // A screw takes the longest to go in, and is in the ice before the hand comes to it.
-  const screwed = id === "p5-protection";
+  const screwed = WALL_SITES[id].suits[0] === "ice-screw";
   const phases = timed(screwed ? 16.8 : 7);
   const { eye } = eyeAt(id);
   const upper = eye[2] < -20;

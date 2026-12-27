@@ -357,26 +357,26 @@
 }
 
 :global(html[data-journey="walk"]) .segment:global(#p1) {
-  margin-top: 616svh;
+  margin-top: 539svh;
 }
 
-/* A card at the anchor comes after the whole pitch, with a piece and the
-   belay; the one half-way up the next only after its first piece (lengths in
+/* Between two cards there is a piece to place, before P2 the belay; each card
+   comes up beside the piece placed on the other side (lengths in
    lib/scene/journey.ts). */
 :global(html[data-journey="walk"]) .segment:global(#p2) {
-  margin-top: 317svh;
+  margin-top: 262svh;
 }
 
 :global(html[data-journey="walk"]) .segment:is(:global(#p3), :global(#p5)) {
-  margin-top: 152svh;
+  margin-top: 214svh;
 }
 
 :global(html[data-journey="walk"]) .segment:global(#p4) {
-  margin-top: 403svh;
+  margin-top: 226svh;
 }
 
 :global(html[data-journey="walk"]) .segment:global(#on-lead) {
-  margin-top: 229svh;
+  margin-top: 313svh;
 }
 
 :global(html[data-journey="walk"]) .segment.glacier {
@@ -497,6 +497,11 @@
 /* Read at a stop, while a piece is placed beside it: longer. */
 :global(html[data-journey="walk"]) .lead .leadItem[data-stop] {
   height: 150svh;
+}
+
+/* The first has a block to sling. */
+:global(html[data-journey="walk"]) .lead .leadItem[data-stop]:first-child {
+  height: 177svh;
 }
 
 :global(html[data-journey="walk"]) .wayCard {

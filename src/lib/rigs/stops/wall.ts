@@ -169,13 +169,13 @@ export interface IceSpot {
   proud: number;
 }
 /** The best place for a screw near (u, v): thick, sound, and flat enough for the hanger to turn down onto. */
-export function iceNear(u0: number, v0: number, reach: number, away: readonly IceSpot[] = []): IceSpot | null {
+export function iceNear(u0: number, v0: number, reach: number, away: readonly IceSpot[] = [], quiet = 0.6): IceSpot | null {
   const face = getFace();
   let best: (IceSpot & { worth: number }) | null = null;
   for (let u = u0 - reach; u <= u0 + reach + 1e-9; u += 0.03)
     for (let v = v0 - reach; v <= v0 + reach + 1e-9; v += 0.03) {
       const thickness = face.iceThicknessAt(u, v);
-      if (thickness < 0.12 || face.ice.quietAt(u, v) < 0.6) continue;
+      if (thickness < 0.12 || face.ice.quietAt(u, v) < quiet) continue;
       if (away.some((a) => Math.hypot(a.u - u, a.v - v) < 0.3)) continue;
       const at = face.pointAt(u, v);
       // Square to the ice as a whole, not to each ripple.

@@ -10,7 +10,7 @@ import { STOPS } from "./stops";
 
 /**
  * Writes the baked stops: `BAKE_RIGS=1 npx vitest run src/lib/rigs/bake.test.ts`,
- * or `BAKE_RIGS=p1-belay,last-belay` for some of them. Without it, checks that
+ * or `BAKE_RIGS=p2-belay,last-belay` for some of them. Without it, checks that
  * what is stored is what the generators and the site's rock give today.
  */
 vi.setConfig({ testTimeout: 600_000 });
