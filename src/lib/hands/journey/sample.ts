@@ -357,8 +357,46 @@ const ON_SLEEVE = handFacing(V(-0.75, 0.1, -0.65), V(-0.45, 0.85, -0.3));
 const TYING = ["clip", "reach", "loop", "turn", "clipLoop"];
 const MUNTER = [...TYING, "dress", "lock", "flip", "flipBack", "ready", "takeIn"];
 
-function heldAt(id: StopId, grip: GripPoint, side: Side, { body }: Now): GripTarget {
+/** A hand with its fingers `up` over level and `across` to the right of
+ *  straight ahead, degrees, rolled about them from the palm towards `facing`. */
+function lying(facing: Vector3, up: number, across: number, roll: number): Quaternion {
+  const [u, a, r] = [up, across, roll].map((v) => (v * Math.PI) / 180);
+  const fingers = V(Math.cos(u) * Math.sin(a), Math.sin(u), -Math.cos(u) * Math.cos(a));
+  return about(fingers, r).multiply(handFacing(facing, fingers));
+}
+
+/** Where the rig's own way of holding would put the hand between the eye and
+ *  the work: how it lies instead, in the frame of the shoulders, and how far
+ *  off the grip it takes hold, over a part of the stop. */
+interface Hold {
+  lies?: Quaternion;
+  /** ... or how it turns from the way the rig has it, in its own frame. */
+  turns?: Quaternion;
+  off: Vector3;
+  elbow: Vector3;
+  /** Shares of the stop: from, all of it, still all, until. */
+  over: readonly [number, number, number, number];
+}
+const HOLDS: Partial<Record<StopId, Partial<Record<Side, Hold>>>> = {
+  // The first cam is over the eye, its stem towards it: the hand under the stem, palm up.
+  "p2-belay": { right: { turns: about(Y, (210 * Math.PI) / 180), off: V(0, -0.015, 0), elbow: UNDER, over: [-1, 0, 0.1, 0.145] } },
+  // The knot forms between the two: the left has both strands above it, from
+  // the left, and the right feeds it from below.
+  "last-belay": {
+    left: { lies: lying(X, 27, 35, -70), off: V(-0.025, 0.07, 0.03), elbow: V(0.9, -0.4, 0), over: [0.2, 0.3, 0.51, 0.55] },
+    right: { lies: lying(V(-1, 0, 0), 50, -35, 20), off: V(0.004, -0.035, 0.01), elbow: V(0.5, -0.9, 0.08), over: [0.2, 0.3, 0.47, 0.505] },
+  },
+};
+/** How far it is held so at `p`, 0..1. */
+const holdBy = ({ over: [a, b, c, d] }: Hold, p: number) => (p <= b ? ease(p, a, b) : 1 - ease(p, c, d));
+
+function heldAt(id: StopId, grip: GripPoint, side: Side, p: number, { body }: Now): GripTarget {
   const target = fromGripPoint(grip, { side });
+  const hold = HOLDS[id]?.[side];
+  if (hold) {
+    const by = holdBy(hold, p);
+    if (by > 0) return { ...target, position: target.position.addScaledVector(hold.off.clone().applyQuaternion(body), by), quaternion: target.quaternion.slerp(hold.lies ? body.clone().multiply(hold.lies) : target.quaternion.clone().multiply(hold.turns!), by) };
+  }
   if (id !== "last-belay" || !MUNTER.includes(grip.phase) || (side === "right" && TYING.includes(grip.phase))) return target;
   const locks = side === "right" && grip.phase === "lock";
   return { ...target, quaternion: body.clone().multiply(mirrored(locks ? ON_SLEEVE : ON_STRAND, side)), pose: locks ? "sleeveTwist" : "slingPinch" };
@@ -367,7 +405,7 @@ function heldAt(id: StopId, grip: GripPoint, side: Side, { body }: Now): GripTar
 function gripAt(rig: SampleRig, id: StopId, side: Side, p: number, now: Now): Pick<Held, "position" | "quaternion" | "pose"> | null {
   const grip = rig(id, p).grips[side];
   if (!grip) return null;
-  const target = heldAt(id, grip, side, now);
+  const target = heldAt(id, grip, side, p, now);
   // The rig names a pose for each phase, and turns the hand quickly: the
   // fingers and the wrist go from one to the next over a little of the stop.
   let pose = getPose(target.pose);
@@ -375,7 +413,7 @@ function gripAt(rig: SampleRig, id: StopId, side: Side, p: number, now: Now): Pi
     for (const q of [p - k * FINGERS, p + k * FINGERS]) {
       const near = rig(id, clamp01(q)).grips[side];
       if (!near) continue;
-      pose = blendPoses(pose, getPose(heldAt(id, near, side, now).pose), q < p ? 1 / (2 * k) : 1 / (2 * k + 1));
+      pose = blendPoses(pose, getPose(heldAt(id, near, side, q, now).pose), q < p ? 1 / (2 * k) : 1 / (2 * k + 1));
     }
   // At fixed places, those at the ends coming in and going out by weight.
   const around: Quaternion[] = [], weights: number[] = [];
@@ -383,7 +421,7 @@ function gripAt(rig: SampleRig, id: StopId, side: Side, p: number, now: Now): Pi
   for (let k = Math.ceil(middle - SPREAD); k <= middle + SPREAD; k++) {
     const near = rig(id, clamp01(k * wrist)).grips[side];
     if (!near) continue;
-    around.push(heldAt(id, near, side, now).quaternion);
+    around.push(heldAt(id, near, side, clamp01(k * wrist), now).quaternion);
     weights.push(Math.min(1, SPREAD - Math.abs(k - middle)));
   }
   return { position: target.position.sub(now.eye), quaternion: around.length ? meanTurn(around, weights) : target.quaternion, pose };
@@ -420,7 +458,8 @@ function atGear(m: Moment, plan: HandsPlan, s: number, now: Now): { grip: Pick<H
   const spans = spansOf(m.rig, stop.id)?.[side];
   if (!spans?.length) return null;
   const p = clamp01(m.progress(stop.id, stop.at));
-  const elbow = ELBOWS[stop.id]?.[side];
+  const hold = HOLDS[stop.id]?.[side];
+  const elbow = hold && holdBy(hold, p) > 0 ? (ELBOWS[stop.id]?.[side] ?? JOURNEY_ARM.pole).clone().lerp(hold.elbow, holdBy(hold, p)) : ELBOWS[stop.id]?.[side];
   const [far, near] = TO_GEAR[side];
   // Before, during and after, by the way and by the stop.
   const before = p <= 0 ? ease(stop.at - s, far, near) : 1;

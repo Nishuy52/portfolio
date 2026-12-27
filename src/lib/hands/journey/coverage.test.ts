@@ -104,3 +104,15 @@ it("a piece can be seen while it is placed, and all of it once the hand has left
   expect(count).toBeGreaterThan(8);
   expect(wrong).toEqual([]);
 });
+
+it("the knot of the last belay is seen while it is tied", { timeout: 120_000 }, () => {
+  const seen = sightOf(), { from, to } = placements.find((q) => q.id === "last-belay")!, stop = STOPS["last-belay"]!(), free: number[] = [];
+  for (let p = 0; p < 1; p += 0.005) {
+    if (!["tie", "tension"].includes(sampleRig("last-belay", p).grips.left?.phase ?? "")) continue;
+    const { journey, hands } = walk.handsAt(from + (to - from) * p), eye = new Vector3(...journey.eye);
+    const knot = Object.entries(stop.at(p).strands).flatMap(([name, s]) => (name.startsWith("knot") && s ? s.points.filter((_, i) => i % 4 === 0).map((q) => new Vector3(...q).sub(eye)) : []));
+    free.push(seen(hands, knot).filter(Boolean).length / knot.length);
+  }
+  expect(free.length).toBeGreaterThan(15);
+  expect(free.filter((f) => f >= 0.6).length / free.length, free.map((f) => f.toFixed(2)).join(" ")).toBeGreaterThan(0.8);
+});
