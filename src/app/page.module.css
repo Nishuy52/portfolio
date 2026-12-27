@@ -474,9 +474,9 @@
   margin: 0;
 }
 
-/* The climber goes on from the first runner before the first card. */
+/* The climber goes on from the first runner before the first stop. */
 :global(html[data-journey="walk"]) .lead {
-  margin-top: 45svh;
+  margin-top: 15svh;
 }
 
 :global(html[data-journey="walk"]) .alsoBuilt .alsoItem,
@@ -499,9 +499,9 @@
   height: 150svh;
 }
 
-/* The first has a block to sling. */
+/* The first has a block to sling, and its card is read after that. */
 :global(html[data-journey="walk"]) .lead .leadItem[data-stop]:first-child {
-  height: 184svh;
+  height: 244svh;
 }
 
 :global(html[data-journey="walk"]) .wayCard {
@@ -522,7 +522,7 @@
 :global(html[data-journey="walk"]) .segment:global(#still-climbing) {
   /* The last belay, and up at the summit. Then the card stays while the
      view pulls out, which takes most of the height. */
-  margin-top: 350svh;
+  margin-top: 320svh;
   height: 660svh;
 }
 

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { loadRig, sampleRig } from "@/lib/rigs/sample";
 import { FACE_PITCHES, WALL_BREAK, faceTerrainAt } from "./face";
 import { CLIMBER_HEIGHT } from "./climberModel";
 import { FIGURE_LIMBS, climbPose, walkPose } from "./figure";
@@ -6,7 +7,7 @@ import { CREVASSES, GLACIER_WAY, clearOf } from "./glacier";
 import { CHUNK_HEIGHT } from "./faceMesh";
 import { groundInView, shows } from "./inView";
 import { PARTS, middleOfChunk } from "./jobs";
-import { type CameraPose, STAGE_SCALE, STEPS_LAYOUT, cameraPoseAt, clearForWork, figureAlpha, iconScale, itemPlacementAt, journeyAt, lensShift, progressionAt, scheduleOf, standOf, stepOf } from "./journey";
+import { type CameraPose, LATE_CARD, STAGE_SCALE, STEPS_LAYOUT, cameraPoseAt, clearForWork, figureAlpha, iconScale, itemPlacementAt, journeyAt, lensShift, progressionAt, scheduleOf, standOf, stepOf } from "./journey";
 import { SCRAMBLE, wayHeightAt } from "./massif";
 import { SECOND_PATH, SECOND_WAY, ridgePlan } from "./placements";
 import { SEGMENT_IDS } from "./route";
@@ -171,7 +172,7 @@ describe("the cards that are walked past", () => {
   const s = scheduleOf(layout);
   const width = 480;
   const stands = (["glacier", "ridge"] as const).flatMap((group) => {
-    const times = group === "glacier" ? s.items : s.leads;
+    const times = group === "glacier" ? s.items : s.reads;
     return times.map((time, i) => ({ group, i, time, stand: standOf(group, i, times.length) }));
   });
   const at = (p: number, q: (typeof stands)[number]) => itemPlacementAt(journeyAt(p, layout), q.group, q.stand, VIEW, width);
@@ -221,6 +222,39 @@ describe("the cards that are walked past", () => {
       else expect(edges[1]).toBeLessThanOrEqual(left + 1e-6);
       expect(right - left).toBeGreaterThan(0.45);
     }
+  });
+});
+
+describe.each([{ width: 1254, height: 792 }, { width: 1614, height: 1030 }])("the card at the slung block, at $width x $height", (view) => {
+  const { layout } = walkPage(view.height);
+  const s = scheduleOf(layout);
+  const { from, to } = s.placements.find((q) => q.id === LATE_CARD.stop)!;
+  const stand = standOf("ridge", 0, s.leads.length);
+  const at = (p: number) => itemPlacementAt(journeyAt(p, layout), "ridge", stand, view, 480);
+  const STEP = layout.screen / 200;
+
+  it("is not in the picture until the hitch is drawn tight", async () => {
+    await loadRig(LATE_CARD.stop);
+    let tight = 0;
+    for (let k = 0; k <= 1000; k++) {
+      const { left, right } = sampleRig(LATE_CARD.stop, k / 1000).grips;
+      if ([left, right].some((g) => g?.phase === "pass" || g?.phase === "girth" || g?.phase === "cinch")) tight = k / 1000;
+    }
+    expect(tight).toBeGreaterThan(0.5);
+    expect(LATE_CARD.comes[0]).toBeGreaterThanOrEqual(tight);
+    for (let p = from - layout.screen; p <= from + (to - from) * tight; p += STEP) expect(at(p).opacity, `at ${(p - from) / (to - from)}`).toBe(0);
+  });
+
+  it("then comes without a jump, and can be read for 0.8 screens", () => {
+    let read = 0, was = at(from);
+    for (let p = from; p < s.leads[1][0]; p += STEP) {
+      const now = at(p);
+      if (now.opacity > 0.99 && now.scale > 0.8 && now.scale < 1.25) read += STEP;
+      expect(Math.abs(now.opacity - was.opacity)).toBeLessThan(0.15);
+      if (was.opacity > 0) expect(Math.hypot(now.x - was.x, now.y - was.y) / view.width).toBeLessThan(0.02);
+      was = now;
+    }
+    expect(read / layout.screen).toBeGreaterThanOrEqual(0.8);
   });
 });
 
