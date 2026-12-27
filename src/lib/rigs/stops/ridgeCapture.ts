@@ -1,7 +1,7 @@
 /** The ridge is gained: a sling cinched round the waisted boulder, the progress capture on it, and the rope drawn through along the crest. */
 
 import { CINCH_PULLEY_PHASES, cinchPulleyPlacement, type CinchPulleyPhase } from "@/lib/gear/cinchPulley";
-import { easeInOut, quatAxisAngle, quatFromBasis, quatRotate, smoothstep, vAdd, vCross, vDist, vNorm, vScale, vSub } from "@/lib/gear/math";
+import { easeInOut, lerp, quatAxisAngle, quatFromBasis, quatRotate, smoothstep, vAdd, vCross, vDist, vNorm, vScale, vSub } from "@/lib/gear/math";
 import { sewnOverlap } from "@/lib/gear/sling";
 import { grip } from "@/lib/gear/timeline";
 import { swingTowards } from "@/lib/gear/ridgeRope";
@@ -24,8 +24,8 @@ const { at: phases, table } = phasesOf<Exclude<CinchPulleyPhase, "open" | "rope"
 const PULLS = 0.12;
 /** Which way it pulls: down, this much towards the second, and this much out from the rock. */
 const TOWARDS = 0.3, OUT = 0.3;
-/** As long as the hand is on it, it is pulled this much of that at least: limp, the strand is too near the boulder to get a glove round. */
-const LIGHT = 0.3;
+/** What there is of that pull when the hand takes hold, and when it lets go: limp, the strand is too near the boulder to get a glove round. */
+const TAKEN = 0.36, LET = 0.2;
 /** Points of the pulley's rope before the wheel, and the second's strand put in their place: spacing, metres, and how flat it falls away below the hand. */
 const BEFORE = 40, STEPS = Array.from({ length: 80 }, () => 0.01), FALLS = { bend: 0.035, heavy: 0.3 };
 
@@ -76,7 +76,7 @@ export function ridgeCapture(): Stop {
   const at = (progress: number): Moment => {
     const on = phases(progress);
     // It hangs limp but for the hand that pulls on the second's strand, to see that it holds, and lets it back down.
-    const pull = LIGHT * easeInOut(on("release")) * (1 - easeInOut(on("run") / 0.3)) + (1 - LIGHT) * easeInOut(on("draw") / 0.35) * (1 - easeInOut((on("draw") - 0.6) / 0.4));
+    const pull = lerp(lerp(TAKEN * easeInOut(on("release")), 1, easeInOut(on("draw") / 0.35)), LET, easeInOut((on("draw") - 0.6) / 0.4)) * (1 - easeInOut(on("run") / 0.3));
     const f = cinchPulleyPlacement(along(CINCH_PULLEY_PHASES, onTheRope(on, on("cinch") >= 1)), { boulder: shape, line, tug: { way: tugged, by: pull }, fitted: true, ground });
     const { sling, pulley } = f.state;
     const sewn = sewnOf(sling);
