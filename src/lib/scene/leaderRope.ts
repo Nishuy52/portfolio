@@ -144,6 +144,10 @@ function down(from: Vec3, rigs: readonly Through[], to: Vec3, seen: Seen, span: 
   return runs;
 }
 
+/** The rope is down on the snow this far behind the knot, and lies over the
+ *  lip once that is this far on from it, metres. */
+const TRAILS = 0.9, JUST_OVER = 0.3;
+
 /** From the foot of the upper wall back over the glacier. */
 const OVER_ICE = { from: SCRAMBLE.to - 0.6, to: SCRAMBLE.to - 8 } as const;
 
@@ -210,14 +214,17 @@ export function leaderRope(journey: Pick<Journey, "eye" | "heading" | "leaning" 
       return [...down(knot, near, ice[0], seen, wall(true)), seen(ice, 0.3) ? ice : []];
     }
     case "glacier": {
-      const from = Math.max(2.6, journey.along - 1.6);
-      const to = Math.max(2.4, from - 8);
+      // Coming over the lip it runs from the knot back down, never ahead.
+      const behind = -knot[2] - TRAILS;
+      if (behind < JUST_OVER) return down(knot, near, BELAY.guideHand, seen, wall(false));
+      const from = Math.min(behind, Math.max(2.6, journey.along - 1.6));
+      const to = Math.min(from - 0.1, Math.max(2.4, from - 8));
       const line = Array.from({ length: 9 }, (_, i): Vec3 => {
         const d = lerp(from, to, i / 8);
         return [GLACIER_WAY.x(d), snowAt(GLACIER_WAY.x(d), d), -d];
       });
       const { ropeIn, ropeOut } = rigs[0] ?? {};
-      const lip = to === 2.4 && ropeIn && ropeOut;
+      const lip = to <= 2.4 && ropeIn && ropeOut;
       if (!seen(lip ? [knot, ...line, [...ropeOut]] : [knot, ...line], 0.5)) return [];
       const track = onTrack(from, to);
       const [mx, my, mz] = lerp3(knot, track[0], 0.5);
