@@ -499,7 +499,7 @@ function limpOver(horn: Horn, angle: number, block: Block, sling: number, tail: 
         }
         const f = clamp((x - s[lo]) / (s[hi] - s[lo] || 1)), up = mix(wide[lo], wide[hi], f), end = way.at(d);
         const run = vSub(points[hi], points[lo]);
-        return { p: smooth(points, lo, f), out: mix(vNorm(vCross(up, run)), end.out, done), up: mix(up, UP, done) };
+        return { p: block.clear(smooth(points, lo, f), 0.002 * (1 - done)), out: mix(vNorm(vCross(up, run)), end.out, done), up: mix(up, UP, done) };
       };
       return { way: { ...way, at }, fists: { right, left } };
     },
@@ -529,8 +529,18 @@ function laying(horn: Horn, angle: number, block: Block, sling: number, tail: Ta
   if (pass < 1) {
     const { pass: over, from, to } = limpOver(horn, angle, block, sling, tail, fine, loosest, climber, ground), { way, fists } = over(pass);
     let first = from;
-    for (let i = 0; i < 5; i++) first += (lay(way, first, to, fine).length - 2 * sling) / 2;
-    return { laid: lay(way, first, to, fine), hands: { right: fists.right.at, left: fists.left.at, thumbs: { right: fists.right.thumb, left: fists.left.thumb }, through: false }, open };
+    // Neither strand of it goes through a corner.
+    const lift = -0.0006 * smoothstep(0.86, 1, pass);
+    const lain = (): Laid => {
+      const laid = lay(way, first, to, fine), points = laid.points.map((p) => block.clear(p, lift));
+      return { ...laid, points, length: lengths([...points, points[0]]).at(-1)! };
+    };
+    let laid = lain();
+    for (let i = 0; i < 6; i++) {
+      first += (laid.length - 2 * sling) / 2;
+      laid = lain();
+    }
+    return { laid, hands: { right: way.at(first + fists.right.held).p, left: way.at(from + fists.left.held).p, thumbs: { right: fists.right.thumb, left: fists.left.thumb }, through: false }, open };
   }
   const { way, to } = tailEnd(block, sling, open, fine, tail);
   const laid = lay(way, -EYE.past, to, fine), through = to > way.loop + OUT;

@@ -10,7 +10,7 @@
  * Frame of the hitch, as in cinchPulley: origin at the sling line, +Y up.
  */
 
-import { clamp, lerp, smoothstep, vAdd, vCross, vDot, vLen, vLerp, vNorm, vScale, vSub } from "./math";
+import { clamp, lerp, smoothstep, vAdd, vCross, vDist, vDot, vLen, vLerp, vNorm, vScale, vSub } from "./math";
 import { lengths, pointsAt } from "./taut";
 import type { Vec3 } from "./types";
 
@@ -51,7 +51,7 @@ export interface Over {
 
 export const NODES = 91;
 /** Moments worked out, and steps of the chain from one to the next. */
-const KEYS = 260, STEPS = 8, TURNS = 26;
+const KEYS = 260, STEPS = 8, TURNS = 40;
 /** Half of what goes through a fist. */
 const FIST = 0.03;
 /** How far from its end each fist has it when it is all let out. */
@@ -81,18 +81,20 @@ export function fistsOver({ climber: { eye, forward }, length, goal, half, deep,
   const near = vDot(eye, forward), side = vDot(eye, across);
   const total = lengths(goal).at(-1)!, end = (d: number) => pointsAt(goal, [d / total])[0];
   const middle = length / 2, wide = half + 0.03;
-  /** Of the middle of the sling, how far off each fist is. */
-  const off = through([[0, 0.34 * middle], [0.14, 0.4 * middle], [0.36, wide + 0.03], [0.46, wide + 0.05], [0.72, middle - HELD], [1, middle - HELD]]);
   const last = { right: end(HELD), left: end(total - HELD) };
   const hand = (s: 1 | -1) => {
     const goalAt = s > 0 ? last.right : last.left, f = vDot(goalAt, forward), r = vDot(goalAt, across);
+    // The top is narrower than the rest: the arm that has further to go stays closer in there, and the other leads.
+    const far = s * side < -0.1, over = (far ? 0.1 : 0.55) * deep, beside = far ? 0.8 * half + 0.05 : wide;
     // Up beside the block, over its top, down past its sides, and in to the hitch.
-    const ahead = through([[0, near + 0.1], [0.2, -0.85 * deep], [0.4, -0.04], [0.5, -0.06], [0.68, -0.45 * deep], [0.86, lerp(-deep, f, 0.45)], [1, f]]);
-    const aside = through([[0, side + s * 0.13], [0.2, s * (half + 0.09)], [0.4, s * wide], [0.5, s * (wide + 0.01)], [0.64, s * (half + 0.065)], [0.86, lerp(s * (half + 0.03), r, 0.5)], [1, r]]);
-    const high = through([[0, eye[1] - 0.6], [0.2, 0.62 * top], [0.38, top + 0.055], [0.48, top + 0.02], [0.68, 0.06], [0.86, 0.02], [1, goalAt[1]]]);
+    const ahead = through([[0, near + 0.1], [0.2, -0.85 * deep], [0.4, over - 0.05], [0.5, over], [0.6, over - (far ? 0.4 : 0.2) * deep], [0.74, -0.5 * deep], [0.86, lerp(-deep, f, 0.45)], [1, f]]);
+    const aside = through([[0, side + s * 0.13], [0.2, s * (half + 0.09)], [0.4, s * beside], [0.5, s * beside], [0.6, s * (half + (far ? 0.035 : 0.055))], [0.74, s * (half + (far ? 0.01 : 0.05))], [0.86, lerp(s * (half + 0.03), r, 0.5)], [1, r]]);
+    const high = through([[0, eye[1] - 0.6], [0.2, 0.62 * top], [0.38, top + 0.055], [0.5, top + 0.01], [0.6, 0.55 * top], [0.74, 0.04], [0.86, 0.02], [1, goalAt[1]]]);
     return (t: number): Vec3 => vAdd(vAdd(vScale(forward, ahead(t)), vScale(across, aside(t))), vScale(UP, high(t)));
   };
   const [right, left] = [hand(1), hand(-1)];
+  /** How far from the middle of the sling each fist has it: near it to begin with, drawn straight between them for the lift, and let out once it is over. */
+  const off = (t: number) => lerp(lerp(0.34 * middle, vDist(right(t), left(t)) / 2 + 0.006, smoothstep(0, 0.24, t)), middle - HELD, smoothstep(0.5, 0.78, t));
   return (t: number): { right: Fist; left: Fist } => {
     const o = off(t), late = smoothstep(0.7, 0.95, t);
     // From one hand to the other through the fists, their ends hanging below; past the block, on round it; at the hitch as the ends lie there.
@@ -137,11 +139,12 @@ export function slingOver(site: OverSite): (t: number) => Over {
     // Heavily damped: it follows the hands and falls, and never swings on.
     p = p.map((q, i) => {
       const v = vScale(vSub(q, was[i]), 0.8), l = vLen(v);
-      return vAdd(vAdd(q, l > 0.012 ? vScale(v, 0.012 / l) : v), [0, -0.0011, 0]);
+      return vAdd(vAdd(q, l > 0.012 ? vScale(v, 0.012 / l) : v), [0, -0.0004, 0]);
     });
     was = before;
     for (let k = 0; k < TURNS; k++) {
-      hold(p, t);
+      // It cannot stretch: reaching for more than there is, a hand is held back by it.
+      if (k < TURNS - 8) hold(p, t);
       const link = (i: number) => {
         const d = vSub(p[i + 1], p[i]), l = vLen(d) || 1e-9, e = vScale(d, (0.5 * (l - step)) / l);
         p[i] = vAdd(p[i], e);
