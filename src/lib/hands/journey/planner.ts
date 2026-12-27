@@ -19,7 +19,7 @@ import { walkPage } from "@/lib/scene/testPage";
 import type { StopId } from "@/lib/rigs/contract";
 import { toolOnHold } from "../climb";
 import { handFacing } from "../grips";
-import { MAX_WRIST_BEND, wristForGrip } from "../ik";
+import { wristForGrip } from "../ik";
 import { type PoseName, getPose } from "../poses";
 import type { Side } from "../skeleton";
 import { handOnTool } from "../tool";
@@ -246,6 +246,8 @@ const SWING_PX = { long: 148 } as const;
 const FOOT = 1.6;
 /** An arm nearer the eye than this hides the climb. */
 const IN_THE_WAY = 0.3;
+/** How far the arm may turn a hand from the way it lies on a hold, radians. */
+const OFF_HOLD = 0.14;
 /** A plan keeps each hand still this far either side of a stop: as long as
  *  it is on its way to the gear or back, and a little more. */
 const CLEAR: Record<Side, number> = { left: STOP_REACH + 0.02, right: 0.105 };
@@ -296,7 +298,8 @@ export function planHands(): HandsPlan {
     const inBody = position.clone().applyQuaternion(body.clone().invert());
     if (inBody.x * signOf(side) < -0.06) return "crossed";
     if (inBody.z > 0.05) return "behind";
-    if (h.kind === "hand" && V(0, 1, 0).applyQuaternion(p.hand).angleTo(p.arm.wrist.clone().sub(p.arm.elbow)) > MAX_WRIST_BEND) return "wrist";
+    // Nor where the arm has to turn the hand off its hold to reach it, or bends it far.
+    if (h.kind === "hand" && p.hand.angleTo(h.quaternion) > OFF_HOLD) return "wrist";
     if (armNearEye(p, view) < IN_THE_WAY) return "in the way";
     if (forearmDepth(p, j.eye) > 0.012) return "forearm in rock";
     // Once in a while, how it lies as the arm turns it: the costly part.

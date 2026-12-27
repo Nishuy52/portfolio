@@ -52,6 +52,10 @@ export interface ArmSpec {
   /** 0..1: how far the hand turns about its grip where the wrist would pass
    *  its limit. Else the forearm leaves the elbow. */
   yields?: number;
+  /** Solved as a person's arm: the elbow and the shoulder go where hand and
+   *  wrist are easiest, and the hand turns about its grip rather than pass a
+   *  limit. How far the shoulder may come up for that, metres. */
+  natural?: { lift: number; /** How firmly the elbow keeps to its pole: 1 usual. */ firm?: number; /** 0..1: how freely the hand turns about what it holds, to be near straight on the forearm. */ free?: number };
 }
 
 export const DEFAULT_ARM: ArmSpec = {
@@ -124,11 +128,40 @@ export function wristForGrip(target: Pick<GripTarget, "position" | "quaternion">
 }
 
 const DEG = Math.PI / 180;
+/** What an arm can do, degrees: towards the palm or back, towards the thumb
+ *  or the little finger, and the forearm turned either way. */
+export const ARM_LIMITS = { flex: 60, thumb: 20, little: 30, roll: 80 } as const;
 /** Hardest bend at the wrist, a little inside its joint limits. */
 export const MAX_WRIST_BEND = Math.max(-JOINT_LIMITS.wrist.flex[0], JOINT_LIMITS.wrist.flex[1]) * DEG * 0.9;
 /** Beyond this the hand itself starts to give, turning about its grip. */
 const EASY_WRIST_BEND = 48 * DEG;
 const MAX_HAND_GIVE = 24 * DEG;
+
+/** How an arm stands, in degrees, whichever side it is. */
+export interface ArmAngles {
+  /** At the wrist: towards the palm, or back of it. */
+  flex: number;
+  /** At the wrist: towards the thumb, or towards the little finger. */
+  aside: number;
+  /** Turn of the forearm from the thumb being up with the elbow bent:
+   *  palm down (or out), or palm up. */
+  roll: number;
+  /** Of the elbow: 0 straight, 150 folded. */
+  elbow: number;
+}
+
+/** How a hand stands on a forearm that runs along `along` to the wrist, the
+ *  upper arm going from the elbow along `upper`. */
+export function anglesOf(hand: Quaternion, along: Vector3, upper: Vector3, side: Side): ArmAngles {
+  const s = sideSign(side);
+  const y = along.clone().normalize(), u = upper.clone().normalize();
+  const d = y.clone().applyQuaternion(hand.clone().invert());
+  // Carried back straight, which way the thumb side is.
+  const thumb = new Vector3(-s, 0, 0).applyQuaternion(new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0).applyQuaternion(hand), y).multiply(hand));
+  const up = u.clone().addScaledVector(y, -u.dot(y));
+  const roll = up.lengthSq() < 1e-9 ? 0 : (s * Math.atan2(new Vector3().crossVectors(thumb, up).dot(y), thumb.dot(up))) / DEG;
+  return { flex: Math.atan2(d.z, Math.hypot(d.x, d.y)) / DEG, aside: Math.atan2(s * d.x, d.y) / DEG, roll, elbow: u.angleTo(y.clone().negate()) / DEG };
+}
 
 /** Forearm orientation for a wrist: +Y along elbow->wrist, roll matched to
  *  the hand's back (+Z), bend limited so the wrist stays anatomical. */
@@ -148,6 +181,94 @@ export function forearmOrientation(elbow: Vector3, wrist: Vector3, hand: Quatern
   return swing.multiply(hand);
 }
 
+/** The hand with these angles on a forearm along `y`, the upper arm along `u` (unit, from the elbow). */
+function handAt({ flex, aside, roll }: ArmAngles, y: Vector3, u: Vector3, side: Side): Quaternion {
+  const s = sideSign(side);
+  const thumb = u.clone().addScaledVector(y, -u.dot(y)).normalize().applyAxisAngle(y, -s * roll * DEG);
+  const x = thumb.multiplyScalar(-s);
+  const f = new Quaternion().setFromRotationMatrix(new Matrix4().makeBasis(x, y, new Vector3().crossVectors(x, y)));
+  const d = new Vector3(s * Math.sin(aside * DEG) * Math.cos(flex * DEG), Math.cos(aside * DEG) * Math.cos(flex * DEG), Math.sin(flex * DEG));
+  return f.multiply(new Quaternion().setFromUnitVectors(d, new Vector3(0, 1, 0)));
+}
+
+const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
+/** Past what is easy, in shares of what is left to the limit, squared. */
+const strain = (v: number, easy: number, limit: number) => {
+  const k = Math.max(0, Math.abs(v) - easy) / (limit - easy);
+  return k * k;
+};
+/** From shoulder to wrist at the least, metres. */
+const FOLDED = 0.27;
+const SWIVELS = Array.from({ length: 23 }, (_, i) => (i - 11) * 10 * DEG);
+const LIFTS = [0, 0.33, 0.67, 1];
+
+/** As `placeHand`, the arm a person's: see `ArmSpec.natural`. */
+function placeNaturally(target: Pick<GripTarget, "position" | "quaternion">, pose: PoseSample, side: Side, arm: ArmSpec, { lift, firm = 1, free = 0 }: NonNullable<ArmSpec["natural"]>): HandPlacement {
+  const s = sideSign(side);
+  const home = mirrorX(arm.shoulder, side), pole = mirrorX(arm.pole, side);
+  const reach = arm.upperArm + arm.forearm;
+  const hand = target.quaternion.clone();
+  const y = new Vector3(), u = new Vector3();
+  const solve = (want: Vector3, up: number, turn: number) => {
+    const from = home.clone();
+    from.y += up;
+    const gap = want.distanceTo(from);
+    // Leaning in to what is far, and back from what is closer than an elbow folds.
+    const shoulder = from.lerp(want, gap > 1e-6 ? Math.min(arm.lean, gap - clamp(gap, FOLDED, reach * 0.93)) / gap : 0);
+    const axis = want.clone().sub(shoulder).normalize();
+    const sol = solveTwoBone(shoulder, want, arm.upperArm, arm.forearm, pole.clone().applyAxisAngle(axis, turn).add(shoulder));
+    y.copy(sol.wrist).sub(sol.elbow).normalize();
+    u.copy(sol.shoulder).sub(sol.elbow).normalize();
+    return sol;
+  };
+  const wrist = wristForGrip({ position: target.position, quaternion: hand }, pose, side);
+  // Every way the arm can be, by how easy it is: the mean of the easy ones, so
+  // that it moves evenly as the hand does.
+  let [all, up, sin, cos] = [0, 0, 0, 0];
+  for (const l of LIFTS)
+    for (const turn of SWIVELS) {
+      const { elbow } = solve(wrist, l * lift, turn);
+      const a = anglesOf(hand, y, u, side);
+      const cost =
+        3 * strain(a.flex, 20, ARM_LIMITS.flex) +
+        4 * strain(a.aside > 0 ? a.aside : (a.aside * ARM_LIMITS.thumb) / ARM_LIMITS.little, 8, ARM_LIMITS.thumb) +
+        4 * strain(a.roll, 45, ARM_LIMITS.roll) +
+        1.2 * firm * (turn / (35 * DEG)) ** 2 +
+        0.4 * l +
+        // Not folded up.
+        3 * (Math.max(0, 0.4 - wrist.distanceTo(home.clone().setY(home.y + l * lift))) / 0.1) ** 2 +
+        // Under the hand or beside it, and outside the body.
+        6 * (Math.max(0, elbow.y - wrist.y + 0.1) / 0.1) ** 2 * (firm > 1 ? 0 : 1) +
+        6 * (Math.max(0, 0.12 - s * elbow.x) / 0.1) ** 2 +
+        // Hanging, not held out like a wing, and behind the hand.
+        (firm > 1 ? 0 : 3) * ((Math.max(0, s * elbow.x - 0.32) / 0.08) ** 2 + (Math.max(0, elbow.z - wrist.z < 0.14 ? 0.14 - elbow.z + wrist.z : 0) / 0.08) ** 2);
+      const w = Math.exp(-1.2 * Math.min(cost, 200));
+      all += w;
+      up += w * l * lift;
+      sin += w * Math.sin(turn);
+      cos += w * Math.cos(turn);
+    }
+  const turn = all > 0 ? Math.atan2(sin, cos) : 0;
+  if (all > 0) up /= all;
+  let sol = solve(wrist, up, turn);
+  const within = (v: number, low: number, high: number, k: number) => clamp(v, (1 - low) * (1 + (k - 1) * free), (high - 1) * (1 + (k - 1) * free));
+  const eased = () => {
+    const a = anglesOf(hand, y, u, side);
+    return handAt({ ...a, flex: within(a.flex, ARM_LIMITS.flex, ARM_LIMITS.flex, 0.45), aside: within(a.aside, ARM_LIMITS.little, ARM_LIMITS.thumb, 0.6), roll: within(a.roll, ARM_LIMITS.roll, ARM_LIMITS.roll, 0.85) }, y, u, side);
+  };
+  for (let i = 0; i < 2; i++) {
+    hand.copy(eased());
+    sol = solve(wristForGrip({ position: target.position, quaternion: hand }, pose, side), up, turn);
+  }
+  // The rest of the way the arm comes along as it is.
+  hand.copy(eased());
+  if (sol.reached) {
+    const by = wristForGrip({ position: target.position, quaternion: hand }, pose, side).sub(sol.wrist);
+    for (const q of [sol.shoulder, sol.elbow, sol.wrist]) q.add(by);
+  }
+  return { arm: sol, wrist: sol.wrist.clone(), hand, forearm: forearmOrientation(sol.elbow, sol.wrist, hand), body: home };
+}
+
 /** Solve a hand onto a target: wrist from the pose's grip point, arm IK,
  *  forearm orientation. Positions in rig space. */
 export function placeHand(
@@ -156,6 +277,7 @@ export function placeHand(
   side: Side = "right",
   arm: ArmSpec = DEFAULT_ARM,
 ): HandPlacement {
+  if (arm.natural) return placeNaturally(target, pose, side, arm, arm.natural);
   const home = mirrorX(arm.shoulder, side);
   const poleOffset = mirrorX(arm.pole, side);
   const reach = arm.upperArm + arm.forearm;

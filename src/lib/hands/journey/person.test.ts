@@ -1,0 +1,92 @@
+/** What a person's hands and arms can do, and would, over the whole page on the real gear. */
+
+import { Quaternion, Vector3 } from "three";
+import { beforeAll, describe, expect, it } from "vitest";
+import { loadRig, sampleRig } from "@/lib/rigs/sample";
+import { lensOf, turnFor } from "@/lib/scene/journey";
+import { ARM_LIMITS, anglesOf } from "../ik";
+import type { Side } from "../skeleton";
+import { unpackPlan } from "./plan";
+import { PLAN } from "./planData";
+import { routeAt } from "./route";
+import { type JourneyHand, facingOf, shiftOf } from "./sample";
+import { walkOf } from "./walk";
+
+const view = { width: 1614, height: 1030 };
+const SIDES = ["left", "right"] as const;
+/** Pixels of the page between two looks. */
+const STEP = 3;
+/** A hand is in the picture without holding anything for at most this much of a screen. */
+const REACH = 0.15;
+
+interface Look {
+  px: number;
+  /** For messages: where on the way, and at what. */
+  where: string;
+  hands: Record<Side, JourneyHand>;
+  shown: Record<Side, boolean>;
+}
+const looks: Look[] = [];
+const Y = new Vector3(0, 1, 0);
+
+beforeAll(async () => {
+  await Promise.all(unpackPlan(PLAN).stops.map((q) => loadRig(q.id)));
+  const walk = walkOf(view, sampleRig), { across, up } = lensOf(view);
+  for (let px = 0.02 * walk.px; px < walk.px; px += STEP) {
+    const { journey: j, stop, hands } = walk.handsAt(px / walk.px);
+    const turn = turnFor(view, j.ground), shift = shiftOf(j, turn), back = facingOf(j, turn.yaw).view.invert();
+    const shown = ({ placement: { wrist, hand, forearm } }: JourneyHand) =>
+      ([[hand, 0.16], [hand, 0.08], [hand, 0], [forearm, -0.1]] as [Quaternion, number][]).some(([q, d]) => {
+        const { x, y, z } = Y.clone().multiplyScalar(d).applyQuaternion(q).add(wrist).applyQuaternion(back);
+        return z < -0.02 && Math.abs(x / -z / across + shift) < 1 && Math.abs(y / -z / up) < 1;
+      });
+    looks.push({ px, where: `px ${px.toFixed(0)}, route ${routeAt(j).toFixed(1)} ${stop ?? ""}`, hands, shown: { left: shown(hands.left), right: shown(hands.right) } });
+  }
+}, 60_000);
+
+describe.each(SIDES)("the %s arm", (side) => {
+  it("stays inside what a wrist, a forearm and an elbow can do", () => {
+    const wrong: string[] = [];
+    for (const { where, hands } of looks) {
+      const { arm, hand, forearm, wrist } = hands[side].placement;
+      const along = arm.wrist.clone().sub(arm.elbow);
+      const a = anglesOf(hand, along, arm.shoulder.clone().sub(arm.elbow), side);
+      const off = [
+        Math.abs(a.flex) > ARM_LIMITS.flex && "bent",
+        (a.aside > ARM_LIMITS.thumb || a.aside < -ARM_LIMITS.little) && "bent aside",
+        Math.abs(a.roll) > ARM_LIMITS.roll && "forearm turned",
+        (a.elbow < 1 || a.elbow > 150) && "elbow",
+        // What is drawn is the arm that was worked out.
+        (Y.clone().applyQuaternion(forearm).angleTo(along) > 0.02 || wrist.distanceTo(arm.wrist) > 1e-4) && "forearm off the elbow",
+      ].filter(Boolean);
+      if (off.length) wrong.push(`${where} ${hands[side].on}: ${off.join(", ")} (${[a.flex, a.aside, a.roll, a.elbow].map((v) => v.toFixed(0))})`);
+    }
+    expect(wrong).toEqual([]);
+  });
+
+  it("works with a nearly straight wrist most of the time", () => {
+    const seen = looks.filter((l) => l.shown[side] && ["gear", "rock", "tool"].includes(l.hands[side].on));
+    const straight = seen.filter(({ hands }) => {
+      const { arm, hand } = hands[side].placement;
+      return Y.clone().applyQuaternion(hand).angleTo(arm.wrist.clone().sub(arm.elbow)) < (32 * Math.PI) / 180;
+    });
+    expect(seen.length).toBeGreaterThan(300);
+    expect(straight.length / seen.length).toBeGreaterThan(0.75);
+  });
+
+  it("is in the picture to hold something, or on its way", () => {
+    const wrong: string[] = [];
+    let from: Look | null = null;
+    for (const l of [...looks, { ...looks[0], shown: { left: false, right: false } }]) {
+      const h = l.hands[side];
+      const idle = l.shown[side] && !h.tool && (h.on === "nothing" || h.on === "moving");
+      if (idle) from ??= l;
+      else if (from) {
+        const run = l.px - from.px;
+        if (run > REACH * view.height) wrong.push(`${from.where}: ${run.toFixed(0)} px`);
+        from = null;
+      }
+    }
+    expect(wrong).toEqual([]);
+  });
+});
