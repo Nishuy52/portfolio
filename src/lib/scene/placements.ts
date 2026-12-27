@@ -53,8 +53,9 @@ const LOOKS: Readonly<Record<string, { glance?: Glance; lean?: Lean }>> = {
     lean: [...upTo(0.59, [[-0.04, 0, 0, 0], [0.09, 0, 0, -0.11], [0.36, 0, 0, -0.11], [0.62, -0.03, -0.05, -0.17], [1, -0.03, -0.05, -0.17]]), [0.7, 0.196, -0.344, -0.25]],
   },
   "p2-protection": { glance: downTo(-0.5) },
+  // Up at the first piece, and down with the hands from one to the next.
   "p2-belay": {
-    glance: [...upTo(0.7, [[0, 0.02], [0.14, -0.02], [0.3, -0.1], [0.7, -0.15], [0.82, -0.26], [1, -0.26]]), [0.86, ...PLATE_LOOK], [0.92, ...PLATE_LOOK], [1, -0.36, 0.2]],
+    glance: [[0, 0.3], [0.08, 0.42], [0.13, 0.41], [0.21, 0.21], [0.29, 0.15], [0.48, 0.08], [0.6, -0.26], [0.7, -0.26], [0.86, ...PLATE_LOOK], [0.92, ...PLATE_LOOK], [1, -0.36, 0.2]],
     lean: [...upTo(0.7, [[-0.06, 0, 0, 0], [0.08, -0.03, 0.02, -0.26], [0.17, -0.03, 0.02, -0.26], [0.5, -0.03, 0, -0.19], [1, -0.03, 0, -0.19]]), [0.86, 0.137, -0.194, -0.17]],
   },
   "p3-protection": { glance: downTo(-0.25), lean: [[0, 0, 0, 0], [0.2, -0.04, 0, -0.2], [0.45, -0.04, -0.03, -0.28], [0.68, -0.04, -0.04, -0.28], [0.86, -0.04, -0.15, -0.26]] },
@@ -64,13 +65,15 @@ const LOOKS: Readonly<Record<string, { glance?: Glance; lean?: Lean }>> = {
     glance: [...upTo(0.7, [[0, 0.1], [0.42, 0.1], [0.6, -0.27], [1, -0.28]]), [0.86, ...PLATE_LOOK], [0.92, ...PLATE_LOOK], [1, -0.36, 0.2]],
     lean: [...upTo(0.7, [[-0.07, 0, 0, 0], [0.06, -0.02, 0, -0.16], [0.42, -0.02, 0, -0.16], [0.62, -0.02, -0.1, -0.18], [1, -0.02, -0.1, -0.18]]), [0.86, 0.252, -0.418, -0.27]],
   },
-  "p5-protection": { glance: downTo(-0.4) },
+  // Level while the crank goes round, high over the screw; then the draw.
+  "p5-protection": { glance: [[0, -0.06], [0.14, -0.03], [0.34, 0.06], [0.5, 0.06], [0.9, -0.4], [1, -0.4]] },
   "simul-ridge": { lean: [[-0.16, 0, 0, 0], [0.12, 0.08, -0.22, -0.72], [0.36, 0.08, -0.22, -0.72], [0.47, 0.06, -0.26, -0.84], [0.7, 0.06, -0.26, -0.84], [1, 0.04, -0.08, -0.3]] },
   "ridge-placement-1": { glance: [[0, -0.5], [1, -0.5]], lean: [[-0.14, 0, 0, 0], [0.05, 0, -0.12, -0.33]] },
   "ridge-placement-2": { lean: [[0.02, 0, 0, 0], [0.3, 0, -0.15, -0.22], [0.56, 0, -0.17, -0.22], [0.8, 0, -0.4, -0.25]] },
   // Up as the cord goes over the flake; the flake and the summit together;
-  // then in to the hands, to tie the hitch. Nearer for the throw as well.
-  "last-belay": { glance: [[0, 0.48], [0.1, 0.46], [0.2, 0.052], [0.3, 0.052], [0.42, -0.65], [1, -0.65]], lean: [[-0.12, 0, 0, 0], [0.04, 0.18, 0, -0.31], [0.13, 0.18, 0, -0.31], [0.21, 0, 0, 0], [0.3, 0, 0, 0], [0.5, 0.05, -0.37, -0.75]] },
+  // then in to the hands, up at the knot and down to the hitch. Nearer for
+  // the throw as well.
+  "last-belay": { glance: [[0, 0.48], [0.1, 0.46], [0.2, 0.052], [0.3, 0.052], [0.41, -0.22], [0.485, -0.22], [0.62, -0.65], [1, -0.65]], lean: [[-0.12, 0, 0, 0], [0.04, 0.18, 0, -0.31], [0.13, 0.18, 0, -0.31], [0.21, 0, 0, 0], [0.3, 0, 0, 0], [0.5, 0.05, -0.37, -0.75]] },
 };
 /** None: the look is straight at the feature all through. */
 export const glanceOf = (id: string): Glance | undefined => LOOKS[id]?.glance;
