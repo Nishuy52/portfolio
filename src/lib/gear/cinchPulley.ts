@@ -591,7 +591,7 @@ function loaded(boulder: Horn, line: RidgeRope, layout: Layout & { fit: { fits: 
  */
 export function cinchPulleyPlacement(
   progress: number,
-  opts: CinchOptions & { rope?: number; threading?: Threading; run?: number; fall?: number; /** How far the pull on the rope has lifted the rig into line, 0 to 1: left out, the timeline draws it tight and keeps it so. */ fitted?: boolean; drawn?: number } = {},
+  opts: CinchOptions & { rope?: number; threading?: Threading; run?: number; fall?: number; fitted?: boolean; /** The rope stays slack, and a hand on the second's strand pulls the rig `by` 0 to 1 of the way from hanging to lying along `way`. Left out, the timeline draws the rope tight along the ridge and keeps it so. */ tug?: { way: Vec3; by: number } } = {},
 ): PlacementFrame<CinchPulleyPhase, CinchPulleyState> {
   const { boulder = CINCH_BOULDER, sling, line = RIDGE_ROPE, ground, fall = 0, rope = 0.0095, ...pulleyOpts } = opts;
   const all = layoutOf(boulder, line, sling ? [sling] : CINCH_SLINGS);
@@ -604,12 +604,12 @@ export function cinchPulleyPlacement(
     }
     const layout = { ...all, fit: all.fit };
     const f = pulleyPlacement(on(PULLEY_PHASES), { ...pulleyOpts, rope, seat: [0, 0, 0] });
-    const drawn = opts.drawn ?? easeInOut(at("draw"));
+    const { tug } = opts, drawn = tug ? 0 : easeInOut(at("draw"));
     const weight = drawn >= 1 ? clamp(fall) : 0;
     const now = drawn >= 1 ? loaded(boulder, line, layout, weight) : null;
     // Clipping on, the tail is held out from the rock to make room; locked, the hand lets it down.
     const held = swingTowards(layout.rest, spun(layout.fit.bearing).out(vNorm([0, -0.25, 1])), smoothstep(0.02, 0.35, at("clip")) * (1 - easeInOut(at("release"))));
-    const lie = now?.lie ?? swingTowards(held, layout.run, drawn), angle = now?.angle ?? layout.fit.bearing;
+    const lie = now?.lie ?? (tug ? swingTowards(held, tug.way, tug.by) : swingTowards(held, layout.run, drawn)), angle = now?.angle ?? layout.fit.bearing;
     const { state, seat } = cinched(boulder, line, layout, angle, lie);
     const turn = rigTurn(lie, line);
     // In the hands it is kept off the rock until it is brought to the sling.

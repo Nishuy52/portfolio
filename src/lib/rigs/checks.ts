@@ -10,7 +10,7 @@ import { toRidge } from "@/lib/scene/massif";
 import { wallRise, wallSetback } from "@/lib/scene/face";
 import { getRidge } from "@/lib/scene/placements";
 import type { StopId } from "./contract";
-import { frameAt, type Stop } from "./model";
+import { frameAt, type Moment, type Stop } from "./model";
 import { loadRig, sampleRig } from "./sample";
 import { STOPS } from "./stops";
 import { eyeAt } from "./stops/eyes";
@@ -115,6 +115,16 @@ describe.each(ids)("rig at %s", (id) => {
 
   it("moves without a jump, hands and rope ends too", () => {
     const stop = stopOf(id);
+    // Many points of a cord are quick at once, and each asks for the same few moments.
+    const solved = new Map<number, Moment>(), quick = new Map<string, boolean>();
+    const momentAt = (p: number): Moment => {
+      let m = solved.get(p);
+      if (!m) {
+        if (solved.size > 100) solved.clear();
+        solved.set(p, (m = stop.at(p)));
+      }
+      return m;
+    };
     const jumps: Record<string, string> = {};
     const step = (what: string, a: Vec3 | null | undefined, b: Vec3 | null | undefined, most: number, p: number) => {
       if (a && b && vDist(a, b) > most && !smooth(what, p)) jumps[what] ??= `${p}: ${(vDist(a, b) * 1000).toFixed(0)} mm`;
@@ -123,10 +133,15 @@ describe.each(ids)("rig at %s", (id) => {
     const place = (what: string, p: number): Vec3 | null | undefined => {
       if (what === "ropeIn" || what === "ropeOut") return sampleRig(id, p)[what];
       if (what.endsWith(" hand")) return sampleRig(id, p).grips[what.slice(0, -5) as "left" | "right"]?.position;
-      const m = stop.at(p), s = m.strands[what];
+      const m = momentAt(p), s = m.strands[what];
       return m.items[what]?.pose.position ?? s?.points[0];
     };
     const smooth = (what: string, to: number) => {
+      const key = `${what} ${to}`;
+      if (!quick.has(key)) quick.set(key, isSmooth(what, to));
+      return quick.get(key)!;
+    };
+    const isSmooth = (what: string, to: number) => {
       let a = to - 1 / 500, b = to;
       const far = (x: number, y: number) => {
         const [u, v] = [place(what, x), place(what, y)];
@@ -140,9 +155,9 @@ describe.each(ids)("rig at %s", (id) => {
       }
       return far(a, b) < 0.25 * whole + 0.002;
     };
-    let last = sampleRig(id, 0.001), was = stop.at(0.001);
+    let last = sampleRig(id, 0.001), was = momentAt(0.001);
     for (const p of steps(500).slice(1)) {
-      const now = sampleRig(id, p), m = stop.at(p);
+      const now = sampleRig(id, p), m = momentAt(p);
       for (const e of ["ropeIn", "ropeOut"] as const) {
         step(e, last[e], now[e], 0.09, p);
         // Once the rope is in, it stays in.

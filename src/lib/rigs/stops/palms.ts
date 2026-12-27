@@ -30,7 +30,7 @@ const HANDS = ["left", "right"] as const;
 type Hand = (typeof HANDS)[number];
 
 /** A height field looked up between points of a lattice: the same few places are asked for many thousand times. */
-function lattice(height: (a: number, b: number) => number, step: number): (a: number, b: number) => number {
+export function lattice(height: (a: number, b: number) => number, step: number): (a: number, b: number) => number {
   const seen = new Map<number, number>();
   const node = (i: number, k: number) => {
     const key = (i + 50000) * 100000 + (k + 50000);
