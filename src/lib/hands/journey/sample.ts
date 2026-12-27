@@ -498,7 +498,9 @@ function gripAt(rig: SampleRig, plan: HandsPlan, id: StopId, side: Side, p: numb
   }
   const round = roundAt(plan, id, side, p);
   target.position.addScaledVector(Z.clone().applyQuaternion(now.body), round.off);
-  return { round, position: target.position.sub(now.eye), quaternion: around.length ? meanTurn(around, weights) : target.quaternion, pose, free, tucked, tips: { by, roll, at: cranks > 0 ? target.position.clone().lerp(middle(rig, id, side, p).sub(now.eye), cranks) : undefined } };
+  // What lies across the palm can be held from further round it.
+  const turned = (around.length ? meanTurn(around, weights) : target.quaternion.clone()).multiply(about(X, (-round.flex * (1 - by) * Math.PI) / 180));
+  return { round, position: target.position.sub(now.eye), quaternion: turned, pose, free, tucked, tips: { by, roll, at: cranks > 0 ? target.position.clone().lerp(middle(rig, id, side, p).sub(now.eye), cranks) : undefined } };
 }
 
 /** The middle of what a hand goes round. */
