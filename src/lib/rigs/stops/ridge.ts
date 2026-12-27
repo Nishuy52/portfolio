@@ -42,7 +42,7 @@ export function slungHorn(): Stop {
   const { eye, yaw } = eyeAt(id);
   const hip = hipOf(eye, yaw);
   const side = vDot(vSub(hip, rock.pose.position), rock.turn([1, 0, 0])) >= 0 ? 1 : -1;
-  const phase = phasesOf<CinchPhase | "fetch" | "hook" | "rope">([["pass", 8.6], ["girth", 1.9], ["cinch", 1.9], ["fetch", 1.6], ["hook", 1.6], ["rope", 6]]);
+  const phase = phasesOf<CinchPhase | "fetch" | "hook" | "rope">([["pass", 10.9], ["girth", 1.5], ["cinch", 1.5], ["fetch", 1.6], ["hook", 1.6], ["rope", 6]]);
   const hitch = hornHitch(horn, SLING, 0, (p) => {
     const q = rock.point(p);
     return getRidge().heightAt(q[0], q[2]) - rock.pose.position[1];

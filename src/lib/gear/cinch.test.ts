@@ -94,7 +94,11 @@ describe("the pulley on a cinched sling", () => {
 
   it("goes over the top in two hands, limp until it is pulled tight", () => {
     const { end } = CINCH_PHASES.find((p) => p.name === "pass")!, n = 160;
-    const middleOf = (s: Vec3[]) => s[Math.round((s.length - 26) / 4)];
+    // By length, there and back: its points are not evenly spaced.
+    const middleOf = (s: Vec3[]) => {
+      const along = lengths(s);
+      return s[along.findIndex((x) => x >= along[along.length - 1] / 4)];
+    };
     let highest = -1, over = false;
     for (let i = 0; i <= n; i++) {
       const p = Math.min(i / n, 1 - 1e-6), { state, grips } = cinchPlacement(p);

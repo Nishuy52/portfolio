@@ -476,7 +476,7 @@ const BEFORE: Climber = { eye: [0, 0.45, 0.56], forward: [0, 0, -1] };
 /** The sling limp round the block with its ends together, and how it gets there. */
 interface Limp {
   /** How it lies at a moment of the pass. */
-  pass: (t: number) => { way: Track; fists: Pick<Over, "right" | "left"> };
+  pass: (t: number) => { way: Track; fists: Omit<Over, "points"> };
   from: number;
   to: number;
 }
@@ -499,7 +499,7 @@ function limpOver(horn: Horn, angle: number, block: Block, sling: number, tail: 
     from,
     to,
     pass: (t) => {
-      const { points, right, left } = over(t), s = lengths(points), all = s[s.length - 1], done = smoothstep(0.86, 1, t);
+      const { points, right, left, way: moved } = over(t), s = lengths(points), all = s[s.length - 1], done = smoothstep(0.86, 1, moved);
       const wide = widthsOf(points, vScale(climber.forward, -1), touch);
       const at: Track["at"] = (d) => {
         const x = ((d - from) / length) * all;
@@ -514,7 +514,7 @@ function limpOver(horn: Horn, angle: number, block: Block, sling: number, tail: 
         const run = vSub(points[hi], points[lo]);
         return { p: block.clear(smooth(points, lo, f), 0.002 * (1 - done)), out: mix(vNorm(vCross(up, run)), end.out, done), up: mix(up, UP, done) };
       };
-      return { way: { ...way, at }, fists: { right, left } };
+      return { way: { ...way, at }, fists: { right, left, way: moved } };
     },
   };
   known.set(name, limp);
@@ -533,6 +533,8 @@ interface Hands {
   thumbs: { right: Vec3; left: Vec3 };
   /** The end is out on the other side of the eye. */
   through: boolean;
+  /** The ends are being brought to where the hitch will be, or are there. */
+  near: boolean;
 }
 
 /** Where the sling lies at each moment of it, facing +Z, where the hands have it, and how far the loop stands off the rock. */
@@ -542,14 +544,14 @@ function laying(horn: Horn, angle: number, block: Block, sling: number, tail: Ta
   if (pass < 1) {
     const { pass: over, from, to } = limpOver(horn, angle, block, sling, tail, fine, loosest, climber, ground), { way, fists } = over(pass);
     let first = from;
-    for (let i = 0; i < 16; i++) first += (lay(way, first, to, fine).length - 2 * sling) / 4;
+    for (let i = 0; i < 32; i++) first += (lay(way, first, to, fine).length - 2 * sling) / 4;
     const laid = lay(way, first, to, fine);
-    return { laid, hands: { right: way.at(first + fists.right.held).p, left: way.at(from + fists.left.held).p, thumbs: { right: fists.right.thumb, left: fists.left.thumb }, through: false }, open };
+    return { laid, hands: { right: way.at(from + fists.right.held).p, left: way.at(from + fists.left.held).p, thumbs: { right: fists.right.thumb, left: fists.left.thumb }, through: false, near: fists.way >= 0.86 }, open };
   }
   const { way, to } = tailEnd(block, sling, open, fine, tail);
   const laid = lay(way, -EYE.past, to, fine), through = to > way.loop + OUT;
   // Pushed as far as the eye from behind; once it is out, that hand takes it by its end.
-  return { laid, hands: { thumbs: { right: vNorm(vAdd(vScale(vCross(climber.forward, UP), -0.85), [0, 0.15, 0])), left: UP }, right: way.at(HELD - EYE.past).p, left: through ? laid.bar : way.at(to - HELD).p, through }, open };
+  return { laid, hands: { thumbs: { right: vNorm(vAdd(vScale(vCross(climber.forward, UP), -0.85), [0, 0.15, 0])), left: UP }, right: way.at(HELD - EYE.past).p, left: through ? laid.bar : way.at(to - HELD).p, through, near: true }, open };
 }
 
 /** Pass the sling round the waist, put its end through the eye, and draw it tight. */
@@ -581,8 +583,8 @@ function passed<S extends object>(laid: Laid, hands: Hands, at: (n: CinchPhase) 
   const threading = at("pass") >= 1 && !hands.through;
   return {
     state: { ...rest, sling: laid.points.map(out), slingAcross: laid.across.map(out), bar: out(laid.bar) },
-    right: at("cinch") < 1 ? hand(1, hands.right, at("pass") < 0.86 ? "pull-rope" : "grip") : null,
-    left: hand(-1, hands.left, at("cinch") > 0 || at("pass") < 0.86 ? "pull-rope" : threading ? "place-nut" : "grip", at("cinch") > 0 ? 0.6 : 0),
+    right: at("cinch") < 1 ? hand(1, hands.right, hands.near ? "grip" : "pull-rope") : null,
+    left: hand(-1, hands.left, at("cinch") > 0 || !hands.near ? "pull-rope" : threading ? "place-nut" : "grip", at("cinch") > 0 ? 0.6 : 0),
   };
 }
 
