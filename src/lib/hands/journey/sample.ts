@@ -139,8 +139,9 @@ function freeHand(side: Side, j: Moment["journey"], view: Quaternion, back: numb
   const swing = 0.03 * hangs * Math.sin((2 * Math.PI * j.along) / STRIDE);
   const wrist = V(s * FREE.wrist.x, FREE.wrist.y - UNDER_CARDS * low - HANGS * hangs - DROP * easeInOut(clamp01(card)), FREE.wrist.z + back + swing);
   const grip = V(s * pose.grip.x, pose.grip.y, pose.grip.z).applyQuaternion(hand).add(wrist);
-  // Leaning in to the work, an idle hand stays back.
-  const behind = V(...j.leaning).clampLength(0, 0.3);
+  // Leaning in to the work, an idle hand stays back; looking down at it, the
+  // hand is low already, and would end up behind the shoulder.
+  const behind = V(...j.leaning).clampLength(0, 0.3).multiplyScalar(1 - ease(-j.pitch, 0.5, 0.68));
   return { position: grip.applyQuaternion(view).sub(behind), quaternion: view.clone().multiply(hand), pose, loose: 1, tool: null, thing: "tool", on: "nothing" };
 }
 
@@ -508,8 +509,10 @@ export function handsAt(m: Moment, plan: HandsPlan): Record<Side, JourneyHand> {
     if (gear && gear.share > 0) {
       const u = gear.share;
       // By way of the body, the more so the further it is: not straight through what stands between.
-      const back = Math.min(0.32, 0.06 + 0.45 * h.position.distanceTo(gear.grip.position));
-      const out = Z.clone().applyQuaternion(body).multiplyScalar(back * Math.sin(Math.PI * u));
+      // Nor past the shoulder, where the work is close.
+      const towards = Z.clone().applyQuaternion(body), ahead = -0.5 * towards.dot(h.position.clone().add(gear.grip.position));
+      const back = Math.min(0.32, 0.06 + 0.45 * h.position.distanceTo(gear.grip.position), Math.max(0.04, ahead - 0.1));
+      const out = towards.multiplyScalar(back * Math.sin(Math.PI * u));
       h = {
         ...h,
         position: h.position.clone().lerp(gear.grip.position, u).add(out),
