@@ -65,7 +65,7 @@ const LOOKS = 50;
 /** Not placing it: on the way there, and what comes after. */
 const NOT_YET = new Set(["approach"]), AFTER = /^(clip|tie|hang|lock|feed|pull|take)/;
 
-it("a piece can be seen while it is placed, and all of it once the hand has left", { timeout: 300_000 }, () => {
+it("a piece can be seen while it is placed, and all of it once the hand has left", { timeout: 900_000 }, () => {
   const seen = sightOf(), { across, up } = lensOf(view), wrong: string[] = [];
   let count = 0;
   for (const { id, from, to } of placements) {

@@ -304,8 +304,8 @@ export const STOP_REACH = 0.15;
 const DOWN_THE_ROPE = new Vector3(0.12, -0.6, 0.1);
 /** Share of the stop over which a hand goes over to gear, or comes back. */
 const HAND_OVER: Record<Side, number> = { left: 0.17, right: 0.16 };
-/** ... and less of the belays, which are three times as long. */
-const QUICKER: Partial<Record<StopId, number>> = { "p2-belay": 0.45, "last-belay": 0.45 };
+/** ... and less of the long stops: the belays are three times as long. */
+const QUICKER: Partial<Record<StopId, number>> = { "p2-belay": 0.45, "last-belay": 0.45, "simul-ridge": 0.7 };
 /** With less than this between two things a hand goes from one to the other. */
 const STRAIGHT_ON = 0.12;
 /** The fingers change over three times this, either side. */
