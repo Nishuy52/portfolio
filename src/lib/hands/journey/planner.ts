@@ -261,7 +261,7 @@ const BESIDE_CRACK = 0.14;
  *  it to the side, thumb and all, or this far over it. */
 const BESIDE_BOLT = { across: 0.24, over: 0.2, hangs: 0.7 } as const;
 /** The hands that go to the gear at a stop on the ice pitches. */
-const LEAVES: Partial<Record<StopId, readonly Side[]>> = { "p4-protection": ["right"], "p4-belay": ["left", "right"], "p5-protection": ["right"] };
+const LEAVES: Partial<Record<StopId, readonly Side[]>> = { "p4-protection": ["right"], "p4-protection-2": ["right"], "p5-protection": ["right"], "p5-protection-2": ["right"], "p5-protection-3": ["right"] };
 /** Turned out this far, the hand on the card's side is off the rock. */
 const TURNED = 0.12;
 
@@ -343,7 +343,7 @@ export function planHands(): HandsPlan {
   const overCrack = (side: Side, h: Hold, s: number, end: number): number => {
     if (side === "right" || h.kind !== "hand") return 0;
     const v = h.position.y;
-    return Math.max(0, ...stops.filter((q) => ["p1-protection", "p2-protection", "p3-protection"].includes(q.id) && q.at > s && q.at < end).map(() => h.position.x + BESIDE_CRACK - face.crackAt(1, v - 0.2).u));
+    return Math.max(0, ...stops.filter((q) => ["p1-protection", "p1-protection-2", "p2-protection", "p3-protection", "p3-protection-2"].includes(q.id) && q.at > s && q.at < end).map(() => h.position.x + BESIDE_CRACK - face.crackAt(1, v - 0.2).u));
   };
 
   /** How far a hand on the rock is over the bolt at the lip and what hangs in it, metres. */
@@ -597,10 +597,10 @@ export function planHands(): HandsPlan {
   swap(plan.right, 85.4, 86.15, "ready");
   swap(plan.left, 85.95, 86.7, "ready");
   // Still standing on the snow one tool may follow the other before it is in.
-  const [protection, belay, card] = [stops.find((q) => q.id === "p4-protection")!, stops.find((q) => q.id === "p4-belay")!, turned.findLast(([a]) => a < upperRoute(48))!];
+  const [protection, screw, card] = [stops.find((q) => q.id === "p4-protection")!, stops.find((q) => q.id === "p4-protection-2")!, turned.findLast(([a]) => a < upperRoute(48))!];
   ice(further(88.5, -SWING_PX.long), 88.5, "right", 1);
   ice(further(protection.at - 0.12, -SWING_PX.long), protection.at - 0.12, "left", 1);
-  ice(protection.at + CLEAR.right, belay.at - CLEAR.left, "right", 4);
+  ice(protection.at + CLEAR.right, screw.at - CLEAR.right, "right", 4);
   // Beside the cards what is in stays in, or comes along out of the picture.
   ice(card[1], upperRoute(48.5), "right", 5);
   swap(plan.right, upperRoute(50.5), upperRoute(51.5), "free");
