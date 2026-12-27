@@ -89,7 +89,7 @@ export function fistsOver({ climber: { eye, forward }, length, goal, half, deep,
     // Up beside the block, over its top, down past its sides, and in to the hitch.
     const ahead = through([[0, near + 0.1], [0.2, -0.85 * deep], [0.4, over - 0.05], [0.5, over], [0.6, over - (far ? 0.4 : 0.2) * deep], [0.74, -0.5 * deep], [0.86, lerp(-deep, f, 0.45)], [1, f]]);
     const aside = through([[0, side + s * 0.13], [0.2, s * (half + 0.09)], [0.4, s * beside], [0.5, s * beside], [0.6, s * (half + (far ? 0.035 : 0.055))], [0.74, s * (half + (far ? 0.01 : 0.05))], [0.86, lerp(s * (half + 0.03), r, 0.5)], [1, r]]);
-    const high = through([[0, eye[1] - 0.6], [0.2, 0.62 * top], [0.38, top + 0.055], [0.5, top + 0.01], [0.6, 0.55 * top], [0.74, 0.04], [0.86, 0.02], [1, goalAt[1]]]);
+    const high = through([[0, eye[1] - 0.6], [0.2, 0.62 * top], [0.38, top + 0.02], [0.5, top + 0.03], [0.6, 0.55 * top], [0.74, 0.04], [0.86, 0.02], [1, goalAt[1]]]);
     return (t: number): Vec3 => vAdd(vAdd(vScale(forward, ahead(t)), vScale(across, aside(t))), vScale(UP, high(t)));
   };
   const [right, left] = [hand(1), hand(-1)];
