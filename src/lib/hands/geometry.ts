@@ -372,6 +372,14 @@ export const SLEEVE_HEM = 0.036;
 export const SLEEVE_LENGTH = 1;
 /** The same from the sleeve's hem. */
 export const TO_ELBOW = ELBOW_AT - SLEEVE_HEM;
+/** From the elbow to its open end. */
+export const UPPER_SLEEVE = SLEEVE_LENGTH - TO_ELBOW;
+
+/** How much of the sleeve's upper arm is drawn, 0..1: to just past the shoulder,
+ *  or its open end could come into view. */
+export function upperSleeve(elbow: Vector3, shoulder: Vector3): number {
+  return Math.min(1, (elbow.distanceTo(shoulder) + 0.05) / UPPER_SLEEVE);
+}
 
 /** Which bones a ring of the sleeve follows: forearm, half-way, upper arm. */
 function sleeveSkin(s: number): [number[], number[]] {

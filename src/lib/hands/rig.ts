@@ -8,7 +8,7 @@
  */
 
 import { Bone, type BufferGeometry, Group, Quaternion, Skeleton, SkinnedMesh, Vector3 } from "three";
-import { ELBOW_AT, ELBOW_BONES, HALF_JOINTS, type HandQuality, buildHandGeometry, halfWay, sculptRotations } from "./geometry";
+import { ELBOW_AT, ELBOW_BONES, HALF_JOINTS, type HandQuality, buildHandGeometry, halfWay, sculptRotations, upperSleeve } from "./geometry";
 import type { HandPlacement } from "./ik";
 import type { PoseSample } from "./poses";
 import { BONES, type BoneName, JOINTS, type JointRotations, type Side, mirrorQuaternion } from "./skeleton";
@@ -71,6 +71,7 @@ export function createHandRig(side: Side, quality: HandQuality = "full", materia
   });
   const up = new Vector3(0, 1, 0);
   const along = new Vector3();
+  const elbow = new Vector3();
 
   const tmp = new Quaternion();
   const inv = new Quaternion();
@@ -114,7 +115,9 @@ export function createHandRig(side: Side, quality: HandQuality = "full", materia
       bones.forearm.quaternion.copy(forearm);
       bones.wrist.quaternion.copy(inv.copy(forearm).invert()).multiply(hand);
       // From the shoulder to the elbow, as the forearm sees it.
-      along.copy(wrist).sub(shoulder).applyQuaternion(inv).addScaledVector(up, -ELBOW_AT).normalize();
+      elbow.set(0, -ELBOW_AT, 0).applyQuaternion(forearm).add(wrist);
+      upperArm.scale.y = upperSleeve(elbow, shoulder);
+      along.copy(elbow).sub(shoulder).applyQuaternion(inv).normalize();
       upperArm.quaternion.setFromUnitVectors(up, along);
       halfWay(upperArm.quaternion, elbowHalf.quaternion);
     },
