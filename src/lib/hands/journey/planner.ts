@@ -26,7 +26,8 @@ import { handOnTool } from "../tool";
 import type { HandsPlan, Stay } from "./plan";
 import { ON_RIDGE, routeAt, upperRoute } from "./route";
 import { JOURNEY_ARM, LIFT, STOP_REACH, armFor, armNearEye, facingOf, moving, paced, staying, shiftOf } from "./sample";
-import { crestAt, face, forearmDepth, gloveDepth, groundAt, shaftDepth } from "./surface";
+import { sleeveEndSeen } from "./sight";
+import { crestAt, face, forearmDepth, gloveDepth, groundAt, shaftDepth, tipsOff } from "./surface";
 
 const V = (x: number, y: number, z: number) => new Vector3(x, y, z);
 const signOf = (side: Side) => (side === "right" ? 1 : -1);
@@ -92,14 +93,16 @@ function wayOf(): { at: (s: number) => Journey; pxAt: (s: number) => number; sAt
 
 /** Rock deeper than this in a glove, or a glove in rock, is a bad hold. */
 const TOUCH = { palm: 0.006, tips: 0.016 } as const;
+/** A finger further off the rock than this holds nothing: the edge has to be there for all four. */
+export const FINGER_OFF = 0.03;
 
 /** A glove on a hold, eased out until it lies on the rock and not in it. */
 function seat(side: Side, at: Vector3, quaternion: Quaternion, normal: Vector3, pose: PoseName, worth: number): Hold | null {
   const sample = getPose(pose);
   for (let out = 0; out <= 0.036; out += 0.004) {
     const position = at.clone().addScaledVector(normal, out);
-    const { palm, tips } = gloveDepth(wristForGrip({ position, quaternion }, sample, side), quaternion, sample, side);
-    if (palm <= TOUCH.palm && tips <= TOUCH.tips) return { kind: "hand", position, quaternion, normal, lean: 0, pose, worth: worth - out * 6 };
+    const wrist = wristForGrip({ position, quaternion }, sample, side), { palm, tips } = gloveDepth(wrist, quaternion, sample, side);
+    if (palm <= TOUCH.palm && tips <= TOUCH.tips) return Math.max(...tipsOff(wrist, quaternion, sample, side)) > FINGER_OFF ? null : { kind: "hand", position, quaternion, normal, lean: 0, pose, worth: worth - out * 6 };
   }
   return null;
 }
@@ -372,6 +375,9 @@ export function planHands(): Omit<HandsPlan, "empty" | "round"> {
     // While the hand is on the gear the tool just stands there.
     const away = h.kind === "stick" ? leaves.filter((x) => x.side === side && x.from > s - 0.01) : [];
     const serving = (q: number) => away.some((x) => q > x.from + 0.02 && q < x.to + 0.01) || holds(side, h, q);
+    // From the block the right hand does not come back to the rock: the way there is through it.
+    const block = side === "right" && h.kind === "hand" ? stops.find((x) => x.id === "simul-ridge")! : null;
+    if (block && s < block.at) end = Math.min(end, Math.max(s, block.at - CLEAR.right));
     let q = s;
     while (q < end && q < s + LONGEST && serving(q)) q += 0.12;
     if (q >= end || q >= s + LONGEST) return Math.min(q, end);
@@ -436,6 +442,18 @@ export function planHands(): Omit<HandsPlan, "empty" | "round"> {
       const h = moving(from, to, paced(to, t), { side, j, eye, view, body }), p = armFor(h, side, view, body);
       const q = pictured(V(0, 0.08, 0).applyQuaternion(p.hand).add(p.wrist), j);
       if (q.z < 0 && Math.abs(q.x) < -q.z * ACROSS && Math.abs(q.y) < -q.z * UP) count++;
+    }
+    return count / (LOOKS + 1);
+  }
+
+  /** Share of a way over which the arm shows where its sleeve ends: it is then right before the eye. */
+  function sleeveSeen(side: Side, from: Stay, to: Stay): number {
+    const LOOKS = 24;
+    let count = 0;
+    for (let i = 0; i <= LOOKS; i++) {
+      const t = i / LOOKS, j = at(from.to + (to.from - from.to) * t), eye = V(...j.eye), { view, body } = facingOf(j, turnYaw(j));
+      const p = armFor(moving(from, to, paced(to, t), { side, j, eye, view, body }), side, view, body);
+      if (sleeveEndSeen(p, view.clone().invert(), shiftOf(j, turnFor(VIEW, j.ground)), { across: ACROSS, up: UP })) count++;
     }
     return count / (LOOKS + 1);
   }
@@ -559,13 +577,14 @@ export function planHands(): Omit<HandsPlan, "empty" | "round"> {
       // The best there is a clear way to.
       const before = last.to;
       last.to = start;
-      let best: { next: Stay; end: number; deep: number } | null = null;
+      let best: { next: Stay; end: number; deep: number; bad: number } | null = null;
       for (const { h, end: e } of able.sort((a, b) => b.score - a.score).slice(0, 14)) {
         const next: Stay = { ...stay(h.kind, end), position: h.position, quaternion: h.quaternion, normal: h.normal, lean: h.lean, pose: h.pose };
         const { arc, deep } = arcFor(side, last, next, at);
         next.arc = arc;
-        if (!best || deep < best.deep) best = { next, end: e, deep };
-        if (deep < 0.012) break;
+        const sleeve = sleeveSeen(side, last, next), bad = deep + 0.1 * sleeve;
+        if (!best || bad < best.bad) best = { next, end: e, deep, bad };
+        if (deep < 0.012 && !sleeve) break;
       }
       if (best && best.deep > 0.022) best = null;
       if (!best) last.to = before;

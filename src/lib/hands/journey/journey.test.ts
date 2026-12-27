@@ -6,12 +6,15 @@ import type { SampleRig } from "@/lib/rigs/contract";
 import { loadRig, sampleRig } from "@/lib/rigs/sample";
 import { type Journey, cardRightOf, itemPlacementAt, lensOf, standOf, turnFor } from "@/lib/scene/journey";
 import { SWING } from "../climb";
+import { wristForGrip } from "../ik";
+import { getPose } from "../poses";
 import type { Side } from "../skeleton";
 import { unpackPlan } from "./plan";
 import { PLAN } from "./planData";
+import { FINGER_OFF } from "./planner";
 import { routeAt } from "./route";
 import { type JourneyHand, LIFT, STOP_REACH, armNearEye, facingOf, handsAt, stopNear, shiftOf } from "./sample";
-import { SHAFT, forearmDepth, gloveDepth, shaftDepth } from "./surface";
+import { SHAFT, forearmDepth, gloveDepth, shaftDepth, tipsOff } from "./surface";
 import { walkOf } from "./walk";
 
 const plan = unpackPlan(PLAN);
@@ -51,6 +54,17 @@ function looks(view: { width: number; height: number }): Look[] {
   return list;
 }
 const where = (l: Look, side: Side) => `${side} hand ${l.hands[side].on} at px ${l.px.toFixed(0)}, route ${l.s.toFixed(2)} ${l.stop ?? ""}`;
+
+it("has all four fingers on the rock it holds", () => {
+  const off = SIDES.flatMap((side) =>
+    plan[side].filter((s) => s.kind === "hand" && s.pose !== "handJam").flatMap((s) => {
+      const pose = getPose(s.pose), far = Math.max(...tipsOff(wristForGrip(s, pose, side), s.quaternion, pose, side));
+      // The planner's own limit, and the rounding of what is kept.
+      return far > FINGER_OFF + 0.005 ? [`${side} ${s.pose} at route ${s.from.toFixed(2)}: ${(far * 100).toFixed(1)} cm`] : [];
+    }),
+  );
+  expect(off).toEqual([]);
+});
 
 /** Outlines of the cards on the page, -1..1 each way. */
 /** Whether a hand or its forearm is in the picture, or close to it: what is

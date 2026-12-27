@@ -4,13 +4,13 @@ import { Quaternion, Vector3 } from "three";
 import { beforeAll, describe, expect, it } from "vitest";
 import { loadRig, sampleRig } from "@/lib/rigs/sample";
 import { lensOf, turnFor } from "@/lib/scene/journey";
-import { ELBOW_AT, UPPER_SLEEVE, upperSleeve } from "../geometry";
 import { ARM_LIMITS, anglesOf } from "../ik";
 import type { Side } from "../skeleton";
 import { unpackPlan } from "./plan";
 import { PLAN } from "./planData";
 import { routeAt } from "./route";
 import { type JourneyHand, facingOf, shiftOf } from "./sample";
+import { sleeveEndSeen } from "./sight";
 import { walkOf } from "./walk";
 
 const view = { width: 1614, height: 1030 };
@@ -19,8 +19,6 @@ const SIDES = ["left", "right"] as const;
 const STEP = 3;
 /** A hand is in the picture without holding anything for at most this much of a screen. */
 const REACH = 0.15;
-/** How wide the sleeve is at its open end, from the middle. */
-const SLEEVE_END = 0.057;
 
 interface Look {
   px: number;
@@ -45,17 +43,7 @@ beforeAll(async () => {
         const { x, y, z } = Y.clone().multiplyScalar(d).applyQuaternion(q).add(wrist).applyQuaternion(back);
         return z < -0.02 && Math.abs(x / -z / across + shift) < 1 && Math.abs(y / -z / up) < 1;
       });
-    // The sleeve ends in a ring square to the upper arm, whose far
-    // side the arm itself hides unless the opening faces the eye.
-    const open = ({ placement: { body, wrist, forearm } }: JourneyHand) => {
-      const elbow = Y.clone().multiplyScalar(-ELBOW_AT).applyQuaternion(forearm).add(wrist);
-      const out = body.clone().sub(elbow).normalize(), end = elbow.clone().addScaledVector(out, UPPER_SLEEVE * upperSleeve(elbow, body)), square = new Quaternion().setFromUnitVectors(Y, out);
-      return Array.from({ length: 12 }, (_, k) => new Vector3(SLEEVE_END, 0, 0).applyAxisAngle(Y, (k * Math.PI) / 6)).some((q) => {
-        const near = q.applyQuaternion(square).dot(end) < 0 || out.dot(end) < 0;
-        const { x, y, z } = q.add(end).applyQuaternion(back);
-        return near && z < -0.02 && Math.abs(x / -z / across + shift) < 1 && Math.abs(y / -z / up) < 1;
-      });
-    };
+    const open = ({ placement }: JourneyHand) => sleeveEndSeen(placement, back, shift, { across, up });
     looks.push({ open: { left: open(hands.left), right: open(hands.right) }, px, where: `px ${px.toFixed(0)}, route ${routeAt(j).toFixed(1)} ${stop ?? ""}`, hands, shown: { left: shown(hands.left), right: shown(hands.right) } });
   }
 }, 60_000);

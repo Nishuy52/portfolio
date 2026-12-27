@@ -182,6 +182,19 @@ export function gloveDepth(wrist: Vector3, hand: Quaternion, pose: PoseSample, s
   return { palm, tips };
 }
 
+/** How far each fingertip but the thumb's is off the rock behind it or under it, metres, from the index on. */
+export function tipsOff(wrist: Vector3, hand: Quaternion, pose: PoseSample, side: Side): number[] {
+  const fk = forwardKinematics(pose.rotations), s = side === "right" ? 1 : -1;
+  return BONES.filter((b) => /Dip$/.test(b.name)).map((b) => {
+    const q = new Vector3(0, b.length * 0.85, 0).applyQuaternion(fk[b.name].quaternion).add(fk[b.name].position);
+    q.setX(q.x * s).applyQuaternion(hand).add(wrist);
+    const r = b.radius[1] * 0.9, behind = clearanceAt(q.x, q.y, q.z) - r;
+    let under = 0;
+    while (under < behind && clearanceAt(q.x, q.y - under - r, q.z) > 0) under += 0.004;
+    return Math.min(behind, under);
+  });
+}
+
 /** Deepest part of the forearm, from the cuff to near the elbow. */
 export function forearmDepth(p: HandPlacement, eye: Vec3): number {
   let deep = 0;
