@@ -1,10 +1,10 @@
 /** What the climber's own hands and arms take of the picture, and what they hide. */
 
 import { Matrix4, Quaternion, Vector3 } from "three";
-import { beforeAll, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { bonesOf } from "@/lib/rigs/articulate";
+import { stopOf } from "@/lib/rigs/checks";
 import { loadRig, sampleRig } from "@/lib/rigs/sample";
-import { STOPS } from "@/lib/rigs/stops";
 import { lensOf, plannedOf, turnFor } from "@/lib/scene/journey";
 import { walkPage } from "@/lib/scene/testPage";
 import { type Cover, coverOf } from "./cover";
@@ -41,7 +41,7 @@ it("mostly glove and forearm are seen, and never much of them", { timeout: 300_0
 it("the arm that holds on hides none of the draw", { timeout: 120_000 }, () => {
   const seen = sightOf(), wrong: string[] = [];
   for (const { id, from, to } of placements.filter((q) => q.id.endsWith("-protection"))) {
-    const stop = STOPS[id]!();
+    const stop = stopOf(id);
     const draws = Object.entries(stop.items).filter(([name, spec]) => !pointsOf(spec) && name !== "rope");
     for (const p of [0.6, 0.8, 1]) {
       const { items } = stop.at(p), { journey, hands } = walk.handsAt(from + (to - from) * p), eye = new Vector3(...journey.eye);
@@ -65,13 +65,13 @@ const LOOKS = 50;
 /** Not placing it: on the way there, and what comes after. */
 const NOT_YET = new Set(["approach"]), AFTER = /^(clip|tie|hang|lock|feed|pull|take)/;
 
-it("a piece can be seen while it is placed, and all of it once the hand has left", { timeout: 900_000 }, () => {
-  const seen = sightOf(), { across, up } = lensOf(view), wrong: string[] = [];
+describe("a piece can be seen while it is placed, and all of it once the hand has left", () => {
   let count = 0;
-  for (const { id, from, to } of placements) {
-    const stop = STOPS[id]!();
+  it.each(placements)("at $id", { timeout: 300_000 }, ({ id, from, to }) => {
+    const seen = sightOf(), { across, up } = lensOf(view), wrong: string[] = [];
+    const stop = stopOf(id);
     const pieces = Object.entries(stop.items).flatMap(([name, spec]) => ((points) => (points ? [{ name, points }] : []))(pointsOf(spec)));
-    if (!pieces.length) continue;
+    if (!pieces.length) return;
     // While one is placed, and at the end.
     const moments = Array.from({ length: LOOKS + 1 }, (_, i) => i / LOOKS).flatMap((p) => {
       const phase = sampleRig(id, p).grips.right?.phase ?? "";
@@ -100,13 +100,13 @@ it("a piece can be seen while it is placed, and all of it once the hand has left
       const last = looks[looks.length - 1];
       if (last.free < 0.95) wrong.push(`${id} ${name}: ${(100 * last.free).toFixed(0)} % seen at the end`);
     }
-  }
-  expect(count).toBeGreaterThan(8);
-  expect(wrong).toEqual([]);
+    expect(wrong).toEqual([]);
+  });
+  it("on the way there are pieces enough", () => expect(count).toBeGreaterThan(8));
 });
 
 it("the knot of the last belay is seen while it is tied", { timeout: 120_000 }, () => {
-  const seen = sightOf(), { from, to } = placements.find((q) => q.id === "last-belay")!, stop = STOPS["last-belay"]!(), free: number[] = [];
+  const seen = sightOf(), { from, to } = placements.find((q) => q.id === "last-belay")!, stop = stopOf("last-belay"), free: number[] = [];
   for (let p = 0; p < 1; p += 0.005) {
     if (!["tie", "tension"].includes(sampleRig("last-belay", p).grips.left?.phase ?? "")) continue;
     const { journey, hands } = walk.handsAt(from + (to - from) * p), eye = new Vector3(...journey.eye);

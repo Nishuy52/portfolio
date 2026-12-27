@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import { vDist, vDot, vLen, vNorm, vSub } from "@/lib/gear/math";
 import { lengths, pointsAt } from "@/lib/gear/taut";
 import type { Vec3 } from "@/lib/gear/types";
@@ -37,6 +37,9 @@ const STANDS = { rope: 0.05, sling: 0.035 };
 const ROUND = 0.016;
 
 describe.each(Object.keys(STOPS) as StopId[])("what is soft at %s", (id) => {
+  // Working the stop out takes far longer than looking at it: once for all three, on its own time.
+  beforeAll(() => void stopOf(id), 600_000);
+
   it("does not stand up by itself", () => {
     const unseen = unseenAt(id), stop = stopOf(id), up: Record<string, string> = {}, worst: Record<string, number> = {};
     for (const p of steps(40)) {
