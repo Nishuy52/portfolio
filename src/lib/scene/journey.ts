@@ -294,7 +294,7 @@ function plan(layout: RouteLayout) {
   };
   const rise = (id: WallSiteId) => at(id, (w) => onStage([0, w.eyeV, 0])[1], 0.03);
   /** At arm's length from the wall, except while looking out at a card. */
-  const across = (id: WallSiteId) => at(id, (w) => w.u + 0.14);
+  const across = (id: WallSiteId) => at(id, (w) => w.u + (wallSite(id).beside ?? 0.14));
   const work = (id: WallSiteId, wall = 0): Knot[] => at(id, () => wall + WORK_DISTANCE + (wallSite(id).back ?? 0));
   const card = (w: CardWindow, wall = 0): Knot[] => [
     [w.read, wall + near],
@@ -403,6 +403,7 @@ function plan(layout: RouteLayout) {
   const u = createTrack([
     [s.flyIn[1], LEADER_AT_FOOT[0]],
     ...(Object.keys(WALL_SITES) as WallSiteId[]).flatMap(across),
+    [lip2[1], gained[0]],
   ]);
   const tilt = createTrack([
     [s.flyIn[1], PITCH.wall],

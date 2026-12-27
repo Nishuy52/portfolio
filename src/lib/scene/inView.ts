@@ -2,7 +2,7 @@
  *  is. The mesh of a part and its pen work always come and go together. */
 
 import { FACE_V, WALL_BREAK, WALL_TOP, wallRise } from "./face";
-import { type Part, middleOfChunk, partName } from "./jobs";
+import { type Part, isUpper, middleOfChunk, partName } from "./jobs";
 import type { Journey } from "./journey";
 import type { LandmarkId } from "./landmarks";
 
@@ -63,7 +63,7 @@ export function shows(j: Readonly<Journey>, has: (name: string) => boolean): (pa
   return (part) => {
     if ("set" in part) return seen[part.set];
     if (!inReach(part.chunk)) return false;
-    return part.far ? across || !has(partName({ ...part, far: false })) : !across;
+    return part.far ? across || !has(partName({ ...part, far: false })) : !(across && isUpper(part.chunk));
   };
 }
 
