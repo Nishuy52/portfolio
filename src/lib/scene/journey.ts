@@ -403,6 +403,7 @@ function plan(layout: RouteLayout) {
   const u = createTrack([
     [s.flyIn[1], LEADER_AT_FOOT[0]],
     ...(Object.keys(WALL_SITES) as WallSiteId[]).flatMap(across),
+    [lip2[1], gained[0]],
   ]);
   const tilt = createTrack([
     [s.flyIn[1], PITCH.wall],
