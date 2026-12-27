@@ -406,7 +406,7 @@ function fingersAt(y: Vector3, side: Side, body: Quaternion, under = 0): Quatern
 
 /** How far the hand is turned under the stem of a cam, radians: where the eye
  *  looks along it, only the palm up leaves the lobes to be seen. */
-const UNDER: Partial<Record<StopId, number>> = { "p2-belay": 2.36 };
+const UNDER: Partial<Record<StopId, number>> = { "p2-belay": 2.7 };
 
 /** Where a hand takes hold a little off the rig's grip, in the frame of the
  *  shoulders, over a part of the stop. */
@@ -449,6 +449,8 @@ function looseness(plan: HandsPlan, id: StopId, side: Side, p: number, over: num
 const LOOSENS = { fingers: 0.012, wrist: 0.05 };
 /** The fingers begin as they let go, this much before they are clear. */
 const LETS_GO = 0.012;
+/** ... but not where they would open in front of the piece he is looking at. */
+const EYES_ON: Partial<Record<StopId, boolean>> = { "p2-belay": true };
 
 /** How the hand goes round the rock at `p`. */
 function roundAt(plan: HandsPlan, id: StopId, side: Side, p: number): { swing: number; flex: number; off: number } {
@@ -487,7 +489,7 @@ function gripAt(rig: SampleRig, plan: HandsPlan, id: StopId, side: Side, p: numb
     if (!FIXED.has(held) && !ROUND.has(held) || held === "screwCrank") by += share;
     roll += share * (held === "sleeveTwist" ? THUMB_IN + screwing(near, now.body) : THUMB_IN);
   }
-  pose = blendPoses(pose, getPose("rest"), looseness(plan, id, side, p, LOOSENS.fingers, LETS_GO));
+  pose = blendPoses(pose, getPose("rest"), looseness(plan, id, side, p, LOOSENS.fingers, EYES_ON[id] ? 0 : LETS_GO));
   const loose = looseness(plan, id, side, p, LOOSENS.wrist);
   [free, by] = [free + (1 - free) * loose, by + (1 - by) * loose];
   // At fixed places, those at the ends coming in and going out by weight.
