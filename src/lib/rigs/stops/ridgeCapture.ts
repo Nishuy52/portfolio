@@ -9,6 +9,7 @@ import type { GripPoint, Pose, Vec3 } from "@/lib/gear/types";
 import { captureBoulder, getRidge } from "@/lib/scene/placements";
 import { frameAt, type ItemState, type Moment, type Stop } from "../model";
 import { along, bring, falling, finished, hipOf, movedGrips, onTheRope, phasesOf, throughPulley, turningTo } from "./common";
+import { asDrawn } from "./drawn";
 import { eyeAt, slinger } from "./eyes";
 import { lattice } from "./palms";
 
@@ -16,7 +17,7 @@ import { lattice } from "./palms";
 const crest = lattice((x, z) => getRidge().heightAt(x, z), 0.01);
 
 const { at: phases, table } = phasesOf<Exclude<CinchPulleyPhase, "open" | "rope" | "close"> | "fetch">([
-  ["pass", 10.4], ["girth", 2.3], ["cinch", 2.4], ["fetch", 3.1], ["clip", 4], ["lock", 1.2], ["release", 3], ["draw", 3.8], ["run", 4.7],
+  ["pass", 10.4], ["girth", 2.3], ["cinch", 2.4], ["fetch", 5.2], ["clip", 3.8], ["lock", 1.1], ["release", 2.6], ["draw", 3.3], ["run", 4],
 ]);
 
 /** Where the hand pulls on the second's strand, from where it leaves the wheel, to see that it holds, metres. */
@@ -38,8 +39,8 @@ function rodPose(from: Vec3, to: Vec3): Pose {
 }
 
 export function ridgeCapture(): Stop {
-  const { shape, position, turn, line } = captureBoulder();
-  const rock = frameAt(position, quatAxisAngle([0, 1, 0], turn));
+  const { shape: plain, position, turn, line } = captureBoulder();
+  const rock = frameAt(position, quatAxisAngle([0, 1, 0], turn)), shape = asDrawn("ridge-horn-0", plain, rock);
   const { eye, yaw } = eyeAt("simul-ridge");
   const hip = hipOf(eye, yaw);
   const sewnOf = ({ sling, slingAcross, sewn }: { sling: readonly Vec3[]; slingAcross: readonly Vec3[]; sewn: number }) => sewnOverlap(sling, slingAcross, sewn);

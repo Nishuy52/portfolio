@@ -11,7 +11,7 @@ import { carabinerPoints } from "./carabiner";
 import { narrowRod, narrowWrap } from "./draw";
 import { QUAT_IDENTITY, clamp, easeInOut, lerp, secant, smoothstep, spans, vAdd, vCross, vDot, vLerp, vNorm, vScale, vSub } from "./math";
 import { WEBBING } from "./sling";
-import { lengths, pointsAt, rockFromSections, tautLoop, tautLoopOfLength, type Rock, type RockSection, type TautLoop } from "./taut";
+import { lengths, pointsAt, rockFromSections, tautLoop, tautLoopOfLength, type Edges, type Rock, type RockSection, type TautLoop } from "./taut";
 import { grip, timelineFrame } from "./timeline";
 import { handsOn, tossed, type Toss } from "./toss";
 import { polylineLength } from "./tube";
@@ -34,6 +34,8 @@ export interface Horn {
    * hornSections makes a plausible horn that is rooted in the wall.
    */
   sections?: readonly RockSection[];
+  /** And as it is drawn, in the same frame, where that is finer: what a loose sling lies on. */
+  edges?: Edges;
 }
 
 /** An outline from overall sizes, for when there is no cross-section to give: `square` 2 is an oval, 5 boxy. */

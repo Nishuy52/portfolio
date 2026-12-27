@@ -243,7 +243,9 @@ export function guidePlate({ bar, out, room, pocket, sling, fetch: FETCH, pulls 
     if (feed < 1 || (clip > 0 && clip < 0.75)) {
       // Both strands of the bight, just in front of the plate; while the other hand clips it, this one keeps it there.
       const g = { ...grip(vAdd(plate.point([PLATE.slot.at, -0.012, Math.max(0.03, ahead + 0.03)]), up), into, [0, 1, 0], "clip"), phase: "feed the bight" };
-      f.grips = feed < 1 ? { right: g, left: { ...grip(r.lap, DOWN, near, "grip"), phase: "lay the slack over the sling" } } : { left: g };
+      const lap = { ...grip(r.lap, DOWN, near, "grip"), phase: "lay the slack over the sling" };
+      // The slack comes up with the bight, and the other hand to it there.
+      f.grips = feed >= 1 ? { left: g } : vLen(up) < 0.12 ? { right: g, left: lap } : { right: g };
     }
     if (clip > 0) {
       const l = ropeLocker(clamp((clip - FETCH) / (1 - FETCH)), locked), whole = plate.place(l.pose);

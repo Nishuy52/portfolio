@@ -31,7 +31,7 @@ import { clipping, PULLEY, PULLEY_PHASES, camAngleOnRope, pulleyPlacement, pulle
 import { bearing, creepAngle, crestRope, lockerAt, pulleyAt, ridgeRopePath, rigTurn, seatFrom, settle, swingTowards, type RidgeRope } from "./ridgeRope";
 import { WEBBING } from "./sling";
 import { HELD, NODES, slingOver, widthsOf, type Climber, type Over } from "./slingOver";
-import { lengths } from "./taut";
+import { drawnRock, edgesOf, lengths, type Drawn } from "./taut";
 import { grip, timelineFrame } from "./timeline";
 import type { GripPoint, PhaseSpan, PlacementFrame, Vec2, Vec3 } from "./types";
 import { convexHull, depthInside, growOutline, wrapOutline } from "./wrap";
@@ -89,10 +89,15 @@ interface Track {
   flat: [number, number];
   /** Middle of the doubled sling, and which way is off the rock, at `s` from the hitch round to the hitch and on down the tail. `up`: from one strand to the other, where that is not plumb. */
   at(s: number): { p: Vec3; out: Vec3; up?: Vec3 };
+  /** Where it is loose: a strand moved off the rock. */
+  clear?: (p: Vec3) => Vec3;
 }
 
 /** Height of the ground under a point, in the frame of the rock the sling goes round. */
 export type Ground = (p: Vec3) => number;
+
+/** A loose sling is kept this much further off than a tight one. */
+const MARGIN = 0.0006;
 
 /** The rock the sling goes round, in the hitch's frame: its outline at the sling line, and a point moved clear of all of it. */
 interface Block {
@@ -118,6 +123,7 @@ function track({ outline: rock, clear }: Pick<Block, "outline" | "clear">, open:
   return {
     ...base,
     loop,
+    clear: (p) => clear(p, -MARGIN),
     flat: [base.flat[0] * (loop / base.loop), base.flat[1] * (loop / base.loop)],
     at(d) {
       if (d > loop) return base.at(base.loop + d - loop);
@@ -241,7 +247,7 @@ function lay(way: Track, from: number, to: number, fine: number): Laid {
     });
   const first = side[0], last = side[side.length - 1];
   const before = vNorm(vSub(side[side.length - 1].p, side[side.length - 3].p)), after = vNorm(vSub(side[0].p, side[1].p));
-  const points = [...strand(1), ...bend(last, before, last.half, 1), ...strand(-1).reverse(), ...bend(first, after, lerp(first.half, 0.005, round), -1)];
+  const points = [...strand(1), ...bend(last, before, last.half, 1), ...strand(-1).reverse(), ...bend(first, after, lerp(first.half, 0.005, round), -1)].map(way.clear ?? ((p) => p));
   const n = points.length;
   const width = (q: (typeof side)[number], i: number, flat: Vec3, soft: number) => {
     const t = Math.sin((Math.PI * (i + 1)) / (ENDS + 1));
@@ -283,20 +289,27 @@ function tailEnd(rock: Pick<Block, "outline" | "clear">, sling: number, open: nu
 /** The locker's bar, given where the tail's end has come to. */
 const barOf = (way: Track, to: number) => way.at(to).p;
 
+const drawn = new WeakMap<Horn, Drawn>();
+/** As it is drawn, which is what a sling that is still loose lies on. */
+function solidOf(horn: Horn): Drawn {
+  let rock = drawn.get(horn);
+  if (!rock) drawn.set(horn, (rock = drawnRock(horn.edges ?? edgesOf(hornSections(horn).map(({ y, outline }) => outline.map(([x, z]): Vec3 => [x, y, z]))))));
+  return rock;
+}
 /** Into the hitch's frame, facing +Z, from the boulder's; and back. */
 function facing(boulder: Horn, angle: number): Block {
-  const c = Math.cos(angle), s = Math.sin(angle), turn = spun(angle), rock = hornRock(boulder), lift = CINCH_LIFT + 0.0006;
+  const c = Math.cos(angle), s = Math.sin(angle), turn = spun(angle), solid = solidOf(boulder), lift = CINCH_LIFT + MARGIN;
   const sections = hornSections(boulder).filter((q) => q.y >= 0), lid = sections[sections.length - 1];
   return {
     outline: convexHull(boulder.outline).map(([x, z]): Vec2 => [x * c - z * s, x * s + z * c]),
     clear: (p, more = 0) => {
-      const q = turn.out(p), r = rock.push(q, lift + more);
+      const q = turn.out(p), r = solid.push(q, lift + more);
       if (r === q) return p;
-      // Near the tip the way out is up.
-      return lid.y + lift + more - q[1] < vDist(q, r) && depthInside(convexHull(lid.outline), [q[0], q[2]]) > 0 ? turn.in([q[0], lid.y + lift + more, q[2]]) : turn.in(r);
+      // Near a flat top the way out is up.
+      return !boulder.edges && lid.y + lift + more - q[1] < vDist(q, r) && depthInside(convexHull(lid.outline), [q[0], q[2]]) > 0 ? turn.in([q[0], lid.y + lift + more, q[2]]) : turn.in(r);
     },
     half: (way) => Math.max(...sections.flatMap((q) => q.outline.map(([x, z]) => Math.abs(vDot(turn.in([x, 0, z]), way))))),
-    top: lid.y,
+    top: solid.top,
   };
 }
 const spun = (angle: number) => {
@@ -529,17 +542,8 @@ function laying(horn: Horn, angle: number, block: Block, sling: number, tail: Ta
   if (pass < 1) {
     const { pass: over, from, to } = limpOver(horn, angle, block, sling, tail, fine, loosest, climber, ground), { way, fists } = over(pass);
     let first = from;
-    // Neither strand of it goes through a corner.
-    const lift = -0.0006 * smoothstep(0.86, 1, pass);
-    const lain = (): Laid => {
-      const laid = lay(way, first, to, fine), points = laid.points.map((p) => block.clear(p, lift));
-      return { ...laid, points, length: lengths([...points, points[0]]).at(-1)! };
-    };
-    let laid = lain();
-    for (let i = 0; i < 6; i++) {
-      first += (laid.length - 2 * sling) / 2;
-      laid = lain();
-    }
+    for (let i = 0; i < 16; i++) first += (lay(way, first, to, fine).length - 2 * sling) / 4;
+    const laid = lay(way, first, to, fine);
     return { laid, hands: { right: way.at(first + fists.right.held).p, left: way.at(from + fists.left.held).p, thumbs: { right: fists.right.thumb, left: fists.left.thumb }, through: false }, open };
   }
   const { way, to } = tailEnd(block, sling, open, fine, tail);

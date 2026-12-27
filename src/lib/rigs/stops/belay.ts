@@ -36,7 +36,7 @@ const BUILD = [
   ["bring", 1.7], ["placeA", 2.6], ["placeB", 3.9], ["hookA", 2.1], ["hookB", 2.2], ["cordUp", 1.1], ["cordA", 1.7], ["cordB", 1.7], ["tie", 2.6], ["locker", 1.8], ["lock", 0.5], ["load", 0.9],
 ] as const;
 /** The brake hand takes its time over the pulls: the card is read beside them. */
-const GUIDE = [["hang", 1.7], ["lockPlate", 0.5], ["feed", 1.9], ["clipRope", 2.1], ["lockRope", 0.6], ["test", 0.8], ["take", 4.55]] as const;
+const GUIDE = [["hang", 1.7], ["lockPlate", 0.5], ["feed", 1.9], ["clipRope", 2.4], ["lockRope", 0.6], ["test", 0.8], ["take", 4.25]] as const;
 type Phase = (typeof BUILD)[number][0] | GuidePhase;
 /** Less of the page there: what a hand could not do in its share of it gets more. A screw takes longer to go in than a cam. */
 const SHORT = { bring: 2, placeB: 6.4, hookA: 2.4, hookB: 2.6, cordUp: 1.5, locker: 2.3 };

@@ -1,6 +1,6 @@
 /** One piece on a pitch: placed, tested, a draw on it, and the rope clipped. */
 
-import { smoothstep, vAdd } from "@/lib/gear/math";
+import { DEG, smoothstep, vAdd } from "@/lib/gear/math";
 import { NUT_SIZES } from "@/lib/gear/nut";
 import type { Vec3 } from "@/lib/gear/types";
 import { BELAY } from "@/lib/scene/belayer";
@@ -10,7 +10,7 @@ import { WALL_SITES, wallFeatures, type WallSiteId } from "@/lib/scene/placement
 import type { Moment, Stop } from "../model";
 import { bring, finished, hipOf, moved, movedGrips, phasesOf } from "./common";
 import { eyeAt } from "./eyes";
-import { MAIN, clipGate, clipLoad, clipRope, hangDraw, iceNear, placeCam, placeHex, placeNut, placeScrew, placeTricam, rockUnder, type DrawKind, type Placed } from "./wall";
+import { MAIN, clipGate, drapedDraw, clipLoad, clipRope, hangDraw, iceNear, placeCam, placeHex, placeNut, placeScrew, placeTricam, rockUnder, type DrawKind, type Placed } from "./wall";
 
 const width = (v: number) => getFace().crackAt(MAIN, v).width;
 /** The height near `v` at which the main crack is `wide`, going up from its pinch. */
@@ -31,7 +31,7 @@ function bestNut(v: number): { size: string; v: number } {
 }
 
 /** The page is short there for a long screw: it is in by this many turns when the view comes to it. */
-const BITTEN = 8;
+const BITTEN = 10;
 
 function tricamAt(id: WallSiteId, size: string): Placed {
   const f = wallFeatures(getFace(), id)[0] as CrackFeature;
@@ -51,7 +51,11 @@ export const PIECES: Partial<Record<WallSiteId, { piece: () => Placed; draw: Dra
     },
     draw: "sport",
   },
-  "p1-protection-2": { piece: () => placeCam("cam", "cam-24", WALL_SITES["p1-protection-2"].v), draw: "sport" },
+  "p1-protection-2": {
+    // Over a ledge: a whole sling, so that its carabiner hangs below the edge. The stem stands out as the pull comes.
+    piece: () => placeCam("cam", "cam-24", WALL_SITES["p1-protection-2"].v, 60 * DEG),
+    draw: "draped",
+  },
   "p2-protection": { piece: () => placeCam("cam", "cam-67", WALL_SITES["p2-protection"].v), draw: "alpine" },
   "p3-protection": { piece: () => tricamAt("p3-protection", "tricam-2"), draw: "alpine" },
   "p3-protection-2": {
@@ -87,7 +91,7 @@ export function protection(id: WallSiteId): Stop {
   const hip = hipOf(eye, 0);
   const out: Vec3 = [0, 0, 1];
   // The way on is up and to the right of the crack, where the climber is: gates face left.
-  const runner = hangDraw("draw", draw, piece, eye[0] >= piece.clip[0] ? -1 : 1, room);
+  const facing = eye[0] >= piece.clip[0] ? -1 : 1, runner = draw === "draped" ? drapedDraw("draw", piece, facing, room) : hangDraw("draw", draw, piece, facing, room);
   const seat = runner.seat, gate = eye[0] >= piece.clip[0] ? -1 : 1;
   /** Up from the harness, clear of what bulges between. */
   const carry = (t: number): Vec3 => vAdd(bring(hip, piece.clip, t), [0, 0, 0.12 * Math.sin(Math.PI * smoothstep(0, 1, t) ** 1.6)]);
@@ -97,7 +101,7 @@ export function protection(id: WallSiteId): Stop {
   });
   const at = (progress: number): Moment => {
     const on = phases(progress);
-    const p = piece.at(on("place"));
+    const p = piece.at(on("place"), runner.pull?.(on("hook")));
     const m: Moment = { items: { ...p.items }, strands: { ...p.strands, rope: null }, grips: p.grips, ropeIn: null, ropeOut: null };
     for (const k in runner.items) m.items[k] = null;
     for (const k in runner.strands) m.strands[k] = null;

@@ -25,8 +25,8 @@ export function slinger(id: StopId, rock: Frame): Climber {
   const [x, y, z, w] = rock.pose.orientation, back = (p: Vec3) => quatRotate([-x, -y, -z, w], p);
   return { eye: back(vSub(eye, rock.pose.position)), forward: back([-Math.sin(heading + aside), 0, -Math.cos(heading + aside)]) };
 }
-/** By this share of the stop the climber leans in over the block. */
-const SLUNG_AT = 0.3;
+/** The middle of the lift: the climber stands tall for it. */
+const SLUNG_AT = 0.15;
 
 /** How long a stop lasts, in screens of scroll. */
 export function screensOf(id: StopId): number {

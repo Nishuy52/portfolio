@@ -114,6 +114,13 @@ export function fistsOver({ climber: { eye, forward }, length, goal, half, deep,
   };
 }
 
+/** Without the shiver of a chain settling: each moment as the ones about it have it. */
+function steadied(keys: Vec3[][]): Vec3[][] {
+  for (let turn = 0; turn < CALM; turn++) keys = keys.map((q, k) => (k && k < keys.length - 1 ? q.map((x, i) => vLerp(x, vLerp(keys[k - 1][i], keys[k + 1][i], 0.5), 0.5)) : q));
+  return keys;
+}
+const CALM = 12;
+
 /** The sling all the way through. */
 export function slingOver(site: OverSite): (t: number) => Over {
   const { length, clear, ground, goal } = site, step = length / (NODES - 1);
@@ -176,7 +183,7 @@ export function slingOver(site: OverSite): (t: number) => Over {
       for (let i = 1; k && i <= STEPS; i++) relax((k - 1 + i / STEPS) / KEYS);
       out.push(p);
     }
-    return out;
+    return steadied(out).map((q) => q.map(free));
   };
   return (t) => {
     keys ??= work();

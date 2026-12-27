@@ -15,6 +15,7 @@ import { frameAt, type Frame, type Moment, type Stop } from "../model";
 import { along, bring, finished, hipOf, moved, phasesOf } from "./common";
 import { LAYOUT, eyeAt, slinger } from "./eyes";
 import { hookOver } from "./lastBelay";
+import { asDrawn } from "./drawn";
 import { clipGate, clipLoad, clipRope, hangDraw, intoBasket, placeCam } from "./wall";
 
 const feature = (id: string) => ridgePlan(LAYOUT.leads.length).sites.find((s) => s.id === id)!.feature;
@@ -36,7 +37,7 @@ const toHarness = (seat: Vec3, through: Vec3, hip: Vec3): Vec3[] => {
 export function slungHorn(): Stop {
   const id = "ridge-placement-1";
   const f = feature(id) as RidgeHornFeature;
-  const horn = getRidge().hornShapeOf(f.id), solid = hornRock(horn);
+  const horn = asDrawn(f.id, getRidge().hornShapeOf(f.id), facing(f.sling.centre, f.normal)), solid = hornRock(horn);
   const rock = facing(f.sling.centre, f.normal);
   const { eye, yaw } = eyeAt(id);
   const hip = hipOf(eye, yaw);
