@@ -41,6 +41,17 @@ export function tieInOf({ eye, heading, leaning }: Pick<Journey, "eye" | "headin
   return at.map((v, i) => eye[i] - (1 - follow) * leaning[i] + v) as Vec3;
 }
 
+/** On from the knot, right back under the eye: looking down at the waist, the
+ *  end of the rope would show. In the climber's own axes. */
+const TO_HIPS: Vec3 = [0.004, -0.05, 0.22];
+/** That way, from the hips to the knot, in line with the rope that leaves it
+ *  for `next`. Without the knot itself. */
+export function fromHips(knot: Vec3, next: Vec3, heading: number): Vec3[] {
+  const hips = turnBy(heading, TO_HIPS).map((v, i) => v + knot[i]) as Vec3;
+  const on = lerp3(knot, next, -0.07 / Math.max(1e-6, distance(knot, next)));
+  return [0, 0.2, 0.4, 0.6, 0.8].map((t) => lerp3(lerp3(hips, on, t), lerp3(on, knot, t), t));
+}
+
 /** The slack in a stretch that runs up to the harness: a little, and more
  *  each time the belayer has paid out an armful. Metres. */
 const SLACK = { least: 0.05, share: 0.012, armful: 0.07, every: 0.9 } as const;
