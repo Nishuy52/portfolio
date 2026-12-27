@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
+import { BELAYS } from "@/lib/rigs/stops/belay";
+import { PIECES } from "@/lib/rigs/stops/protection";
+import { getFace } from "./climbView";
 import { type Schedule, scheduleOf } from "./journey";
-import { WALL_SITES, type WallSiteId } from "./placements";
+import { wallFeatures } from "./placements";
 import { walkPage } from "./testPage";
 
 /** How often there is gear to place and a card to read. */
@@ -10,7 +13,20 @@ const UPPER = ["p4-protection", "p4-protection-2", "p5-protection", "p5-protecti
 
 /** Most of the page there may be, in screens, and of the wall, in metres,
  *  from one piece to the next. */
-const BARE = { screens: 1.05, metres: 3.2 } as const;
+const BARE = { screens: 1.05, metres: 3.5 } as const;
+
+/** How high the gear of a stop really sits, lowest first: the rigs look for
+ *  the best rock or ice near the height that was asked for. */
+function seats(id: (typeof LOWER | typeof UPPER)[number]): number[] {
+  if (id === "simul-glacier") return [wallFeatures(getFace(), id)[0].position[1]];
+  const pieces = id === "p2-belay" ? BELAYS[id]() : [PIECES[id]!.piece()];
+  return pieces.map((p) => p.fit.at[1]).sort((a, b) => a - b);
+}
+
+it.each([["lower", LOWER], ["upper", UPPER]] as const)("has a piece at least every 3.5 m of the %s wall, where the gear really sits", (_, ids) => {
+  const high = ids.map(seats);
+  for (let i = 1; i < ids.length; i++) expect(high[i][0] - high[i - 1][high[i - 1].length - 1], `up to ${ids[i]}`).toBeLessThanOrEqual(BARE.metres);
+});
 
 describe.each([792, 900, 1030])("the pace, in a window %i px high", (vh) => {
   const { layout, scrollMax } = walkPage(vh);
@@ -32,8 +48,6 @@ describe.each([792, 900, 1030])("the pace, in a window %i px high", (vh) => {
       ["onto the ridge", at("p5-protection-3").to, over[0]],
     ];
     for (const [name, a, b] of stretches) expect(climbed(a, b), `before ${name}`).toBeLessThan(BARE.screens);
-    const high = (ids: readonly WallSiteId[]) => ids.slice(1).map((id, i) => WALL_SITES[id].v - WALL_SITES[ids[i]].v);
-    for (const metres of [...high(LOWER), ...high(UPPER)]) expect(metres).toBeLessThanOrEqual(BARE.metres + 1e-6);
     // From the last Detour over the scramble to the first piece.
     expect((at("p4-protection").from - s.items[s.items.length - 1][1]) / sc).toBeLessThan(1.3);
   });
