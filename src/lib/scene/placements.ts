@@ -68,7 +68,7 @@ const LOOKS: Readonly<Record<string, { glance?: Glance; lean?: Lean; feet?: Vec3
   "p5-protection-3": { glance: SCREW },
   // Up to the block, near enough for both arms round it; back a little to
   // clip, down with the pulley as it is let down and tried; and back.
-  "simul-ridge": { glance: [[0, -0.362], [0.1, -0.62], [0.5, -0.62], [0.6, -0.55], [0.7, -0.7], [0.8, -0.7], [0.98, -0.362], [1, -0.362]], feet: [0.12, 0, -0.5], lean: [[-0.4, 0, 0, 0], [0.08, 0.318, 0, -0.749], [0.53, 0.318, 0, -0.749], [0.61, 0.06, -0.26, -0.84], [0.7, 0.06, -0.26, -0.84], [1, 0.04, -0.08, -0.3]] },
+  "simul-ridge": { glance: [[0, -0.362], [0.1, -0.62], [0.5, -0.62], [0.6, -0.55], [0.7, -0.7], [0.8, -0.7], [0.98, -0.362], [1, -0.362]], feet: [0.12, 0, -0.5], lean: [[-0.4, 0, 0, 0], [0.08, 0.318, 0.03, -0.725], [0.53, 0.318, 0.03, -0.725], [0.57, 0.19, -0.1, -0.745], [0.61, 0.06, -0.26, -0.84], [0.7, 0.06, -0.26, -0.84], [1, 0.04, -0.08, -0.3]] },
   "ridge-placement-1": { glance: [[0, -0.5], [0.08, -0.7], [0.53, -0.7], [0.61, -0.5], [1, -0.5]], lean: [[-0.14, 0, 0, 0], [0.06, 0.018, -0.12, -0.481], [0.53, 0.018, -0.12, -0.481], [0.61, 0, -0.12, -0.33]] },
   "ridge-placement-2": { lean: [[0.02, 0, 0, 0], [0.3, 0, -0.15, -0.22], [0.56, 0, -0.17, -0.22], [0.8, 0, -0.4, -0.25]] },
   // Up as the cord goes over the flake; the flake and the summit together;
@@ -90,7 +90,7 @@ export const WALL_SITES = {
   "p2-protection": { kind: "protection", suits: ["cam"], u: 0, v: 8.3, eyeV: 8.3, beside: -0.1 },
   "p2-belay": { kind: "belay", suits: ["cam", "nut", "nut"], u: 0, v: 11.4, eyeV: 11.3 },
   "p3-protection": { kind: "protection", suits: ["tricam"], u: 0, v: 13.35, eyeV: 13.4 },
-  "p3-protection-2": { kind: "protection", suits: ["hex"], u: 0, v: 15.55, eyeV: 15.6, back: 0.1 },
+  "p3-protection-2": { kind: "protection", suits: ["hex"], u: 0, v: 15.55, eyeV: 15.6, back: 0.13 },
   "simul-glacier": { kind: "progress-capture", suits: ["bolt", "progress-capture"], ...BOLT_AT["simul-glacier"], eyeV: 16.95 },
   "p4-protection": { kind: "protection", suits: ["tricam"], u: 0, v: 21.35, eyeV: 21.4 },
   "p4-protection-2": { kind: "protection", suits: ["ice-screw"], u: 0.08, v: 23.45, eyeV: 23.45, beside: 0.02 },
