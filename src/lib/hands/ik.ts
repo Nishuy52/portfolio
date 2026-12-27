@@ -248,7 +248,7 @@ function placeNaturally(target: Pick<GripTarget, "position" | "quaternion">, pos
       3 * strain(a.flex, 20, ARM_LIMITS.flex) +
       4 * strain(a.aside > 0 ? a.aside : (a.aside * ARM_LIMITS.thumb) / ARM_LIMITS.little, 8, ARM_LIMITS.thumb) +
       4 * strain(a.roll, 45, ARM_LIMITS.roll) +
-      1.2 * firm * (turn / (35 * DEG)) ** 2 +
+      6 * firm * (turn / (35 * DEG)) ** 2 +
       // Under the hand or beside it, and outside the body.
       6 * (Math.max(0, elbow.y - wrist.y + 0.1) / 0.1) ** 2 * (firm > 1 ? 0 : 1) +
       6 * (Math.max(0, 0.12 - s * elbow.x) / 0.1) ** 2 +

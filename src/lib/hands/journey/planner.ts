@@ -261,6 +261,8 @@ const LONGEST = 2;
 const APART = 0.23;
 /** ... and no nearer the middle than this, or hand and sleeve swing past the face. */
 const NOT_BEFORE_FACE = 0.15;
+/** ... nor further out, or they are out of the picture this close to the ice. */
+const STILL_SEEN = 0.2;
 /** ... and a hand on the rock is at least this far out, clear of what the other one does. */
 const OUTWARD = 0.3;
 /** The other hand's hold is this far to its side of the crack at a stop, or its arm hides the gear. */
@@ -453,7 +455,7 @@ export function planHands(): HandsPlan {
     before.to = start;
     // A tool the hand leaves for the gear has to see that through, and one that
     // holds the climber the other one's swing.
-    const need = next ?? leaves.find((x) => x.side === side && x.from > end - 0.01 && x.from < end + 1.2)?.to ?? others;
+    const need = next ?? leaves.find((x) => x.side === side && x.from > end - 0.01 && x.from < end + 1.2)?.to ?? null;
     const taken = away.kind === "ready" ? null : away.position;
     const able = toolHolds(side, V(...j.eye))
       .filter((h) => !taken || h.position.distanceTo(taken) > 0.2)
@@ -461,9 +463,10 @@ export function planHands(): HandsPlan {
       .filter((x) => x.end - end > 0.2)
       .map((x) => {
         const { h } = x, serves = x.end - end, short = need === null ? 0 : need - x.end;
+        const alone = need === null && others !== null ? Math.max(0, others - x.end) : 0;
         const out = signOf(side) * (h.position.x - j.eye[0]);
-        const aside = Math.abs(out - Math.max(NOT_BEFORE_FACE, APART + signOf(side) * beside(end, x.end))) + 2 * Math.max(0, NOT_BEFORE_FACE - out);
-        return { ...x, score: ((next === null ? 3 * serves : 0) - 16 * Math.max(0, short)) + 0.9 * Math.min(1, seen(side, h, end, x.end)) + h.worth - 5 * aside + 6 * inPicture(h, j) };
+        const aside = Math.abs(out - clamp(APART + signOf(side) * beside(end, x.end), NOT_BEFORE_FACE, STILL_SEEN)) + 2 * Math.max(0, NOT_BEFORE_FACE - out);
+        return { ...x, score: ((next === null ? 3 * serves : 0) - 8 * Math.max(0, short) - 14 * alone) + 0.9 * Math.min(1, seen(side, h, end, x.end)) + h.worth - 5 * aside + 6 * inPicture(h, j) };
       })
       .sort((p, q) => q.score - p.score);
     // Evenly by the page, not by the way.
