@@ -206,7 +206,7 @@ it("a tool takes its time from hold to hold, and is seen to", { timeout: 60_000 
       expect(b - a, `${side} at px ${b}`).toBeGreaterThan(120);
       // Forward, from beside the head to the ice.
       expect((b - a) * (1 - (plan[side][i - 1].kind === "ready" ? 0 : LIFT)) * (SWING[1] - SWING[0]), `${side} at px ${b}`).toBeGreaterThan(35);
-      expect(seen, `${side} at px ${b}, pixels in the picture`).toBeGreaterThan(45);
+      expect(seen, `${side} at px ${b}, pixels in the picture`).toBeGreaterThan(40);
     });
   expect(count).toBeGreaterThan(8);
 });

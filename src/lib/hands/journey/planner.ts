@@ -242,6 +242,8 @@ function toolHolds(side: Side, eye: Vector3): Hold[] {
 const MOVE = { long: 0.6, short: 0.06 } as const;
 /** A tool from hold to hold, pixels of the page: long enough to be seen. */
 const SWING_PX = { long: 148 } as const;
+/** ... at the least, and the way up between one swing and the next, metres. */
+const SHORTEST_PX = 125, RISE = 0.55;
 /** Standing at the foot of the wall. */
 const FOOT = 1.6;
 /** An arm nearer the eye than this hides the climb. */
@@ -428,10 +430,11 @@ export function planHands(): HandsPlan {
    *  to a hold that serves until that hand's next, or as long as may be. */
   function ice(from: number, to: number, first: Side, count: number) {
     const [a, b] = [pxAt(from), pxAt(to)];
-    const long = Math.min(SWING_PX.long, (b - a) / count), pitch = count > 1 ? (b - a - long) / (count - 1) : 0;
+    const pitch = (b - a) / count, long = Math.min(SWING_PX.long, pitch);
     for (let i = 0; i < count; i++) {
-      const start = sAt(a + i * pitch);
-      strike(i % 2 ? other(first) : first, start, sAt(a + i * pitch + long), i + 2 < count ? sAt(a + (i + 2) * pitch) : null);
+      // The gaze comes back up from what was done before each.
+      const end = a + (i + 1) * pitch;
+      strike(i % 2 ? other(first) : first, sAt(end - long), sAt(end), i + 2 < count ? sAt(end + 2 * pitch - long) : null);
     }
   }
 
@@ -600,14 +603,28 @@ export function planHands(): HandsPlan {
   swap(plan.right, 85.4, 86.15, "ready");
   swap(plan.left, 85.95, 86.7, "ready");
   // Still standing on the snow one tool may follow the other before it is in.
-  const [protection, screw, card] = [stops.find((q) => q.id === "p4-protection")!, stops.find((q) => q.id === "p4-protection-2")!, turned.findLast(([a]) => a < upperRoute(48))!];
+  const pieces = stops.filter((q) => LEAVES[q.id]).map(({ at }) => [at - CLEAR.right, at + CLEAR.right] as const);
+  const [first] = pieces;
   ice(further(88.5, -SWING_PX.long), 88.5, "right", 1);
-  ice(further(protection.at - 0.12, -SWING_PX.long), protection.at - 0.12, "left", 1);
-  ice(protection.at + CLEAR.right, screw.at - CLEAR.right, "right", 4);
-  // Beside the cards what is in stays in, or comes along out of the picture.
-  ice(card[1], upperRoute(48.5), "right", 5);
-  swap(plan.right, upperRoute(50.5), upperRoute(51.5), "free");
-  swap(plan.left, upperRoute(51.55), ON_RIDGE + 0.6, "free");
+  ice(further(first[0] - 0.02, -SWING_PX.long), first[0] - 0.02, "left", 1);
+  // From piece to piece, but beside a card what is in stays in, or comes along
+  // out of the picture. The right goes in last, as its tool has to hold at the next
+  // piece; over the top it is the first to be put away.
+  const cards = turned.filter(([a]) => a > first[1]);
+  pieces.forEach(([, from], i) => {
+    const to = pieces[i + 1]?.[0] ?? upperRoute(49.9), last: Side = pieces[i + 1] ? "right" : "left";
+    const card = cards.find(([a]) => a > from - 0.1 && a < to);
+    for (const [a, b] of card ? [[from, card[0]], [card[1], to]] : [[from, to]]) {
+      const count = Math.min(4, Math.floor((pxAt(b) - pxAt(a)) / SHORTEST_PX), Math.ceil((b - a) / RISE));
+      if (count > 0) ice(a, b, count % 2 ? last : other(last), count);
+    }
+  });
+  // Over the top one tool is put away and then the other, as they run out.
+  const ends = (side: Side) => plan[side][plan[side].length - 1].to;
+  const order = (["left", "right"] as const).toSorted((p, q) => ends(p) - ends(q));
+  const [from, then] = order.map(ends);
+  swap(plan[order[0]], from, Math.min(from + 0.75, Math.max(from + 0.35, then)), "free");
+  swap(plan[order[1]], then, then + 0.75, "free");
   climb(ON_RIDGE + 0.7, ON_RIDGE + 23, plan, (side, j) => topHolds(side, V(...j.eye), j.heading + j.aside, "crest"));
   for (const side of ["left", "right"] as const) plan[side][plan[side].length - 1].to = 999;
   // An idle hand hangs back from rock that is close, and swings accordingly.
