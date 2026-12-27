@@ -66,10 +66,11 @@ const LOOKS: Readonly<Record<string, { glance?: Glance; lean?: Lean; feet?: Vec3
   "p5-protection": { glance: SCREW },
   "p5-protection-2": { glance: SCREW },
   "p5-protection-3": { glance: SCREW },
-  // Up to the block, near enough for both arms round it; back a little to
+  // Up to the block and upright as the sling goes over the top, then near
+  // enough for both arms round it; back a little to
   // clip, down with the pulley as it is let down and tried; and back.
-  "simul-ridge": { glance: [[0, -0.362], [0.1, -0.62], [0.5, -0.62], [0.6, -0.55], [0.7, -0.7], [0.8, -0.7], [0.98, -0.362], [1, -0.362]], feet: [0.12, 0, -0.5], lean: [[-0.4, 0, 0, 0], [0.08, 0.318, 0.03, -0.725], [0.53, 0.318, 0.03, -0.725], [0.57, 0.19, -0.1, -0.745], [0.61, 0.06, -0.26, -0.84], [0.7, 0.06, -0.26, -0.84], [1, 0.04, -0.08, -0.3]] },
-  "ridge-placement-1": { glance: [[0, -0.5], [0.08, -0.7], [0.53, -0.7], [0.61, -0.5], [1, -0.5]], lean: [[-0.14, 0, 0, 0], [0.06, 0.018, -0.12, -0.481], [0.53, 0.018, -0.12, -0.481], [0.61, 0, -0.12, -0.33]] },
+  "simul-ridge": { glance: [[0, -0.362], [0.07, -0.25], [0.22, -0.25], [0.32, -0.62], [0.5, -0.62], [0.6, -0.55], [0.7, -0.7], [0.8, -0.7], [0.98, -0.362], [1, -0.362]], feet: [0.12, 0, -0.5], lean: [[-0.4, 0, 0, 0], [0.07, 0.534, 0.1, -0.706], [0.22, 0.534, 0.1, -0.706], [0.32, 0.318, 0.03, -0.725], [0.53, 0.318, 0.03, -0.725], [0.57, 0.19, -0.1, -0.745], [0.61, 0.06, -0.26, -0.84], [0.7, 0.06, -0.26, -0.84], [1, 0.04, -0.08, -0.3]] },
+  "ridge-placement-1": { glance: [[0, -0.5], [0.08, -0.3], [0.22, -0.3], [0.34, -0.7], [0.53, -0.7], [0.61, -0.5], [1, -0.5]], lean: [[-0.14, 0, 0, 0], [0.06, 0.018, -0.12, -0.481], [0.53, 0.018, -0.12, -0.481], [0.61, 0, -0.12, -0.33]] },
   "ridge-placement-2": { lean: [[0.02, 0, 0, 0], [0.3, 0, -0.15, -0.22], [0.56, 0, -0.17, -0.22], [0.8, 0, -0.4, -0.25]] },
   // Up as the cord goes over the flake; the flake and the summit together;
   // then in to the hands, up at the knot and down to the hitch. Nearer for
