@@ -50,7 +50,7 @@ const SCREW: Glance = [[0, -0.06], [0.14, -0.03], [0.34, 0.06], [0.5, 0.06], [0.
 const LOOKS: Readonly<Record<string, { glance?: Glance; lean?: Lean; feet?: Vec3 }>> = {
   "p1-protection": { glance: downTo(-0.6), lean: [[0.1, 0, 0, 0], [0.45, -0.02, -0.08, -0.17], [0.68, -0.02, -0.1, -0.17], [0.86, 0, -0.26, -0.16]] },
   // The sling goes over a ledge, and is clipped below it.
-  "p1-protection-2": { glance: [...downTo(-0.5).slice(0, 3), [0.64, -0.5], [0.78, -0.72], [1, -0.72]] },
+  "p1-protection-2": { glance: [...downTo(-0.5).slice(0, 3), [0.6, -0.5], [0.85, -0.95], [1, -0.95]] },
   // The long sling hangs low.
   "p2-protection": { glance: [...downTo(-0.5).slice(0, 3), [0.72, -0.5], [0.86, -0.72], [1, -0.72]] },
   // Up at the first piece, and down with the hands from one to the next.
