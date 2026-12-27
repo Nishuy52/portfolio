@@ -4,10 +4,13 @@ import { DEFAULT_RACK } from "@/lib/anchors/face";
 import { makeCam, makeIceScrew, makeNut } from "@/lib/anchors/pieces";
 import { tieRig } from "@/lib/anchors/rigging";
 import type { Piece } from "@/lib/anchors/types";
-import { quatAxisAngle, quatRotate, vDist, vLerp, vNorm, vSub } from "@/lib/gear/math";
+import { pathLength } from "@/lib/gear/figureEight";
+import { quatAxisAngle, quatRotate, vCross, vDist, vDot, vLen, vLerp, vNorm, vScale, vSub } from "@/lib/gear/math";
 import type { Vec3 } from "@/lib/gear/types";
+import { journeyAt } from "@/lib/scene/journey";
 import { bowOf, checkRigs, stopOf } from "./checks";
 import { BELAYS, belayRig, startOf, type BelayId } from "./stops/belay";
+import { LAYOUT, RANGES } from "./stops/eyes";
 
 checkRigs(Object.keys(BELAYS) as BelayId[]);
 
@@ -58,5 +61,64 @@ describe.each(Object.keys(BELAYS) as BelayId[])("anchor at %s", (id) => {
     for (const p of found.strength.pieces) expect(p.creditedKn).toBeGreaterThanOrEqual(10);
     expect((angle * 180) / Math.PI).toBeLessThanOrEqual(60);
     expect(vDist(pieces[0].fit.at, pieces[1].fit.at)).toBeGreaterThan(id === "p4-belay" ? 0.3 : 0.15);
+  });
+});
+
+describe.each(["p2-belay"] as BelayId[])("slack at %s", (id) => {
+  const { from, to } = RANGES.find((r) => r.id === id)!;
+  const start = startOf(id, "feed"), times = Array.from({ length: 60 }, (_, i) => start + ((1 - start) * (i + 1)) / 60);
+  const lookAt = (p: number) => {
+    const m = stopOf(id).at(p), sling = m.strands.lanyard!.points, rope = m.strands.rope!.points;
+    return { eye: journeyAt(from + (to - from) * p, LAYOUT).eye as Vec3, sling, rope };
+  };
+  /** How near the line of sight to `q` comes to a strand, and how far in front of it the strand is there. */
+  const sight = (eye: Vec3, q: Vec3, strand: readonly Vec3[]) => {
+    const way = vNorm(vSub(q, eye)), far = vDist(q, eye);
+    let best = { miss: Infinity, before: 0 };
+    for (let i = 1; i < strand.length; i++)
+      for (let k = 0; k < 8; k++) {
+        const s = vSub(vLerp(strand[i - 1], strand[i], k / 8), eye), d = vDot(s, way), miss = vLen(vSub(s, vScale(way, d)));
+        if (miss < best.miss) best = { miss, before: far - d };
+      }
+    return best;
+  };
+
+  it("lies over the front of the sling, one rope that is never hidden behind it there", () => {
+    // Before that the laps are still on their way up from the harness.
+    for (const p of times.filter((x) => x > startOf(id, "clipRope"))) {
+      const { eye, sling, rope } = lookAt(p);
+      // A lap goes over where the rope is highest between two bights.
+      const crests = rope.slice(0, 220).flatMap((q, i) => (i > 3 && rope.slice(i - 4, i + 5).every((o) => o[1] <= q[1]) && sight(eye, q, sling).miss < 0.02 ? [i] : []));
+      expect(crests.length, `at ${p}`).toBeGreaterThanOrEqual(3);
+      for (const c of crests) for (let i = c - 3; i <= c + 3; i++) {
+        const { miss, before } = sight(eye, rope[i], sling);
+        if (miss < 0.0034 + 0.00475) expect(before, `behind the sling at ${p}: ${rope[i]}`).toBeLessThan(0);
+      }
+    }
+  });
+
+  it("bends no tighter than a rope does, from the tie-in to the plate", () => {
+    let worst = Infinity, where = "";
+    for (const p of times) {
+      const { rope } = lookAt(p);
+      for (let i = 1; i < 205; i++) {
+        const [a, q, b] = [rope[i - 1], rope[i], rope[i + 1]], [u, v] = [vSub(q, a), vSub(b, q)];
+        const round = (vLen(u) + vLen(v)) / 2 / Math.atan2(vLen(vCross(u, v)), vDot(u, v));
+        if (round < worst) [worst, where] = [round, `${p}, point ${i}: ${q}`];
+      }
+    }
+    expect(worst, where).toBeGreaterThan(0.011);
+  });
+
+  it("gets longer by what is pulled through, and never shorter", () => {
+    const take = startOf(id, "take"), long = (p: number) => pathLength(lookAt(p).rope.slice(0, 210));
+    let last = long(take);
+    const first = last;
+    for (let i = 1; i <= 40; i++) {
+      const now = long(take + ((1 - take) * i) / 40);
+      expect(now - last, `at ${i} of 40`).toBeGreaterThan(-0.004);
+      last = now;
+    }
+    expect(Math.abs(last - first - 0.15 * 2)).toBeLessThan(0.02);
   });
 });

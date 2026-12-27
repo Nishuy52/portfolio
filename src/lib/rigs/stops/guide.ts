@@ -1,8 +1,11 @@
 /** The second is brought up: a plate in guide mode on the master point, the rope through it, the pull that shows it holds, and the slack lapped over the sling. */
 
 import { carabinerBar, carabinerFramePath } from "@/lib/gear/carabiner";
+import { WEBBING } from "@/lib/gear/sling";
+import { hangRope } from "@/lib/rope/hang";
 import { PLATE, plateRope, plateUnder, ropeLocker } from "@/lib/gear/guidePlate";
-import { clamp, easeInOut, lerp, quatAxisAngle, quatFromBasis, quatMul, quatRotate, smoothstep, vAdd, vCross, vDist, vDot, vLerp, vNorm, vScale, vSub } from "@/lib/gear/math";
+import { bisect, clamp, easeInOut, lerp, quatAxisAngle, quatFromBasis, quatMul, quatRotate, smoothstep, vAdd, vCross, vDist, vDot, vLen, vLerp, vNorm, vScale, vSub } from "@/lib/gear/math";
+import { pathLength } from "@/lib/gear/figureEight";
 import { grip } from "@/lib/gear/timeline";
 import type { GripPoint, Vec3 } from "@/lib/gear/types";
 import { frameAt, type ItemSpec, type ItemState, type StrandSpec, type StrandState } from "../model";
@@ -13,14 +16,31 @@ export type GuidePhase = "hang" | "lockPlate" | "feed" | "clipRope" | "lockRope"
 
 const R = 0.00475;
 const DOWN: Vec3 = [0, -1, 0];
-/** Rope gained by one pull of the brake hand, and pulls to a lap over the sling. */
-const PULL = 0.2, PER_LAP = 2;
+/** Rope gained by one pull of the brake hand. */
+const PULL = 0.15;
 /** Where the brake hand waits below the lip, and how much of the second's strand is drawn. */
 const HOLDS = 0.09, BELOW = 0.36;
-/** From the middle of the sling to the middle of a rope lying on it, and to one hanging beside it. */
-const OVER = R + 0.0045, BESIDE_IT = R + 0.011;
-/** Where on the sling the laps lie, from the carabiner down, and how far apart. */
-const LAPS = { from: 0.5, step: 0.1 };
+/**
+ * The slack taken in lies over the climber's sling in laps. The rope the leader
+ * drew up before the plate went on is there already: a long lap on the near
+ * side, and a short one on the far side that grows with every pull.
+ */
+const LAPS = {
+  /** Where the newest lies on the sling, metres down from the carabiner, and how far from one to the next. */
+  first: 0.11,
+  step: 0.042,
+  count: 3,
+  /** The bend over the sling. */
+  round: 0.015,
+  /** Rope in the long one, in the new one before the first pull, and in it at the most. */
+  long: 0.62,
+  short: 0.17,
+  most: 0.58,
+};
+/** The loop from the brake hand to the sling hangs this far below the lip, and no less below the hand. */
+const LOOP = { below: 0.32, least: 0.075 };
+/** How far the brake strand goes aside, round the second's. */
+const ASIDE = 0.048;
 
 export const GUIDE_ITEMS: Record<string, ItemSpec> = {
   plate: { kind: "guide-plate" },
@@ -45,8 +65,8 @@ export interface GuideSite {
   room: (p: Vec3) => number;
   /** Where things come up from. */
   pocket: Vec3;
-  /** Down the climber's sling, 0 at its carabiner, 1 at the harness. */
-  sling: (t: number) => Vec3;
+  /** Down the nearer strand of the climber's sling, metres from its carabiner. */
+  sling: (d: number) => Vec3;
   /** Share of a move that goes on bringing the thing up from the harness. */
   fetch: number;
   /** Pulls of the brake strand. */
@@ -55,6 +75,54 @@ export interface GuideSite {
 
 /** Share of fetching the bight in which the hand comes to it. */
 const TAKEN = 0.5;
+/** Share of feeding the bight by which the slack is over the sling. */
+const LAID = 0.6;
+
+/** Where one run of rope goes over into the next it does so in a bend, as stiff as it is. What lies on something stays there. */
+function soft(line: readonly Vec3[], lies: readonly boolean[], clear: (p: Vec3) => Vec3): Vec3[] {
+  let p = line.map((q, i) => (lies[i] ? q : clear(q)));
+  // Evenly along each run, or the bends would come out sharper where points are close together.
+  for (let a = 0; a < p.length - 1; a++) {
+    if (lies[a + 1]) continue;
+    let b = a + 1;
+    while (b < p.length - 1 && !lies[b]) b++;
+    p.splice(a, b - a + 1, ...resample(p.slice(a, b + 1), b - a + 1));
+    a = b - 1;
+  }
+  const free = p.map((_, i) => i > 0 && i < p.length - 1 && !lies[i]);
+  for (let k = 0; k < 60; k++) {
+    p = p.map((q, i) => {
+      if (!free[i]) return q;
+      const a = vDist(p[i - 1], q), b = vDist(q, p[i + 1]);
+      return vLerp(q, vLerp(p[i - 1], p[i + 1], a / (a + b)), 0.5 * Math.min(1, (0.006 / Math.max(a, b)) ** 2));
+    });
+    // Where rock is in its way it stands off it in a bow, not in a corner.
+    if (k % 12 !== 5) continue;
+    const off = p.map((q, i) => (free[i] ? clear(q)[2] - q[2] : 0));
+    if (off.some((d) => d > 0)) p = p.map((q, i) => (free[i] ? [q[0], q[1], q[2] + off.reduce((m, d, j) => (d > m ? Math.max(m, d * (1 - smoothstep(0, 0.07, vDist(p[j], q)))) : m), 0)] : q));
+  }
+  return p;
+}
+
+/** A lap of rope hanging from `a` to `b` close beside it: its legs plumb, its foot as round as a rope turns by its own weight. */
+function bight(a: Vec3, b: Vec3, long: number): Vec3[] {
+  const N = 14, F = 16, middle = vLerp(a, b, 0.5), half = Math.hypot(b[0] - a[0], b[2] - a[2]) / 2;
+  const e: Vec3 = [(b[0] - a[0]) / 2 / half, 0, (b[2] - a[2]) / 2 / half], foot = Math.max(FOOT, half);
+  const drawn = (drop: number): Vec3[] => {
+    const leg = (from: Vec3, s: 1 | -1) => Array.from({ length: N }, (_, i): Vec3 => {
+      const t = (i + 1) / (N + 1), y = lerp(from[1], middle[1] - drop, t);
+      return vAdd([middle[0], y, middle[2]], vScale(e, s * lerp(half, foot, smoothstep(0, 1, t))));
+    });
+    const round = Array.from({ length: F + 1 }, (_, i): Vec3 => {
+      const t = (Math.PI * i) / F;
+      return vAdd([middle[0], middle[1] - drop - foot * Math.sin(t), middle[2]], vScale(e, -foot * Math.cos(t)));
+    });
+    return [...leg(a, -1), ...round, ...leg(b, 1).reverse()];
+  };
+  const drop = bisect((d) => pathLength([a, ...drawn(d), b]) - long, 0.01, long, 24);
+  return drawn(drop);
+}
+const FOOT = 0.024;
 
 export function guidePlate({ bar, out, room, pocket, sling, fetch: FETCH, pulls }: GuideSite) {
   const flat = vNorm([out[0], 0, out[2]]), side = vCross([0, 1, 0], flat);
@@ -74,42 +142,64 @@ export function guidePlate({ bar, out, room, pocket, sling, fetch: FETCH, pulls 
   const hung = frameAt(bar, turn);
   const plate = frameAt(hung.point(plateAt), turn);
   const clear = (p: Vec3): Vec3 => vAdd(p, vScale([0, 0, 1], Math.max(0, R + 0.002 - room(p))));
-  const laps = Math.ceil(pulls / PER_LAP);
-  /** Along the sling, and the side of it that is up. */
+  /** Along the sling, across it to the climber's side, and how much higher than its middle a rope across it lies. */
   const run = vNorm(vSub(sling(1), sling(0)));
-  const front = vNorm(vSub([0, 1, 0], vScale(run, run[1])));
-  /** The rope laid on the sling there. */
-  const over = (k: number) => vAdd(sling(LAPS.from + LAPS.step * k), vScale(front, OVER));
+  const near = vNorm(vScale(vCross([0, 1, 0], run), vDot(vCross([0, 1, 0], run), side) < 0 ? -1 : 1));
+  const on = (WEBBING.alpine.b + R + 0.0012) / Math.hypot(run[0], run[2]);
+  /** Over the sling `d` metres down it, from the far side to the near one, legs plumb. */
+  const over = (d: number): Vec3[] =>
+    Array.from({ length: 11 }, (_, i) => {
+      const a = (Math.PI * i) / 10;
+      return vAdd(vAdd(sling(d), vScale(near, -LAPS.round * Math.cos(a))), [0, on - LAPS.round * (1 - Math.sin(a)), 0]);
+    });
+  /** The way of the brake strand, `d` metres down from the lip. */
+  const braked = (d: number): Vec3 => vAdd(vAdd(vScale(side, (-ASIDE * d * d) / (d * d + 0.0036)), vScale(DOWN, d)), vScale(flat, 0.1 * d));
+  /** Rope in the loop between the hand and the sling. */
+  const inLoop = (lip: Vec3, hand: Vec3, lies: Vec3) => {
+    const low = Math.min(lip[1] - LOOP.below, Math.min(hand[1], lies[1]) - LOOP.least);
+    return hand[1] + lies[1] - 2 * low + 0.4 * Math.hypot(hand[0] - lies[0], hand[2] - lies[2]);
+  };
+  const lipAtRest = plate.point(plateRope(0, 0).points[0]), newestAtRest = over(LAPS.first)[10];
+  const loopAtRest = (held: number) => inLoop(lipAtRest, vAdd(lipAtRest, braked(held)), newestAtRest);
 
-  const rope = (locked: number, ahead: number, off: Vec3, held: number, taken: number): { points: Vec3[]; brake: Vec3; load: Vec3 } => {
+  /** From the tie-in to the lip before the first pull. */
+  let whole: number | undefined;
+  /** `laid`: how far the laps have been pushed up the sling from the harness. */
+  const rope = (locked: number, ahead: number, off: Vec3, held: number, taken: number, laid: number): { points: Vec3[]; brake: Vec3; load: Vec3; lap: Vec3 } => {
     const through = plateRope(locked, ahead).points.map((p) => vAdd(plate.point(p), off));
     const lip = through[0], top = through[through.length - 1];
     // Down over the brake strand and away to the second.
     const down = Array.from({ length: 12 }, (_, i) => clear(vAdd(top, [0, (-BELOW * (i + 1)) / 12, 0])));
-    const way = vNorm(vAdd(vAdd(vScale(side, -0.35), DOWN), vScale(flat, 0.1)));
-    const hand = vAdd(lip, vScale(way, held));
-    // Slack from the hand to the sling, and the laps on it.
-    const start = over(0), sag = Math.max(0.05, 0.35 * vDist(hand, start));
-    const c1 = vAdd(hand, vScale(way, sag)), c2 = vAdd(start, [0, 0.3 * sag, 0]);
-    const slack = Array.from({ length: 16 }, (_, i): Vec3 => {
-      const t = (i + 1) / 16, u = 1 - t;
-      return vAdd(vAdd(vScale(hand, u ** 3), vScale(c1, 3 * u * u * t)), vAdd(vScale(c2, 3 * u * t * t), vScale(start, t ** 3)));
-    });
-    const lying: Vec3[] = [];
-    for (let k = 0; k < laps; k++) {
-      const [a, b] = [over(k), over(k + 1)], deep = Math.max(0, Math.min(PER_LAP * PULL, taken - k * PER_LAP * PULL)) / 2;
-      const away = vScale(vNorm(vCross(DOWN, vSub(b, a))), k % 2 ? -1 : 1);
-      for (let i = 1; i <= 16; i++) {
-        const u = i / 16;
-        const p = vAdd(vLerp(a, b, smoothstep(0.3, 0.7, u)), vAdd([0, -deep * (1 - Math.abs(2 * u - 1) ** 3), 0], vScale(away, 0.014 * Math.min(1, deep / 0.04) * Math.sqrt(Math.sin(Math.PI * u)))));
-        lying.push(clear(p));
-      }
+    const hand = vAdd(lip, braked(held)), from = LAPS.first + (1 - laid) * 0.75;
+    const [newest, middle, oldest] = Array.from({ length: LAPS.count }, (_, k) => over(from + LAPS.step * k));
+    // What comes through the plate and is not in the loop goes over the sling into the new lap, until that is as long as the last.
+    const gained = LAPS.short + taken - (held - HOLDS) - (loopAtRest(held) - loopAtRest(HOLDS));
+    const full = gained > LAPS.most, lap = Math.min(LAPS.most, gained), loop = inLoop(lip, hand, newest[10]) + gained - lap;
+    const tie = vAdd(vAdd(sling(from + LAPS.step * 2 + 0.3), vScale(near, -0.03)), [0, -0.02, 0]);
+    const hang = (a: Vec3, b: Vec3, long: number, points: number) => hangRope(a, b, long, { points, bend: 0.03 }).slice(1, -1);
+    // From the tie-in: over the sling to the near side, back, and over to the hand from the near side again.
+    const build = (more: number): Vec3[] => {
+      const parts: { points: Vec3[]; lies?: true }[] = [
+        { points: [tie, ...hang(tie, oldest[0], 1.12 * vDist(tie, oldest[0]), 24)] },
+        { points: oldest, lies: true },
+        { points: bight(oldest[10], middle[10], LAPS.long) },
+        { points: [...middle].reverse(), lies: true },
+        { points: bight(middle[0], newest[0], lap + (full ? 0 : more)) },
+        { points: newest, lies: true },
+        { points: hang(newest[10], hand, loop + (full ? more : 0), 50) },
+        { points: Array.from({ length: 14 }, (_, i) => vAdd(lip, braked(held * (1 - i / 14)))) },
+      ];
+      return soft(parts.flatMap((p) => p.points), parts.flatMap((p) => p.points.map(() => !!p.lies)), clear);
+    };
+    // Drawn round the bends and off the rock it is not quite as long as it should be: made up for.
+    let line = build(0);
+    const long = pathLength(line);
+    if (laid >= 1 && vLen(off) < 1e-6) {
+      if (!whole && taken <= 0 && held === HOLDS) whole = long;
+      const is = whole ?? (rope(0, 0, [0, 0, 0], HOLDS, 0, 1), whole!);
+      line = build(is + taken - long);
     }
-    const last = over(laps), away = vScale(vCross(run, front), BESIDE_IT);
-    // Off the sling to one side, and down to the tie-in beside it.
-    const home = resample([last, vAdd(vAdd(sling(LAPS.from + LAPS.step * laps + 0.05), away), vScale(front, OVER)), vAdd(sling(0.97), away)], 8).slice(1);
-    const back = resample([lip, hand], 5).slice(1);
-    return { points: [...home.map(clear).reverse(), ...lying.reverse(), ...slack.map(clear).reverse(), ...back.map(clear).reverse(), ...through, ...down], brake: hand, load: vAdd(top, [0, -HOLDS, 0]) };
+    return { points: [...line, ...through, ...down], brake: hand, load: vAdd(top, [0, -HOLDS, 0]), lap: newest[5] };
   };
 
   const into = vScale(flat, -1);
@@ -143,14 +233,15 @@ export function guidePlate({ bar, out, room, pocket, sling, fetch: FETCH, pulls 
     const taken = (done + pull) * PULL;
     const low = done ? PULL : 0;
     const held = HOLDS + (done >= pulls ? PULL : low * (1 - back) + PULL * pull);
-    const r = rope(locked, ahead, up, held, taken);
+    // The other hand pushes the slack up the sling meanwhile.
+    const r = rope(locked, ahead, up, held, taken, easeInOut(feed / LAID));
     f.strands.rope = { points: r.points };
     f.ropeOut = r.points[0];
     f.ropeIn = r.points[r.points.length - 1];
     if (feed < 1 || (clip > 0 && clip < 0.75)) {
       // Both strands of the bight, just in front of the plate; while the other hand clips it, this one keeps it there.
       const g = { ...grip(vAdd(plate.point([PLATE.slot.at, -0.012, Math.max(0.03, ahead + 0.03)]), up), into, [0, 1, 0], "clip"), phase: "feed the bight" };
-      f.grips = feed < 1 ? { right: g } : { left: g };
+      f.grips = feed < 1 ? { right: g, left: { ...grip(r.lap, DOWN, near, "grip"), phase: "lay the slack over the sling" } } : { left: g };
     }
     if (clip > 0) {
       const l = ropeLocker(clamp((clip - FETCH) / (1 - FETCH)), locked), whole = plate.place(l.pose);

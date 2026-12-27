@@ -61,6 +61,28 @@ describe.each(Object.keys(STOPS) as StopId[])("what is soft at %s", (id) => {
     expect(up).toEqual({});
   });
 
+  it("has a hand, a piece or rock at the top of all that goes up", () => {
+    const hip = hipAt(id), stop = stopOf(id), loose: Record<string, string> = {};
+    for (const p of steps(160).filter((x) => x > 0)) {
+      const m = stop.at(p);
+      const holds: Vec3[] = [...Object.values(m.items).flatMap((i) => (i ? [i.pose.position] : [])), ...Object.values(m.grips).map((g) => g!.position)];
+      for (const [k, s] of Object.entries(m.strands)) {
+        if (!s || !["rope", "cord"].includes(stop.strands[k].look) || stop.strands[k].closed) continue;
+        const l = lengths(s.points), all = l[l.length - 1];
+        if (all < 0.12) continue;
+        const at = (d: number) => pointsAt(s.points, [d / all])[0], others = Object.entries(m.strands).flatMap(([o, t]) => (o !== k && t ? t.points : []));
+        for (let d = 0; d <= all; d += Math.max(0.01, all / 200)) {
+          const q = at(d);
+          // Higher than what is on both sides of it, or than all there is next to an end.
+          if (![d - 0.05, d + 0.05].every((e) => e < 0 || e > all || at(e)[1] < q[1] - 0.02)) continue;
+          const held = holds.some((h) => vDist(h, q) < 0.11) || vDist(q, hip) < 0.3 || others.some((o) => vDist(o, q) < 0.02) || [[0, 0], [0, -0.02], [-0.02, 0], [0, -0.03]].some(([y, z]) => inRock(id, [q[0], q[1] + y, q[2] + z]) > -0.012);
+          if (!held) loose[k] ??= `at ${p}: ${q.map((v) => v.toFixed(2))}, ${d.toFixed(2)} of ${all.toFixed(2)}`;
+        }
+      }
+    }
+    expect(loose).toEqual({});
+  });
+
   it("bends in the air as softly as a sling does", () => {
     const hip = hipAt(id), stop = stopOf(id), sharp: Record<string, string> = {}, worst: Record<string, number> = {};
     // From when it comes into view.

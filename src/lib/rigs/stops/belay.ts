@@ -239,7 +239,10 @@ export function belayRig(id: BelayId): BelayRig {
     out: inKnotFrame.turn([0, 0, 1]),
     room,
     pocket,
-    sling: (t) => vLerp(full.point(wide.centre), hip, t),
+    sling: (() => {
+      const z = full.turn([0, 0, 1]), [from, to] = [vAdd(full.point(wide.centre), vScale(z, beside)), vAdd(hip, vScale(z, 0.006))];
+      return (d: number) => vAdd(from, vScale(direction(from, to), d));
+    })(),
     fetch: fetch.plate,
     pulls: id === "p1-belay" ? 4 : 2,
   });
