@@ -185,18 +185,25 @@ export function throughPulley(path: readonly Vec3[], middle: number, off: number
  */
 export function fallingAway(points: readonly Vec3[], from: number, to: Vec3, radius = 0.05, heavy = 0.3): Vec3[] {
   const s = lengths(points), all = s[s.length - 1], first = s.findIndex((l) => l > all - from);
-  const out = points.slice(0, first) as Vec3[];
-  let way = vNorm(vSub(points[first - 1], points[first - 2]));
-  const steps = 6;
-  for (let i = first; i < points.length; i++) {
-    let p = out[i - 1];
-    const step = (s[i] - s[i - 1]) / steps;
+  return [...points.slice(0, first), ...turningTo(points[first - 1], vNorm(vSub(points[first - 1], points[first - 2])), s.slice(first).map((l, i) => l - s[first - 1 + i]), (p) => falling(p, to, heavy), radius)];
+}
+
+/** Which way slack rope goes from `p`, falling away towards `to`. */
+export const falling = (p: Vec3, to: Vec3, heavy: number): Vec3 => vNorm(vAdd(vNorm(vSub(to, p)), [0, -heavy, 0]));
+
+/** Rope from `start`, going `way` there, in `lengths` one after the other: it turns no tighter than `radius` to the way it wants to go, given where it is and how far along. */
+export function turningTo(start: Vec3, way: Vec3, lengths: readonly number[], wanted: (p: Vec3, along: number) => Vec3, radius: number): Vec3[] {
+  const out: Vec3[] = [], steps = 6;
+  let p = start, along = 0;
+  for (const length of lengths) {
+    const step = length / steps;
     for (let k = 0; k < steps; k++) {
-      const want = vNorm(vAdd(vNorm(vSub(to, p)), [0, -heavy, 0])), axis = vCross(way, want), angle = Math.atan2(vLen(axis), vDot(way, want));
+      const want = wanted(p, along), axis = vCross(way, want), angle = Math.atan2(vLen(axis), vDot(way, want));
       // Straight back over itself: out of the rock, whichever way that is.
       const about = vLen(axis) > 1e-3 ? vNorm(axis) : ([1, 0, 0] as Vec3);
       way = vNorm(quatRotate(quatAxisAngle(about, Math.min(angle * 0.5, step / radius)), way));
       p = vAdd(p, vScale(way, step));
+      along += step;
     }
     out.push(p);
   }
