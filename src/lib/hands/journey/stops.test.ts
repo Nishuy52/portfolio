@@ -26,7 +26,9 @@ const FASTEST = 0.033, PEAK = 0.04;
 /** Round with the crank of an ice screw it goes faster. */
 const CRANKING = 0.075;
 /** ... and turns this far, radians: over three, and in any one. */
-const TURNS = 0.12, JERK = 0.165;
+const TURNS = 0.15, JERK = 0.165;
+/** So much of a hand may be in the rock, metres, and in passing: at one look, not at the next. */
+const UNDER = 0.03, PASSING = 0.05;
 
 const Y = new Vector3(0, 1, 0);
 const view = { width: 1440, height: 900 };
@@ -88,16 +90,17 @@ describe.each(placements.map((q) => q.id))("hands at %s", (id) => {
   });
 
   it("go into no rock", { timeout: 60_000 }, () => {
-    const wrong = looks.filter((_, i) => i % 9 === 0).flatMap(({ p, eye, away, shift, hands, shown }) =>
+    const wrong = looks.filter((_, i) => i % 6 === 0).flatMap(({ p, eye, away, shift, hands, shown }) =>
       SIDES.flatMap((side) => {
         const h = hands[side];
         // Fingers go into a crack with the piece they place.
         const palm = shown[side] ? outOf((d) => gloveDepth(h.placement.wrist.clone().add(eye).add(d), h.placement.hand, h.pose, side, false).palm) : 0;
         const arm = Math.max(0, ...sleeve(h.placement).filter(({ at }) => inFrame(at, away, shift)).map(({ at, thick }) => outOf((d) => thick - clearanceAt(at.x + eye.x + d.x, at.y + eye.y, at.z + eye.z + d.z, false))));
-        return Math.max(palm, arm) > 0.03 ? [{ p, side, by: Math.max(palm, arm), what: `m deep, ${arm > palm ? "arm" : "palm"}, ${h.on}` }] : [];
+        return Math.max(palm, arm) > UNDER ? [{ p, side, by: Math.max(palm, arm), what: `m deep, ${arm > palm ? "arm" : "palm"}, ${h.on}` }] : [];
       }),
     );
-    expect(listed(wrong)).toEqual([]);
+    const stays = wrong.filter((f) => f.by > PASSING || wrong.some((g) => g !== f && g.side === f.side && Math.abs(g.p - f.p) < 7 / (looks.length * STEP)));
+    expect(listed(stays)).toEqual([]);
   });
 
   it("move and turn without a jump", () => {

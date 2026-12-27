@@ -318,9 +318,6 @@ const SPREAD = 11;
  *  before; near the end, comes back after. */
 const EDGE = 0.07;
 const LOOKS = 250;
-/** Until this share the thing is still beside the shoulder, out of the picture:
- *  the hand is at the place where it comes forward from there. */
-const JOINS: Partial<Record<StopId, Partial<Record<Side, number>>>> = { "last-belay": { left: 0.036 } };
 
 /** When a hand is on the gear, as shares of the stop. Worked out once a rig
  *  is there. */
@@ -339,7 +336,7 @@ export function spansOf(rig: SampleRig, id: StopId): Spans | null {
     const { grips } = rig(id, p);
     for (const side of ["left", "right"] as const) {
       const list = spans[side], last = list[list.length - 1];
-      if (!grips[side] || p < (JOINS[id]?.[side] ?? 0)) continue;
+      if (!grips[side]) continue;
       if (last && p - last[1] < 1.5 / LOOKS) last[1] = p;
       else list.push([p, p]);
     }
@@ -496,9 +493,9 @@ function gripAt(rig: SampleRig, plan: HandsPlan, id: StopId, side: Side, p: numb
   const around: Quaternion[] = [], weights: number[] = [];
   const wrist = SLOW_WRIST[id] ?? WRIST, here = p / wrist;
   for (let k = Math.ceil(here - SPREAD); k <= here + SPREAD; k++) {
-    const near = rig(id, clamp01(k * wrist)).grips[side];
+    const q = clamp01(k * wrist), near = rig(id, q).grips[side];
     if (!near) continue;
-    around.push(heldAt(id, near, side, clamp01(k * wrist), now).quaternion);
+    around.push(heldAt(id, near, side, q, now).quaternion);
     weights.push(Math.min(1, SPREAD - Math.abs(k - here)));
   }
   const round = roundAt(plan, id, side, p);

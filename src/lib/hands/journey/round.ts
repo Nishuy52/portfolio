@@ -22,7 +22,7 @@ const UNSEEN = 0.018;
 /** Between one place and the next, pixels of the page. */
 const APART = 10.5;
 /** Places either side of a deep one over which the hand may begin to go round. */
-const EITHER_SIDE = 3;
+const EITHER_SIDE = 4;
 
 const effort = ([swing, flex, off]: Way) => 0.5 * Math.abs(swing) + 0.35 * (flex / 30) ** 2 + 0.9 * (off / 0.012);
 const change = (a: Way, b: Way) => {
@@ -30,8 +30,8 @@ const change = (a: Way, b: Way) => {
   return 0.4 * (swing + flex + off) + HASTE * (Math.max(0, swing - 1) + Math.max(0, flex - 1) + Math.max(0, off - 2));
 };
 /** The price of more than a little from one place to the next: the hand would jerk. */
-const HASTE = 3;
-const HOPELESS = 5;
+const HASTE = 4;
+const HOPELESS = 7;
 
 export async function roundTheRock(plan: HandsPlan): Promise<HandsPlan> {
   const view = { width: 1440, height: 900 }, page = walkPage(view.height);
@@ -60,7 +60,7 @@ function along(id: StopId, side: Side, count: number, deepAt: (k: number, way: W
   const straight = places.map((k) => (held[k] ? deepAt(k, STRAIGHT) : 0));
   const near = (k: number) => straight.some((d, i) => d > UNSEEN && Math.abs(i - k) <= EITHER_SIDE);
   if (!places.some(near)) return [];
-  const cost = (d: number) => 260 * Math.max(0, d - UNSEEN);
+  const cost = (d: number) => 450 * Math.max(0, d - UNSEEN);
   let runs = [{ way: STRAIGHT, sum: 0, all: [] as Way[] }];
   for (const k of places) {
     const choices = near(k) && held[k] ? CHOICES : [STRAIGHT];
