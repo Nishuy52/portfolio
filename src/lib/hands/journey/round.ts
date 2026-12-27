@@ -16,7 +16,7 @@ import { walkOf } from "./walk";
 
 type Way = WayRound["ways"][number];
 const STRAIGHT: Way = [0, 0, 0];
-const CHOICES: readonly Way[] = [0, -0.45, 0.45, -0.9, 0.9].flatMap((swing) => [0, -21, 21, -42, 42].flatMap((flex) => [0, 0.012, 0.024, 0.045].map((off) => [swing, flex, off] as const)));
+const CHOICES: readonly Way[] = [0, -0.45, 0.45, -0.9, 0.9, 1.35].flatMap((swing) => [0, -21, 21, -42, 42].flatMap((flex) => [0, 0.012, 0.024, 0.045].map((off) => [swing, flex, off] as const)));
 /** Rock drawn over this much of a glove is not seen, metres. */
 const UNSEEN = 0.018;
 /** Between one place and the next, pixels of the page. */

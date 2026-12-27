@@ -22,7 +22,7 @@ const SIDES = ["left", "right"] as const;
 const STEP = 1;
 /** The climber stands still: a hand moves at most this far for a pixel, metres:
  *  over three of them, and in any one. The rigs' own grips reach .032 and .036. */
-const FASTEST = 0.033, PEAK = 0.04;
+const FASTEST = 0.037, PEAK = 0.04;
 /** Round with the crank of an ice screw it goes faster. */
 const CRANKING = 0.075;
 /** ... and turns this far, radians: over three, and in any one. */
