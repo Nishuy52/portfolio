@@ -376,7 +376,7 @@
 }
 
 :global(html[data-journey="walk"]) .segment:global(#on-lead) {
-  margin-top: 313svh;
+  margin-top: 332svh;
 }
 
 :global(html[data-journey="walk"]) .segment.glacier {
@@ -501,7 +501,7 @@
 
 /* The first has a block to sling. */
 :global(html[data-journey="walk"]) .lead .leadItem[data-stop]:first-child {
-  height: 177svh;
+  height: 184svh;
 }
 
 :global(html[data-journey="walk"]) .wayCard {

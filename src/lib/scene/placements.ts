@@ -50,7 +50,7 @@ const SCREW: Glance = [[0, -0.06], [0.14, -0.03], [0.34, 0.06], [0.5, 0.06], [0.
 const LOOKS: Readonly<Record<string, { glance?: Glance; lean?: Lean; feet?: Vec3 }>> = {
   "p1-protection": { glance: downTo(-0.6), lean: [[0.1, 0, 0, 0], [0.45, -0.02, -0.08, -0.17], [0.68, -0.02, -0.1, -0.17], [0.86, 0, -0.26, -0.16]] },
   // The sling goes over a ledge, and is clipped below it.
-  "p1-protection-2": { glance: [...downTo(-0.5).slice(0, 3), [0.6, -0.5], [0.85, -0.95], [1, -0.95]] },
+  "p1-protection-2": { glance: [...downTo(-0.5).slice(0, 3), [0.6, -0.5], [0.85, -0.95], [1, -0.95]], lean: [[0.6, 0, 0, 0], [0.85, 0, -0.05, 0]] },
   // The long sling hangs low.
   "p2-protection": { glance: [...downTo(-0.5).slice(0, 3), [0.72, -0.5], [0.86, -0.72], [1, -0.72]] },
   // Up at the first piece, and down with the hands from one to the next.
@@ -70,8 +70,8 @@ const LOOKS: Readonly<Record<string, { glance?: Glance; lean?: Lean; feet?: Vec3
   // Up to the block and upright as the sling goes over the top, then near
   // enough for both arms round it; back a little to
   // clip, down with the pulley as it is let down and tried; and back.
-  "simul-ridge": { glance: [[0, -0.362], [0.07, -0.25], [0.22, -0.25], [0.32, -0.62], [0.5, -0.62], [0.6, -0.55], [0.7, -0.7], [0.8, -0.7], [0.98, -0.362], [1, -0.362]], feet: [0.12, 0, -0.5], lean: [[-0.4, 0, 0, 0], [0.07, 0.534, 0.1, -0.706], [0.22, 0.534, 0.1, -0.706], [0.32, 0.318, 0.03, -0.725], [0.53, 0.318, 0.03, -0.725], [0.57, 0.19, -0.1, -0.745], [0.61, 0.06, -0.26, -0.84], [0.7, 0.06, -0.26, -0.84], [1, 0.04, -0.08, -0.3]] },
-  "ridge-placement-1": { glance: [[0, -0.5], [0.08, -0.3], [0.22, -0.3], [0.34, -0.7], [0.53, -0.7], [0.61, -0.5], [1, -0.5]], lean: [[-0.14, 0, 0, 0], [0.06, 0.018, -0.12, -0.481], [0.53, 0.018, -0.12, -0.481], [0.61, 0, -0.12, -0.33]] },
+  "simul-ridge": { glance: [[0, -0.362], [0.05, -0.25], [0.17, -0.25], [0.3, -0.62], [0.584, -0.62], [0.667, -0.55], [0.755, -0.7], [0.838, -0.7], [0.983, -0.362], [1, -0.362]], feet: [0.12, 0, -0.5], lean: [[-0.4, 0, 0, 0], [0.05, 0.534, 0.1, -0.706], [0.17, 0.534, 0.1, -0.706], [0.3, 0.318, 0.03, -0.725], [0.609, 0.318, 0.03, -0.725], [0.642, 0.19, -0.1, -0.745], [0.675, 0.06, -0.26, -0.84], [0.755, 0.06, -0.26, -0.84], [1, 0.04, -0.08, -0.3]] },
+  "ridge-placement-1": { glance: [[0, -0.5], [0.11, -0.1], [0.2, -0.1], [0.36, -0.7], [0.565, -0.7], [0.636, -0.5], [1, -0.5]], lean: [[-0.14, 0, 0, 0], [0.05, 0.018, -0.12, -0.481], [0.565, 0.018, -0.12, -0.481], [0.636, 0, -0.12, -0.33]] },
   "ridge-placement-2": { lean: [[0.02, 0, 0, 0], [0.3, 0, -0.15, -0.22], [0.56, 0, -0.17, -0.22], [0.8, 0, -0.4, -0.25]] },
   // Up as the cord goes over the flake; the flake and the summit together;
   // then in to the hands, up at the knot and down to the hitch. Nearer for
@@ -133,7 +133,7 @@ export function isStop(i: number): boolean {
  *  the other, and those take turns. */
 /** How long each stop on the ridge is, in screens: slinging a block takes
  *  the longest, both hands go round it. */
-export const RIDGE_STOPS = { capture: 1, sling: 0.95, piece: 0.68 } as const;
+export const RIDGE_STOPS = { capture: 1.2, sling: 1.02, piece: 0.68 } as const;
 export function leadSide(i: number): 1 | -1 {
   return ([1, -1, -1, 1] as const)[i % 4];
 }
