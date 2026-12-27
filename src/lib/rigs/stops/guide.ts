@@ -34,7 +34,7 @@ const LAPS = {
   round: 0.015,
   /** Rope in the long one, in the new one before the first pull, and in it at the most. */
   long: 0.62,
-  short: 0.17,
+  short: 0.21,
   most: 0.58,
 };
 /** The loop from the brake hand to the sling hangs this far below the lip, and no less below the hand. */
@@ -90,7 +90,7 @@ function soft(line: readonly Vec3[], lies: readonly boolean[], clear: (p: Vec3) 
     a = b - 1;
   }
   const free = p.map((_, i) => i > 0 && i < p.length - 1 && !lies[i]);
-  for (let k = 0; k < 60; k++) {
+  for (let k = 0; k < 30; k++) {
     p = p.map((q, i) => {
       if (!free[i]) return q;
       const a = vDist(p[i - 1], q), b = vDist(q, p[i + 1]);
@@ -107,8 +107,10 @@ function soft(line: readonly Vec3[], lies: readonly boolean[], clear: (p: Vec3) 
 /** A lap of rope hanging from `a` to `b` close beside it: its legs plumb, its foot as round as a rope turns by its own weight. */
 function bight(a: Vec3, b: Vec3, long: number): Vec3[] {
   const N = 14, F = 16, middle = vLerp(a, b, 0.5), half = Math.hypot(b[0] - a[0], b[2] - a[2]) / 2;
-  const e: Vec3 = [(b[0] - a[0]) / 2 / half, 0, (b[2] - a[2]) / 2 / half], foot = Math.max(FOOT, half);
+  const e: Vec3 = [(b[0] - a[0]) / 2 / half, 0, (b[2] - a[2]) / 2 / half];
   const drawn = (drop: number): Vec3[] => {
+    // Short, it has no room to open.
+    const foot = Math.max(half, Math.min(FOOT, half + 0.12 * drop));
     const leg = (from: Vec3, s: 1 | -1) => Array.from({ length: N }, (_, i): Vec3 => {
       const t = (i + 1) / (N + 1), y = lerp(from[1], middle[1] - drop, t);
       return vAdd([middle[0], y, middle[2]], vScale(e, s * lerp(half, foot, smoothstep(0, 1, t))));
@@ -122,7 +124,7 @@ function bight(a: Vec3, b: Vec3, long: number): Vec3[] {
   const drop = bisect((d) => pathLength([a, ...drawn(d), b]) - long, 0.01, long, 24);
   return drawn(drop);
 }
-const FOOT = 0.024;
+const FOOT = 0.028;
 
 export function guidePlate({ bar, out, room, pocket, sling, fetch: FETCH, pulls }: GuideSite) {
   const flat = vNorm([out[0], 0, out[2]]), side = vCross([0, 1, 0], flat);

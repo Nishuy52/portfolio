@@ -1,11 +1,18 @@
 import { describe, expect, it } from "vitest";
-import { vDist } from "@/lib/gear/math";
+import { vDist, vDot, vNorm } from "@/lib/gear/math";
 import type { Vec3 } from "@/lib/gear/types";
 import { bowOf, checkRigs, stopOf } from "./checks";
 import type { StopId } from "./contract";
+import { PIECES } from "./stops/protection";
 
-const DRAWS = ["p1-protection", "p2-protection", "p3-protection", "p4-protection", "p5-protection"] as const satisfies readonly StopId[];
+const DRAWS = ["p1-protection", "p1-protection-2", "p2-protection", "p3-protection", "p3-protection-2", "p4-protection", "p4-protection-2", "p5-protection", "p5-protection-2", "p5-protection-3"] as const satisfies readonly StopId[];
 checkRigs([...DRAWS, "simul-glacier"]);
+
+it.each(DRAWS)("fits its placement at %s, and is pulled the way it is set for", (id) => {
+  const { fit, holds } = PIECES[id]!.piece();
+  expect(fit.good, `${fit.size} in ${(fit.width * 1000).toFixed(1)} mm`).toBe(true);
+  expect(Math.acos(vDot(vNorm(holds.along), [0, -1, 0]))).toBeLessThan(holds.within);
+});
 
 /** The runs of a draw's sling from one carabiner to the other, clear of the bends round them. */
 function runs(points: readonly Vec3[], from: Vec3, to: Vec3): Vec3[][] {
@@ -28,7 +35,7 @@ describe.each(DRAWS)("the draw at %s", (id) => {
     const m = stopOf(id).at(progress), [top, low] = [m.items.drawTop!.pose.position, m.items.drawBottom!.pose.position];
     return { top, low, bows: runs(m.strands.drawSling!.points, top, low).map(bowOf).sort((a, b) => a - b) };
   };
-  const limp = id === "p2-protection" || id === "p4-protection";
+  const limp = stopOf(id).strands.drawSling.look === "alpine";
 
   it("hangs loose until the rope is in it, then draws straight and longer", () => {
     const [loose, loaded] = [look(0.7), look(1)];

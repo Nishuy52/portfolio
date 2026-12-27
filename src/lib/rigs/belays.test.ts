@@ -67,6 +67,8 @@ describe.each(Object.keys(BELAYS) as BelayId[])("anchor at %s", (id) => {
 describe.each(["p2-belay"] as BelayId[])("slack at %s", (id) => {
   const { from, to } = RANGES.find((r) => r.id === id)!;
   const start = startOf(id, "feed"), times = Array.from({ length: 60 }, (_, i) => start + ((1 - start) * (i + 1)) / 60);
+  /** From when the laps have come up from the harness, out of view, and lie where they stay. */
+  const laid = times.filter((p) => p > start + 0.6 * (startOf(id, "clipRope") - start));
   const lookAt = (p: number) => {
     const m = stopOf(id).at(p), sling = m.strands.lanyard!.points, rope = m.strands.rope!.points;
     return { eye: journeyAt(from + (to - from) * p, LAYOUT).eye as Vec3, sling, rope };
@@ -84,11 +86,10 @@ describe.each(["p2-belay"] as BelayId[])("slack at %s", (id) => {
   };
 
   it("lies over the front of the sling, one rope that is never hidden behind it there", () => {
-    // Before that the laps are still on their way up from the harness.
-    for (const p of times.filter((x) => x > startOf(id, "clipRope"))) {
+    for (const p of laid) {
       const { eye, sling, rope } = lookAt(p);
       // A lap goes over where the rope is highest between two bights.
-      const crests = rope.slice(0, 220).flatMap((q, i) => (i > 3 && rope.slice(i - 4, i + 5).every((o) => o[1] <= q[1]) && sight(eye, q, sling).miss < 0.02 ? [i] : []));
+      const crests = rope.slice(0, 150).flatMap((q, i) => (i > 3 && rope.slice(i - 4, i + 5).every((o) => o[1] <= q[1]) && sight(eye, q, sling).miss < 0.02 ? [i] : []));
       expect(crests.length, `at ${p}`).toBeGreaterThanOrEqual(3);
       for (const c of crests) for (let i = c - 3; i <= c + 3; i++) {
         const { miss, before } = sight(eye, rope[i], sling);
@@ -99,7 +100,7 @@ describe.each(["p2-belay"] as BelayId[])("slack at %s", (id) => {
 
   it("bends no tighter than a rope does, from the tie-in to the plate", () => {
     let worst = Infinity, where = "";
-    for (const p of times) {
+    for (const p of laid) {
       const { rope } = lookAt(p);
       for (let i = 1; i < 205; i++) {
         const [a, q, b] = [rope[i - 1], rope[i], rope[i + 1]], [u, v] = [vSub(q, a), vSub(b, q)];

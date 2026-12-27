@@ -58,7 +58,7 @@ export const PIECES: Partial<Record<WallSiteId, { piece: () => Placed; draw: Dra
     piece: () => {
       const f = wallFeatures(getFace(), "p3-protection-2")[0] as CrackFeature;
       const v = f.constriction ? f.constriction.position[1] : f.position[1];
-      return placeHex("hex", "hex-7", seatAt(v + 0.03, 0.0525, 0.05));
+      return placeHex("hex", "hex-7", seatAt(v + 0.03, 0.0543, 0.05));
     },
     draw: "sport",
   },
