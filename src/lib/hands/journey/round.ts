@@ -19,6 +19,9 @@ const STRAIGHT: Way = [0, 0, 0];
 const CHOICES: readonly Way[] = [0, -0.45, 0.45, -0.9, 0.9, 1.35].flatMap((swing) => [0, -21, 21, -42, 42].flatMap((flex) => [0, 0.012, 0.024, 0.045].map((off) => [swing, flex, off] as const)));
 /** Rock drawn over this much of a glove is not seen, metres. */
 const UNSEEN = 0.018;
+/** Not for the rock: the cord comes up past the shoulder, where an elbow has no
+ *  easy place, and out like this the arm turns evenly. */
+const PAST_THE_SHOULDER: WayRound = { id: "last-belay", side: "left", places: 100, first: 0, ways: [...Array.from({ length: 5 }, () => [-0.45, 42, 0] as const), [-0.22, 21, 0]] };
 /** Between one place and the next, pixels of the page. */
 const APART = 10.5;
 /** Places either side of a deep one over which the hand may begin to go round. */
@@ -50,7 +53,7 @@ export async function roundTheRock(plan: HandsPlan): Promise<HandsPlan> {
     };
     for (const side of ["left", "right"] as const) round.push(...along(id, side, places, (k, way) => Math.max(deepAt(side, k, way), deepAt(side, k + 0.5, way))));
   }
-  return { ...plan, round };
+  return { ...plan, round: [...round, PAST_THE_SHOULDER] };
 }
 
 /** The easiest run of ways through a stop. */
