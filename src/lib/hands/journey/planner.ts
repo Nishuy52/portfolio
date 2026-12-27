@@ -244,6 +244,8 @@ const MOVE = { long: 0.6, short: 0.06 } as const;
 const SWING_PX = { long: 148 } as const;
 /** ... at the least, and the way up between one swing and the next, metres. */
 const SHORTEST_PX = 125, RISE = 0.55;
+/** A hold kept for less than this, metres of route, is not worth taking. */
+const BRIEF = 0.3;
 /** Standing at the foot of the wall. */
 const FOOT = 1.6;
 /** An arm nearer the eye than this hides the climb. */
@@ -507,7 +509,12 @@ export function planHands(): HandsPlan {
         if (block[0] - start >= MOVE.short) end = block[0];
         else if (last.kind !== idle && until[side] < block[1]) {
           // No time for another hold before the stop, and this one is running out.
-          letGo(idle, side, Math.max(last.from, Math.min(start, block[0] - MOVE.short)), block[0]);
+          // Not while the other hand is on its way, but before that; and a hold it would only touch is left out.
+          const theirs = plan[off], sets = away.from > block[0] - MOVE.short && theirs.length > 1 ? theirs[theirs.length - 2].to : block[0];
+          if (sets < block[0] && sets - last.from < BRIEF && list.length > 1) {
+            list.pop();
+            letGo(idle, side, list[list.length - 1].to, last.from);
+          } else letGo(idle, side, Math.max(last.from, Math.min(start, sets - MOVE.short)), sets);
           until[side] = block[1];
           clock = Math.max(clock, block[0]);
           continue;

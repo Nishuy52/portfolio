@@ -259,7 +259,8 @@ function placeNaturally(target: Pick<GripTarget, "position" | "quaternion">, pos
     sin += w * Math.sin(turn);
     cos += w * Math.cos(turn);
   }
-  const turn = all > 0 ? Math.atan2(sin, cos) : 0;
+  // A hand that goes on from the forearm fits it as the arm hangs.
+  const turn = (all > 0 ? Math.atan2(sin, cos) : 0) * (1 - (tips?.by ?? 0));
   let sol = solve(wrist, turn);
   const within = (v: number, low: number, high: number, k: number) => clamp(v, (1 - low) * (1 + (k - 1) * free), (high - 1) * (1 + (k - 1) * free));
   const eased = () => {

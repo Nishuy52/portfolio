@@ -65,11 +65,6 @@ const ELBOW_UP = new Vector3(0.5, -0.45, -0.6);
  *  turns, in the rock: under the hand, drawn back from it, or in towards the body. */
 const UNDER = new Vector3(-0.5, -0.87, -0.6), BACK = new Vector3(0, -1, 0.6), IN = new Vector3(-0.6, -0.8, 0);
 const ELBOWS: Partial<Record<StopId, Partial<Record<Side, Vector3>>>> = {
-  "p2-belay": { right: UNDER },
-  "p4-protection": { right: BACK },
-  "simul-ridge": { right: BACK },
-  "ridge-placement-1": { right: IN },
-  "last-belay": { left: IN },
 };
 
 const V = (x: number, y: number, z: number) => new Vector3(x, y, z);
