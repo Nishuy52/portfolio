@@ -429,12 +429,14 @@ function heldAt(id: StopId, grip: GripPoint, side: Side, p: number, { body, eye 
 
 /** 0..1: how far a hand has loosened that has nothing in it: open at once, and
  *  closed again by the time it has. */
-function looseness(plan: HandsPlan, id: StopId, side: Side, p: number, over: number): number {
-  const e = plan.empty.find((q) => q.id === id && q.side === side && p > q.from && p < q.to);
-  return e ? ease(p, e.from, e.from + over) * (1 - ease(p, e.to - over, e.to)) : 0;
+function looseness(plan: HandsPlan, id: StopId, side: Side, p: number, over: number, early = 0): number {
+  const e = plan.empty.find((q) => q.id === id && q.side === side && p > q.from - early && p < q.to);
+  return e ? ease(p, e.from - early, e.from - early + over) * (1 - ease(p, e.to - over, e.to)) : 0;
 }
 /** Over this much of a stop: the fingers, and the wrist after them. */
 const LOOSENS = { fingers: 0.012, wrist: 0.05 };
+/** The fingers begin as they let go, this much before they are clear. */
+const LETS_GO = 0.012;
 
 type Gripped = Pick<Held, "position" | "quaternion" | "pose"> & { free: number; tips: Tips; tucked: number };
 
@@ -462,7 +464,7 @@ function gripAt(rig: SampleRig, plan: HandsPlan, id: StopId, side: Side, p: numb
     if (!FIXED.has(held) && !ROUND.has(held) || held === "screwCrank") by += share;
     roll += share * (held === "sleeveTwist" ? THUMB_IN + screwing(near, now.body) : THUMB_IN);
   }
-  pose = blendPoses(pose, getPose("rest"), looseness(plan, id, side, p, LOOSENS.fingers));
+  pose = blendPoses(pose, getPose("rest"), looseness(plan, id, side, p, LOOSENS.fingers, LETS_GO));
   const loose = looseness(plan, id, side, p, LOOSENS.wrist);
   [free, by] = [free + (1 - free) * loose, by + (1 - by) * loose];
   // At fixed places, those at the ends coming in and going out by weight.
@@ -595,7 +597,7 @@ export function handsAt(m: Moment, plan: HandsPlan): Record<Side, JourneyHand> {
         position: h.position.clone().lerp(gear.grip.position, u).add(out),
         quaternion: h.quaternion.clone().slerp(gear.grip.quaternion, u),
         // Shaped to it on the way there; on the way back it lets go first, and hangs loose.
-        pose: gear.leaves ? blendPoses(h.pose, gear.grip.pose, ease(u, 0.85, 1)) : blendPoses(blendPoses(h.pose, getPose("reach"), 0.7 * ease(u, 0, 0.4)), gear.grip.pose, ease(u, 0.45, 1)),
+        pose: gear.leaves ? blendPoses(h.pose, gear.grip.pose, ease(u, 0.85, 1)) : blendPoses(blendPoses(h.pose, getPose("reach"), 0.7 * ease(u, 0, 0.4)), gear.grip.pose, ease(u, 0.8, 1)),
         loose: h.loose * (1 - u),
         yields: u,
         free: u * gear.grip.free,
