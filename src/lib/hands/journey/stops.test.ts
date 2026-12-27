@@ -14,7 +14,7 @@ import { unpackPlan } from "./plan";
 import { PLAN } from "./planData";
 import { type JourneyHand, facingOf, shiftOf } from "./sample";
 import { sightOf } from "./sight";
-import { clearanceAt, gloveDepth } from "./surface";
+import { clearanceAt, gloveDepth, outOf, sleeve } from "./surface";
 import { walkOf } from "./walk";
 
 const SIDES = ["left", "right"] as const;
@@ -27,22 +27,6 @@ const FASTEST = 0.033, PEAK = 0.04;
 const CRANKING = 0.075;
 /** ... and turns this far, radians. */
 const TURNS = 0.12;
-/** Here, and ways out to each side. Depth is measured straight down on the
- *  ridge: beside an upright face the way out is sideways, and shorter. */
-const OUT = [0, 0.02, 0.05, 0.09, 0.14].flatMap((r) => (r ? [0, 1, 2, 3, 4, 5, 6, 7].map((k) => new Vector3(r * Math.cos((k * Math.PI) / 4), 0, r * Math.sin((k * Math.PI) / 4))) : [new Vector3()]));
-/** How deep something is in the rock: the shortest way out. */
-const outOf = (deep: (off: Vector3) => number) => {
-  const here = deep(OUT[0]);
-  return here < 0.005 ? here : Math.min(here, ...OUT.slice(1).map((d) => d.length() + Math.max(0, deep(d))));
-};
-/** The sleeve from below the cuff to the shoulder, and how thick it is there. */
-function sleeve({ wrist, forearm, body }: JourneyHand["placement"]): { at: Vector3; thick: number }[] {
-  const elbow = new Vector3(0, -0.3, 0).applyQuaternion(forearm).add(wrist);
-  return [
-    ...[0.05, 0.11, 0.17, 0.23, 0.29].map((k) => ({ at: wrist.clone().lerp(elbow, k / 0.3), thick: 0.034 })),
-    ...[0.2, 0.4, 0.6, 0.8].map((k) => ({ at: elbow.clone().lerp(body, k), thick: 0.04 })),
-  ];
-}
 
 const Y = new Vector3(0, 1, 0);
 const view = { width: 1440, height: 900 };

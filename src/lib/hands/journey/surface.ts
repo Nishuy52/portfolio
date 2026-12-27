@@ -166,4 +166,26 @@ export function shaftDepth(tool: RigidPose, eye: Vec3 = [0, 0, 0]): number {
   }
   return deep;
 }
+/** Here, and ways out to each side. Depth is measured straight down on the
+ *  ridge: beside an upright face the way out is sideways, and shorter. */
+const OUT = [0, 0.02, 0.05, 0.09, 0.14].flatMap((r) => (r ? [0, 1, 2, 3, 4, 5, 6, 7].map((k) => new Vector3(r * Math.cos((k * Math.PI) / 4), 0, r * Math.sin((k * Math.PI) / 4))) : [new Vector3()]));
+/** How deep something is in the rock: the shortest way out. */
+export const outOf = (deep: (off: Vector3) => number) => {
+  let least = deep(OUT[0]);
+  if (least < 0.005) return least;
+  // From near to far: none further out than the best can better it.
+  for (const d of OUT.slice(1)) {
+    if (d.length() >= least) break;
+    least = Math.min(least, d.length() + Math.max(0, deep(d)));
+  }
+  return least;
+};
+/** The sleeve from below the cuff to the shoulder, and how thick it is there. */
+export function sleeve({ wrist, forearm, body }: Pick<HandPlacement, "wrist" | "forearm" | "body">): { at: Vector3; thick: number }[] {
+  const elbow = new Vector3(0, -0.3, 0).applyQuaternion(forearm).add(wrist);
+  return [
+    ...[0.05, 0.11, 0.17, 0.23, 0.29].map((k) => ({ at: wrist.clone().lerp(elbow, k / 0.3), thick: 0.034 })),
+    ...[0.2, 0.4, 0.6, 0.8].map((k) => ({ at: elbow.clone().lerp(body, k), thick: 0.04 })),
+  ];
+}
 export { face };

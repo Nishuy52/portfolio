@@ -275,7 +275,7 @@ const LEAVES: Partial<Record<StopId, readonly Side[]>> = { "p4-protection": ["ri
 /** Turned out this far, the hand on the card's side is off the rock. */
 const TURNED = 0.12;
 
-export function planHands(): Omit<HandsPlan, "empty"> {
+export function planHands(): Omit<HandsPlan, "empty" | "round"> {
   const { at, pxAt, sAt } = wayOf();
   /** The way done in so many pixels from `s`, or before it. */
   const further = (s: number, px: number) => sAt(pxAt(s) + px);

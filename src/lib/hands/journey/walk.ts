@@ -8,7 +8,7 @@ import { type Vec3, lerp, smoothstep } from "@/lib/scene/math";
 import { getRidge, siteFeatures } from "@/lib/scene/placements";
 import { walkPage } from "@/lib/scene/testPage";
 import type { Side } from "../skeleton";
-import { unpackPlan } from "./plan";
+import { type HandsPlan, unpackPlan } from "./plan";
 import { PLAN } from "./planData";
 import { type JourneyHand, handsAt, progressAt } from "./sample";
 
@@ -49,10 +49,9 @@ export interface Walk {
   handsAt(p: number): { journey: Journey; stop: StopId | null; hands: Record<Side, JourneyHand> };
 }
 
-export function walkOf(view: { width: number; height: number }, rig: SampleRig = pretendRig, page: Pick<ReturnType<typeof walkPage>, "layout" | "scrollMax"> = walkPage(view.height)): Walk {
+export function walkOf(view: { width: number; height: number }, rig: SampleRig = pretendRig, page: Pick<ReturnType<typeof walkPage>, "layout" | "scrollMax"> = walkPage(view.height), plan: HandsPlan = unpackPlan(PLAN)): Walk {
   const { layout, scrollMax } = page;
   const { placements } = scheduleOf(layout);
-  const plan = unpackPlan(PLAN);
   return {
     px: scrollMax,
     journeyAt: (p) => journeyAt(p, layout),

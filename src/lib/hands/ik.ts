@@ -55,7 +55,7 @@ export interface ArmSpec {
   /** Solved as a person's arm: the elbow and the shoulder go where hand and
    *  wrist are easiest, and the hand turns about its grip rather than pass a
    *  limit. How far the shoulder may come up for that, metres. */
-  natural?: { lift: number; /** How firmly the elbow keeps to its pole: 1 usual. */ firm?: number; /** 0..1: how freely the hand turns about what it holds, to be near straight on the forearm. */ free?: number; /** 0..1: only the fingertips hold, and the hand goes on from the forearm, turned by `roll`, degrees; as it would at `at`, if that is not where it is. */ tips?: { by: number; roll: number; at?: Vector3 } };
+  natural?: { lift: number; /** How firmly the elbow keeps to its pole: 1 usual. */ firm?: number; /** 0..1: how freely the hand turns about what it holds, to be near straight on the forearm. */ free?: number; /** 0..1: only the fingertips hold, and the hand goes on from the forearm, turned by `roll`, degrees; as it would at `at`, if that is not where it is. */ tips?: { by: number; roll: number; at?: Vector3 }; /** To keep clear of what is beside the arm: the elbow swung about the line from shoulder to wrist, radians, and the wrist bent more, degrees. */ round?: { swing: number; flex: number } };
 }
 
 export const DEFAULT_ARM: ArmSpec = {
@@ -209,7 +209,7 @@ const CLOSEST = 0.21;
 const AWAY = new Vector3(0, 0.8, 0.6);
 
 /** As `placeHand`, the arm a person's: see `ArmSpec.natural`. */
-function placeNaturally(target: Pick<GripTarget, "position" | "quaternion">, pose: PoseSample, side: Side, arm: ArmSpec, { lift, firm = 1, free = 0, tips }: NonNullable<ArmSpec["natural"]>): HandPlacement {
+function placeNaturally(target: Pick<GripTarget, "position" | "quaternion">, pose: PoseSample, side: Side, arm: ArmSpec, { lift, firm = 1, free = 0, tips, round = { swing: 0, flex: 0 } }: NonNullable<ArmSpec["natural"]>): HandPlacement {
   const s = sideSign(side);
   const home = mirrorX(arm.shoulder, side), pole = mirrorX(arm.pole, side);
   const reach = arm.upperArm + arm.forearm;
@@ -232,8 +232,8 @@ function placeNaturally(target: Pick<GripTarget, "position" | "quaternion">, pos
   if (tips?.by) {
     const own = hand.clone();
     for (let i = 0; i < 3; i++) {
-      solve(wristForGrip({ position: tips.at ?? target.position, quaternion: own }, pose, side), 0);
-      own.copy(handAt({ flex: 6, aside: -4, roll: tips.roll, elbow: 0 }, y, u, side));
+      solve(wristForGrip({ position: tips.at ?? target.position, quaternion: own }, pose, side), round.swing);
+      own.copy(handAt({ flex: 6 + round.flex, aside: -4, roll: tips.roll, elbow: 0 }, y, u, side));
     }
     hand.slerp(own, tips.by);
   }
@@ -264,12 +264,13 @@ function placeNaturally(target: Pick<GripTarget, "position" | "quaternion">, pos
     cos += w * Math.cos(turn);
   });
   // A hand that goes on from the forearm fits it as the arm hangs.
-  const turn = Math.atan2(sin, cos) * (1 - (tips?.by ?? 0));
+  const turn = Math.atan2(sin, cos) * (1 - (tips?.by ?? 0)) + round.swing;
+  const bends = 0.45 + 0.4 * Math.min(1, Math.abs(round.flex) / 40);
   let sol = solve(wrist, turn);
   const within = (v: number, low: number, high: number, k: number) => clamp(v, (1 - low) * (1 + (k - 1) * free), (high - 1) * (1 + (k - 1) * free));
   const eased = () => {
     const a = anglesOf(hand, y, u, side);
-    return handAt({ ...a, flex: within(a.flex, ARM_LIMITS.flex, ARM_LIMITS.flex, 0.45), aside: within(a.aside, ARM_LIMITS.little, ARM_LIMITS.thumb, 0.6), roll: within(a.roll, ARM_LIMITS.roll, ARM_LIMITS.roll, 0.85) }, y, u, side);
+    return handAt({ ...a, flex: within(a.flex, ARM_LIMITS.flex, ARM_LIMITS.flex, bends), aside: within(a.aside, ARM_LIMITS.little, ARM_LIMITS.thumb, 0.6), roll: within(a.roll, ARM_LIMITS.roll, ARM_LIMITS.roll, 0.85) }, y, u, side);
   };
   for (let i = 0; i < 2; i++) {
     hand.copy(eased());
