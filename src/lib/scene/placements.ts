@@ -27,6 +27,8 @@ export interface WallSite {
   eyeV: number;
   /** Leaning out this much further than an arm's length, metres. */
   back?: number;
+  /** The eye is this far right of the feature: 0.14 m if not given. */
+  beside?: number;
 }
 
 /** Where the climber looks during a stop: share of the stop, tilt in radians,
@@ -48,16 +50,17 @@ const SCREW: Glance = [[0, -0.06], [0.14, -0.03], [0.34, 0.06], [0.5, 0.06], [0.
 const LOOKS: Readonly<Record<string, { glance?: Glance; lean?: Lean; feet?: Vec3 }>> = {
   "p1-protection": { glance: downTo(-0.6), lean: [[0.1, 0, 0, 0], [0.45, -0.02, -0.08, -0.17], [0.68, -0.02, -0.1, -0.17], [0.86, 0, -0.26, -0.16]] },
   "p1-protection-2": { glance: downTo(-0.5) },
-  "p2-protection": { glance: downTo(-0.5) },
+  // The long sling hangs low.
+  "p2-protection": { glance: [...downTo(-0.5).slice(0, 3), [0.72, -0.5], [0.86, -0.72], [1, -0.72]] },
   // Up at the first piece, and down with the hands from one to the next.
   "p2-belay": {
     glance: [[0, 0.3], [0.08, 0.42], [0.13, 0.41], [0.21, 0.21], [0.29, 0.15], [0.48, 0.08], [0.6, -0.26], [0.7, -0.26], [0.86, ...PLATE_LOOK], [0.92, ...PLATE_LOOK], [1, -0.36, 0.2]],
     lean: [...upTo(0.7, [[-0.06, 0, 0, 0], [0.08, -0.03, 0.02, -0.26], [0.17, -0.03, 0.02, -0.26], [0.5, -0.03, 0, -0.19], [1, -0.03, 0, -0.19]]), [0.86, 0.137, -0.194, -0.17]],
   },
   "p3-protection": { glance: downTo(-0.45), lean: [[0.1, 0, 0, 0], [0.55, -0.02, -0.06, -0.11]] },
-  "p3-protection-2": { glance: downTo(-0.25), lean: [[0, 0, 0, 0], [0.2, -0.04, 0, -0.2], [0.45, -0.04, -0.03, -0.28], [0.68, -0.04, -0.04, -0.28], [0.86, -0.04, -0.15, -0.26]] },
+  "p3-protection-2": { glance: downTo(-0.5), lean: [[0, 0, 0, 0], [0.2, -0.04, 0, -0.2], [0.45, -0.04, -0.03, -0.28], [0.68, -0.04, -0.04, -0.28], [0.86, -0.04, -0.15, -0.26]] },
   "simul-glacier": { lean: [[0.05, 0, 0, 0], [0.5, -0.02, 0.05, -0.1]] },
-  "p4-protection": { glance: downTo(-0.45), lean: [[0.1, 0, 0, 0], [0.55, -0.02, -0.06, -0.11]] },
+  "p4-protection": { glance: downTo(-0.55), lean: [[0.1, 0, 0, 0], [0.55, -0.02, -0.06, -0.11]] },
   // Level while the crank goes round, high over the screw; then the draw.
   "p4-protection-2": { glance: SCREW },
   "p5-protection": { glance: SCREW },
@@ -65,8 +68,8 @@ const LOOKS: Readonly<Record<string, { glance?: Glance; lean?: Lean; feet?: Vec3
   "p5-protection-3": { glance: SCREW },
   // Up to the block, near enough for both arms round it; back a little to
   // clip, down with the pulley as it is let down and tried; and back.
-  "simul-ridge": { glance: [[0, -0.5], [0.08, -0.62], [0.5, -0.62], [0.6, -0.55], [0.7, -0.7], [0.8, -0.7], [0.98, -0.362], [1, -0.362]], feet: [0.12, 0, -0.5], lean: [[-0.4, 0, 0, 0], [0.08, 0.318, 0, -0.749], [0.53, 0.318, 0, -0.749], [0.61, 0.06, -0.26, -0.84], [0.7, 0.06, -0.26, -0.84], [1, 0.04, -0.08, -0.3]] },
-  "ridge-placement-1": { glance: [[0, -0.5], [0.08, -0.56], [0.53, -0.56], [0.61, -0.5], [1, -0.5]], lean: [[-0.14, 0, 0, 0], [0.06, 0.018, -0.12, -0.481], [0.53, 0.018, -0.12, -0.481], [0.61, 0, -0.12, -0.33]] },
+  "simul-ridge": { glance: [[0, -0.362], [0.1, -0.62], [0.5, -0.62], [0.6, -0.55], [0.7, -0.7], [0.8, -0.7], [0.98, -0.362], [1, -0.362]], feet: [0.12, 0, -0.5], lean: [[-0.4, 0, 0, 0], [0.08, 0.318, 0, -0.749], [0.53, 0.318, 0, -0.749], [0.61, 0.06, -0.26, -0.84], [0.7, 0.06, -0.26, -0.84], [1, 0.04, -0.08, -0.3]] },
+  "ridge-placement-1": { glance: [[0, -0.5], [0.08, -0.7], [0.53, -0.7], [0.61, -0.5], [1, -0.5]], lean: [[-0.14, 0, 0, 0], [0.06, 0.018, -0.12, -0.481], [0.53, 0.018, -0.12, -0.481], [0.61, 0, -0.12, -0.33]] },
   "ridge-placement-2": { lean: [[0.02, 0, 0, 0], [0.3, 0, -0.15, -0.22], [0.56, 0, -0.17, -0.22], [0.8, 0, -0.4, -0.25]] },
   // Up as the cord goes over the flake; the flake and the summit together;
   // then in to the hands, up at the knot and down to the hitch. Nearer for
@@ -84,16 +87,16 @@ export const WALL_SITES = {
   "p1-protection-2": { kind: "protection", suits: ["cam"], u: 0, v: 5.2, eyeV: 5.2 },
   // The card of P1 is read here, that of P2 at the belay, of P3 at the hex,
   // of P4 at the short screw and of P5 at the second long one.
-  "p2-protection": { kind: "protection", suits: ["cam"], u: 0, v: 8.3, eyeV: 8.3 },
+  "p2-protection": { kind: "protection", suits: ["cam"], u: 0, v: 8.3, eyeV: 8.3, beside: -0.1 },
   "p2-belay": { kind: "belay", suits: ["cam", "nut", "nut"], u: 0, v: 11.4, eyeV: 11.3 },
   "p3-protection": { kind: "protection", suits: ["tricam"], u: 0, v: 13.35, eyeV: 13.4 },
   "p3-protection-2": { kind: "protection", suits: ["hex"], u: 0, v: 15.55, eyeV: 15.6, back: 0.1 },
   "simul-glacier": { kind: "progress-capture", suits: ["bolt", "progress-capture"], ...BOLT_AT["simul-glacier"], eyeV: 16.95 },
   "p4-protection": { kind: "protection", suits: ["tricam"], u: 0, v: 21.35, eyeV: 21.4 },
-  "p4-protection-2": { kind: "protection", suits: ["ice-screw"], u: 0.08, v: 23.45, eyeV: 23.45 },
-  "p5-protection": { kind: "protection", suits: ["ice-screw"], u: 0.15, v: 26.6, eyeV: 26.6 },
-  "p5-protection-2": { kind: "protection", suits: ["ice-screw"], u: 0.15, v: 29.1, eyeV: 29.1 },
-  "p5-protection-3": { kind: "protection", suits: ["ice-screw"], u: 0, v: 31.4, eyeV: 31.4 },
+  "p4-protection-2": { kind: "protection", suits: ["ice-screw"], u: 0.08, v: 23.45, eyeV: 23.45, beside: 0.02 },
+  "p5-protection": { kind: "protection", suits: ["ice-screw"], u: 0.15, v: 26.6, eyeV: 26.57 },
+  "p5-protection-2": { kind: "protection", suits: ["ice-screw"], u: 0.15, v: 29.1, eyeV: 29.1, beside: 0.06 },
+  "p5-protection-3": { kind: "protection", suits: ["ice-screw"], u: 0, v: 31.4, eyeV: 31.33, beside: -0.06 },
 } as const satisfies Record<string, Omit<WallSite, "id">>;
 export type WallSiteId = keyof typeof WALL_SITES;
 export const wallSite = (id: WallSiteId): Omit<WallSite, "id"> => WALL_SITES[id];

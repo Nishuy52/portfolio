@@ -3,7 +3,9 @@ import { FACE_PITCHES, WALL_BREAK, faceTerrainAt } from "./face";
 import { CLIMBER_HEIGHT } from "./climberModel";
 import { FIGURE_LIMBS, climbPose, walkPose } from "./figure";
 import { CREVASSES, GLACIER_WAY, clearOf } from "./glacier";
-import { groundInView } from "./inView";
+import { CHUNK_HEIGHT } from "./faceMesh";
+import { groundInView, shows } from "./inView";
+import { PARTS, middleOfChunk } from "./jobs";
 import { type CameraPose, STAGE_SCALE, STEPS_LAYOUT, cameraPoseAt, clearForWork, figureAlpha, iconScale, itemPlacementAt, journeyAt, lensShift, progressionAt, scheduleOf, standOf, stepOf } from "./journey";
 import { SCRAMBLE, wayHeightAt } from "./massif";
 import { SECOND_PATH, SECOND_WAY, ridgePlan } from "./placements";
@@ -258,6 +260,17 @@ describe("what is in view", () => {
       if (ground !== "lower-wall" && ground !== "upper-wall") continue;
       const { wallFrom, wallTo } = seen(p);
       expect(wallTo).toBeGreaterThan(wallFrom);
+    }
+  });
+
+  it("draws the rock in front of the climber close up, to the very top", () => {
+    for (let p = s.flyIn[1]; p < s.topOuts[1][0]; p += 0.001) {
+      const now = journeyAt(p, layout);
+      if (now.ground !== "lower-wall" && now.ground !== "upper-wall") continue;
+      const v = now.eye[1] - (now.ground === "upper-wall" ? WALL_BREAK.rise : 0);
+      const shown = shows(now, () => true);
+      const chunk = PARTS.find((q) => "chunk" in q && !q.far && Math.abs(middleOfChunk(q.chunk) - v) <= CHUNK_HEIGHT / 2);
+      if (chunk && v < WALL_BREAK.v - 0.6 === (now.ground === "lower-wall")) expect(shown(chunk), `at ${p}, v ${v}`).toBe(true);
     }
   });
 });
