@@ -93,6 +93,9 @@ const CARD = { out: -0.48, read: -0.15, leave: 0.08, back: 0.42 } as const;
 /** The card comes up while a piece goes in on the other side of the view,
  *  from `work` to `done`; then the view turns out to what stands behind it. */
 const PIECE_CARD = { ...CARD, work: -0.47, done: 0.03, out: 0.05, read: 0.4 } as const;
+/** An ice screw takes longer to go in. */
+const SCREW = 0.6;
+const SCREW_CARD = { ...PIECE_CARD, work: PIECE_CARD.done - SCREW } as const;
 /** At the anchor the view turns out as the second is belayed. */
 const BELAY_CARD = { ...CARD, work: -1.9, done: -0.4, out: -0.38, read: -0.04 } as const;
 /** The stop each card is read at, the one after it, and how much of the way
@@ -108,7 +111,7 @@ const READ_AT: Record<CardSegment, { stop: WallSiteId; next: WallSiteId; on: rea
 /** Which way each card is: the looks alternate (SPEC §16a). The page puts
  *  the card on the same side (page.tsx). */
 export const CARD_SIDE = { p1: "left", p2: "right", p3: "left", p4: "right", p5: "left" } as const satisfies Record<CardSegment, "left" | "right">;
-const stopOf = (id: CardSegment) => (READ_AT[id].stop === "p2-belay" ? BELAY_CARD : PIECE_CARD);
+const stopOf = (id: CardSegment) => (READ_AT[id].stop === "p2-belay" ? BELAY_CARD : id === "p4" || id === "p5" ? SCREW_CARD : PIECE_CARD);
 const CARD_SEGMENTS = ["p1", "p2", "p3", "p4", "p5"] as const;
 type CardSegment = (typeof CARD_SEGMENTS)[number];
 
@@ -208,12 +211,12 @@ export function scheduleOf(layout: RouteLayout): Schedule {
   place("simul-glacier", b0, b1);
 
   const [atScramble, midScramble, atUpperWall] = upTo(items[items.length - 1][1], "p4", ["p4-protection"], [0.3, 0.28, 0.3, 0.22, PIECE, CLIMB]);
-  upTo(cards.p4.back, "p5", ["p5-protection"], [0.3, PIECE, CLIMB]);
+  upTo(cards.p4.back, "p5", ["p5-protection"], [0.3, SCREW, CLIMB]);
 
   const leads = holds(layout.leads, (i) => (isStop(i) ? (i ? RIDGE_STOPS.piece : RIDGE_STOPS.sling) : null));
   // The capture goes on while the heading of the section is on screen.
   const heading = clamp(layout.cards["on-lead"].top + 0.02 * sc, lerp(cards.p5.back, leads[0][0], 0.45), lerp(cards.p5.back, leads[0][0], 0.8));
-  const [i0, i1, s0, s1, turned, c0] = steps(cards.p5.back, heading, 0.3, PIECE, 0.35, 0.55, 0.3, 0.07, RIDGE_STOPS.capture - 0.34);
+  const [i0, i1, s0, s1, turned, c0] = steps(cards.p5.back, heading, 0.3, SCREW, 0.35, 0.55, 0.3, 0.07, RIDGE_STOPS.capture - 0.34);
   place("p5-protection-3", i0, i1);
   place("simul-ridge", c0, Math.max(c0, Math.min(heading + 0.34 * sc, lerp(heading, leads[0][0], 0.6))));
   for (const { id, card } of ridgePlan(leads.length).sites) place(id, ...leads[card!.index]);

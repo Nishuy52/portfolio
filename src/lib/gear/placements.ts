@@ -157,10 +157,8 @@ export interface IceScrewPlacementOptions {
    */
   tilt?: number;
   standoff?: number;
-  /** Cranked at one speed but for the first and last few turns, where there is little time for it. */
+  /** Started in even twists, a turn each, and cranked at one speed but for the first and last few turns, where there is little time for it. */
   steady?: boolean;
-  /** Turns it is in the ice already when it begins: the hand only comes to the crank. */
-  bitten?: number;
 }
 
 /** From 0 to 1 at one speed, picked up and lost over this share of the way. */
@@ -170,6 +168,11 @@ function steadily(t: number): number {
   return t < 0.5 ? y : 1 - y;
 }
 
+/** The share of each twist by hand in which the screw turns: then the hand goes back round the head for the next. */
+const TWIST = 0.62;
+/** How far the hand rolls to either side in a twist, the head going on round in the fingers. */
+const ROLL = 24 * DEG;
+
 export interface IceScrewPlacementState extends Pose {
   drive: IceScrewDrive;
   crankOpen: number;
@@ -178,10 +181,13 @@ export interface IceScrewPlacementState extends Pose {
 }
 
 export function iceScrewPlacement(size: IceScrewSize, progress: number, opts: IceScrewPlacementOptions = {}): PlacementFrame<IceScrewPhase, IceScrewPlacementState> {
-  const { tilt = 0, steady = false, bitten } = opts, standoff = bitten === undefined ? (opts.standoff ?? 0.08) : 0;
+  const { tilt = 0, steady = false, standoff = 0.08 } = opts;
   return timelineFrame(ICE_SCREW_PHASES, progress, (at) => {
-    const startShare = ((bitten ?? ICE_SCREW_START_TURNS) * ICE_SCREW.pitch) / size.length;
-    const begun = bitten === undefined ? easeInOut(at("start")) : 1, turned = at("drive");
+    const startShare = (ICE_SCREW_START_TURNS * ICE_SCREW.pitch) / size.length;
+    const twist = Math.min(ICE_SCREW_START_TURNS - 1, Math.floor(at("start") * ICE_SCREW_START_TURNS)), of = at("start") * ICE_SCREW_START_TURNS - twist;
+    const begun = steady ? (twist + easeInOut(of / TWIST)) / ICE_SCREW_START_TURNS : easeInOut(at("start")), turned = at("drive");
+    // Wound back before the first, straight again after the last.
+    const roll = !steady ? 0 : of < TWIST ? lerp(twist ? 1 : easeInOut(at("approach")), -1, easeInOut(of / TWIST)) : lerp(-1, twist < ICE_SCREW_START_TURNS - 1 ? 1 : 0, easeInOut((of - TWIST) / (1 - TWIST)));
     const drive = iceScrewDrive(size, startShare * begun + (1 - startShare) * (steady ? steadily(turned) : smoothstep(0, 1, turned)));
     const crankOpen = easeInOut(at("crank-open")) * (1 - easeInOut(at("crank-fold")));
     const axis: Quat = quatAxisAngle(X, tilt);
@@ -197,7 +203,7 @@ export function iceScrewPlacement(size: IceScrewSize, progress: number, opts: Ic
     return {
       state: { ...pose, drive, crankOpen, chips: Math.max(cutting("start") * 0.4, cutting("drive")) },
       // The hand keeps facing the ice and circles with the knob; it does not turn with it.
-      right: at("release") >= 1 ? null : grip(g, vScale(out, -1), [0, 1, 0], "grip"),
+      right: at("release") >= 1 ? null : grip(g, vScale(out, -1), quatRotate(quatAxisAngle(out, ROLL * roll), [0, 1, 0]), "grip"),
     };
   });
 }

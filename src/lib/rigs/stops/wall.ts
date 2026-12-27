@@ -194,16 +194,13 @@ export function iceNear(u0: number, v0: number, reach: number, away: readonly Ic
   return best;
 }
 /** Turning it in takes most of the time: a crank goes round only so fast. */
-const { at: driving } = phasesOf<IceScrewPhase>([["approach", 1.2], ["start", 2.2], ["crank-open", 1.5], ["drive", 14], ["crank-fold", 1.2], ["release", 1.2]]);
-/** Bitten in already, there is only the crank. */
-const { at: cranking } = phasesOf<IceScrewPhase>([["approach", 0], ["start", 0], ["crank-open", 2], ["drive", 12.4], ["crank-fold", 1.3], ["release", 1.1]]);
+const { at: driving } = phasesOf<IceScrewPhase>([["approach", 1.5], ["start", 4.6], ["crank-open", 2.1], ["drive", 11.6], ["crank-fold", 1.7], ["release", 1.5]]);
 
-/** The longest screw with ice left behind it. */
-export const screwFor = ({ thickness }: IceSpot): string => [22, 19, 16, 13, 10].find((l) => l / 100 <= thickness - 0.015)?.toString() ?? "10";
+/** The shortest there is, everywhere: a longer one takes more turns of the crank than the eye can follow in the time of a stop. */
+const SCREW = "10";
 
-/** `bitten`: turns it is in the ice already when the hand comes to it. */
-export function placeScrew(name: string, spot: IceSpot, bitten?: number): Placed {
-  const id = screwFor(spot), size = iceScrewSize(id);
+export function placeScrew(name: string, spot: IceSpot): Placed {
+  const id = SCREW, size = iceScrewSize(id);
   const z = spot.normal, x = vNorm(vCross([0, 1, 0], z)), y = vCross(z, x);
   // Turned down until the loop is on the ice, or on what stands proud of it.
   const frame = frameAt(vAdd(onStage(getFace().pointAt(spot.u, spot.v)), vScale(z, spot.proud)), quatFromBasis(x, y, z));
@@ -214,7 +211,7 @@ export function placeScrew(name: string, spot: IceSpot, bitten?: number): Placed
     items: { [name]: { kind: "ice-screw", size: id } },
     strands: {},
     at: (t) => {
-      const f = iceScrewPlacement(size, along(ICE_SCREW_PHASES, (bitten === undefined ? driving : cranking)(t)), { steady: true, bitten });
+      const f = iceScrewPlacement(size, along(ICE_SCREW_PHASES, driving(t)), { steady: true });
       return { items: { [name]: { pose: frame.place(f.state), params: [f.state.crankOpen] } }, strands: {}, grips: frame.grips(f.grips) };
     },
     // The loop's bar lies across: a carabiner goes through it square to the ice.
