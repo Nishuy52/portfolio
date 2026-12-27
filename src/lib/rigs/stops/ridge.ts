@@ -12,7 +12,7 @@ import type { CrackFeature } from "@/lib/scene/face";
 import { captureBoulder, getRidge, ridgePlan } from "@/lib/scene/placements";
 import type { RidgeHornFeature } from "@/lib/scene/ridge";
 import { frameAt, type Frame, type Moment, type Stop } from "../model";
-import { along, bring, finished, hipOf, moved, phasesOf } from "./common";
+import { along, bring, finished, fromUnder, hipOf, moved, phasesOf } from "./common";
 import { LAYOUT, eyeAt, slinger } from "./eyes";
 import { hookOver } from "./lastBelay";
 import { asDrawn } from "./drawn";
@@ -23,6 +23,8 @@ const feature = (id: string) => ridgePlan(LAYOUT.leads.length).sites.find((s) =>
 const SLING = 1.2;
 /** How far the carabiner turns from flat to the rock towards the way on. */
 const TURNED = 0.8;
+/** The sling comes up into the picture in both fists: from how far under where they lift it, metres, and over how much of the stop. */
+const UNDER: Vec3 = [0, -0.5, 0], COMES_UP = 0.11;
 /** And how far the pull towards the climber lifts it off. */
 const LEAN = 0.38;
 
@@ -76,7 +78,7 @@ export function slungHorn(): Stop {
       ropeIn: null,
       ropeOut: null,
     };
-    if (on("fetch") <= 0) return m;
+    if (on("fetch") <= 0) return fromUnder(m, UNDER, COMES_UP, progress);
     if (on("rope") <= 0) {
       const { strand, gate } = hookOver("offset-d", on("hook"));
       const off = vAdd(bring(hip, body.pose.position, on("fetch")), body.turn(vSub(carabinerBar("offset-d", "narrow").centre, strand)));

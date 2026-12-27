@@ -8,7 +8,7 @@ import { swingTowards } from "@/lib/gear/ridgeRope";
 import type { GripPoint, Pose, Vec3 } from "@/lib/gear/types";
 import { captureBoulder, getRidge } from "@/lib/scene/placements";
 import { frameAt, type ItemState, type Moment, type Stop } from "../model";
-import { along, bring, falling, finished, hipOf, movedGrips, onTheRope, phasesOf, throughPulley, turningTo } from "./common";
+import { along, bring, falling, finished, fromUnder, hipOf, movedGrips, onTheRope, phasesOf, throughPulley, turningTo } from "./common";
 import { asDrawn } from "./drawn";
 import { eyeAt, slinger } from "./eyes";
 import { lattice } from "./palms";
@@ -28,6 +28,9 @@ const TOWARDS = 0.3, OUT = 0.3;
 const TAKEN = 0.36, LET = 0.2;
 /** Points of the pulley's rope before the wheel, and the second's strand put in their place: spacing, metres, and how flat it falls away below the hand. */
 const BEFORE = 40, STEPS = Array.from({ length: 80 }, () => 0.01), FALLS = { bend: 0.035, heavy: 0.3 };
+
+/** The sling comes up into the picture in both fists: from how far under where they lift it, metres, and over how much of the stop. */
+const UNDER: Vec3 = [0, -0.4, 0], COMES_UP = 0.09;
 
 /** Rope drawn by the rig either side of the pulley, metres. */
 const SECOND = 0.7, LEADER = 0.34;
@@ -83,7 +86,7 @@ export function ridgeCapture(): Stop {
       ropeIn: null,
       ropeOut: null,
     };
-    if (!pulley || on("fetch") <= 0) return { ...m, ...harness() };
+    if (!pulley || on("fetch") <= 0) return fromUnder({ ...m, ...harness() }, UNDER, COMES_UP, progress);
     // The pulley is on the rope already: it comes up from the harness by its own locker.
     const body = rock.place(pulley.pulley), locker = rock.place(pulley.carabiner);
     const off = bring(hip, body.position, on("fetch"));

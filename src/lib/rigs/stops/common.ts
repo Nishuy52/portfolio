@@ -38,6 +38,9 @@ export function moved(m: Moment, off: Vec3): Moment {
 /** The way from the harness to the work: `t` 0 out of sight at the hip, 1 there. */
 export const bring = (from: Vec3, to: Vec3, t: number): Vec3 => vScale(vSub(from, to), 1 - smoothstep(0, 1, t));
 
+/** What the hands start with comes up in them from just under the picture, `off` away from there, over the first `share` of the stop. */
+export const fromUnder = (m: Moment, off: Vec3, share: number, progress: number): Moment => (progress < share ? { ...moved(m, bring(off, [0, 0, 0], progress / share)), ropeIn: m.ropeIn, ropeOut: m.ropeOut } : m);
+
 /** 0 to 1 the way something hanging does when the pull on it changes: a little past, and back. */
 export const settled = (t: number): number => (t <= 0 ? 0 : t >= 1 ? 1 : 1 - Math.exp(-5 * t) * Math.cos(8 * t) * (1 - t * t));
 
