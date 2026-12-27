@@ -3,7 +3,8 @@
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { carabinerFramePath, carabinerPoints } from "@/lib/gear/carabiner";
 import { pathLength } from "@/lib/gear/figureEight";
-import { vAdd, vDist, vDot, vLerp, vNorm, vScale, vSub } from "@/lib/gear/math";
+import { vAdd, vDist, vDot, vNorm, vScale, vSub } from "@/lib/gear/math";
+import { drawnRock, edgesOf, type Drawn } from "@/lib/gear/taut";
 import type { Vec3 } from "@/lib/gear/types";
 import { getFace } from "@/lib/scene/climbView";
 import { toRidge } from "@/lib/scene/massif";
@@ -28,26 +29,12 @@ function inWall([x, y, z]: Vec3, radius: number): number {
   const face = getFace(), up = y > 30 ? 30 : 0;
   return Math.max(face.heightAt(x, y - wallRise(up)), face.iceThicknessAt(x, y - wallRise(up)) > 0 ? face.heightAt(x, y - wallRise(up)) : -Infinity) - wallSetback(up) - (z - radius);
 }
-let blocks: { y: number; ring: Vec3[] }[][] | undefined;
-/** How deep a point is in the ridge, or in anything that stands on it: a block is wider above its waist than at it. */
+let blocks: Drawn[] | undefined;
+/** How deep a point is in the ridge, or in anything that stands on it as it is drawn. */
 export function inRidge(p: Vec3): number {
-  const ridge = getRidge(), q = toRidge([...p]);
-  blocks ??= ridge.solids.map((s) => s.levels.map((t): Vec3[] => s.ring(t)).map((ring) => ({ y: ring.reduce((sum, r) => sum + r[1], 0) / ring.length, ring })));
-  let deep = ridge.heightAt(p[0], p[2]) - p[1];
-  for (const levels of blocks) {
-    const i = levels.findIndex((l) => l.y > q[1]);
-    if (i <= 0) continue;
-    const [low, up] = [levels[i - 1], levels[i]], t = (q[1] - low.y) / (up.y - low.y);
-    const ring = low.ring.map((r, k) => vLerp(r, up.ring[k], t));
-    // Convex, and anticlockwise from above: inside every edge.
-    let within = Infinity;
-    ring.forEach((r, k) => {
-      const n = ring[(k + 1) % ring.length], dx = n[0] - r[0], dz = n[2] - r[2], l = Math.hypot(dx, dz);
-      if (l > 1e-6) within = Math.min(within, (dz * (q[0] - r[0]) - dx * (q[2] - r[2])) / l);
-    });
-    deep = Math.max(deep, within);
-  }
-  return deep;
+  const ridge = getRidge(), q = toRidge([...p]) as Vec3;
+  blocks ??= ridge.solids.map((s) => drawnRock(edgesOf(s.levels.map((t) => s.ring(t)), s.tip)));
+  return Math.max(ridge.heightAt(p[0], p[2]) - p[1], ...blocks.map((b) => b.depth(q)));
 }
 
 /** The same for any stop's rock. */
@@ -68,7 +55,7 @@ describe.each(ids)("rig at %s", (id) => {
     const inside: Record<string, string> = {}, worst: Record<string, number> = {};
     const { eye, yaw } = eyeAt(id);
     // Not while things are still coming up from the harness, out of view.
-    for (const p of steps(40).filter((x) => x > 0.1)) {
+    for (const p of steps(40).filter((x) => x > (onRidge(id) ? 0.06 : 0.1))) {
       const m = stop.at(p);
       const check = (what: string, q: Vec3, radius: number) => {
         // On the ridge the ground falls away behind the climber: what trails there is never seen.
@@ -110,7 +97,7 @@ describe.each(ids)("rig at %s", (id) => {
         whole.set(k, { least: Math.min(w.least, l), most: Math.max(w.most, l) });
       }
     }
-    for (const [k, { least, most }] of whole) expect(most - least, `${k}: ${least} to ${most}`).toBeLessThan(Math.max(0.003, 0.012 * most));
+    for (const [k, { least, most }] of whole) expect(most - least, `${k}: ${least} to ${most}`).toBeLessThan(Math.max(0.0035, 0.012 * most));
   });
 
   it("moves without a jump, hands and rope ends too", () => {

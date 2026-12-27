@@ -28,6 +28,67 @@ export interface Rock {
   cut(origin: Vec3, normal: Vec3): Vec3[];
 }
 
+/** Edges of rock as it is drawn. */
+export type Edges = readonly (readonly [Vec3, Vec3])[];
+
+/** Of a solid built of rings one over the other, which need not be level, and a tip: each face from one to the next is two triangles. */
+export function edgesOf(rings: readonly (readonly Vec3[])[], tip?: Vec3): Edges {
+  const n = rings[0].length;
+  return rings.flatMap((ring, r) =>
+    ring.flatMap((p, k): [Vec3, Vec3][] => {
+      const up = rings[r + 1], next = (k + 1) % n;
+      return [[p, ring[next]], ...(up ? [[p, up[k]], [p, up[next]]] : tip ? [[p, tip]] : []) as [Vec3, Vec3][]];
+    }),
+  );
+}
+
+/** How far apart the slices of a drawn rock are taken. */
+const SLICE = 0.002;
+export interface Drawn {
+  push: Rock["push"];
+  /** How far inside the nearest face a point is; less than 0 outside. */
+  depth(p: Vec3): number;
+  top: number;
+}
+/** Convex rock with these edges. */
+export function drawnRock(edges: Edges): Drawn {
+  const ys = edges.flatMap((e) => [e[0][1], e[1][1]]), low = Math.min(...ys) + 1e-6, top = Math.max(...ys), high = top - 1e-6;
+  const n = Math.ceil((high - low) / SLICE), step = (high - low) / n, slices: Vec2[][] = [];
+  const slice = (k: number): Vec2[] =>
+    (slices[k] ??= (() => {
+      const y = low + k * step;
+      return convexHull(edges.flatMap(([a, b]): Vec2[] => {
+        if ((a[1] - y) * (b[1] - y) > 0 || a[1] === b[1]) return [];
+        const t = (y - a[1]) / (b[1] - a[1]);
+        return [[lerp(a[0], b[0], t), lerp(a[2], b[2], t)]];
+      }));
+    })());
+  /** Level distance to the outside, which way that is, and how it changes with height. */
+  const nearest = ([x, y, z]: Vec3) => {
+    if (y < low || y > high) return null;
+    const k = Math.min(n - 1, Math.floor((y - low) / step)), t = (y - low) / step - k;
+    const a = nearestEdge(slice(k), [x, z]), b = nearestEdge(slice(k + 1), [x, z]);
+    return { off: lerp(a.distance, b.distance, t), up: (b.distance - a.distance) / step, x: lerp(a.normal[0], b.normal[0], t), z: lerp(a.normal[1], b.normal[1], t) };
+  };
+  return {
+    push(p, lift) {
+      let q = p;
+      for (let i = 0; i < 6; i++) {
+        const e = nearest(q);
+        if (!e || e.off > lift - 1e-6) break;
+        const far = (lift - e.off) / (1 + e.up * e.up);
+        q = [q[0] + e.x * far, q[1] + e.up * far, q[2] + e.z * far];
+      }
+      return q;
+    },
+    depth(p) {
+      const e = nearest(p);
+      return e ? -e.off / Math.hypot(1, e.up) : -Infinity;
+    },
+    top,
+  };
+}
+
 /** Rock given by convex slices, rising in y, all with the same number of points in the same order. */
 export function rockFromSections(sections: readonly RockSection[]): Rock {
   const last = sections.length - 1;

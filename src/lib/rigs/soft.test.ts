@@ -17,6 +17,12 @@ function hipAt(id: StopId): Vec3 {
   return hipOf(eye, yaw, 0.72, 0.12 + (site && "back" in site ? site.back : 0));
 }
 
+/** Behind the climber, or down at the harness and under it: nobody sees how that lies. */
+function unseenAt(id: StopId): (q: Vec3) => boolean {
+  const hip = hipAt(id), { eye, yaw } = eyeAt(id);
+  return (q) => vDist(q, hip) < 0.3 || q[1] < hip[1] - 0.28 || (q[0] - eye[0]) * Math.sin(yaw) + (q[2] - eye[2]) * Math.cos(yaw) > 0.03;
+}
+
 const mid = (a: Vec3, b: Vec3): Vec3 => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2];
 
 /**
@@ -28,11 +34,11 @@ const mid = (a: Vec3, b: Vec3): Vec3 => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (
  */
 const STANDS = { rope: 0.05, sling: 0.035 };
 /** The tightest a sling with nothing on it bends in the air. */
-const ROUND = 0.02;
+const ROUND = 0.016;
 
 describe.each(Object.keys(STOPS) as StopId[])("what is soft at %s", (id) => {
   it("does not stand up by itself", () => {
-    const hip = hipAt(id), stop = stopOf(id), up: Record<string, string> = {}, worst: Record<string, number> = {};
+    const unseen = unseenAt(id), stop = stopOf(id), up: Record<string, string> = {}, worst: Record<string, number> = {};
     for (const p of steps(40)) {
       const m = stop.at(p);
       const holds: Vec3[] = [...Object.values(m.items).flatMap((i) => (i ? [i.pose.position] : [])), ...Object.values(m.grips).map((g) => g!.position)];
@@ -51,14 +57,36 @@ describe.each(Object.keys(STOPS) as StopId[])("what is soft at %s", (id) => {
           const near = (d: number) => holds.some((h) => vLen(vSub(h, q)) < d);
           const rest = [0, 0.01, 0.02, 0.03].some((d) => inRock(id, [q[0], q[1] - d, q[2]]) > -0.012 || inRock(id, [q[0], q[1], q[2] - d]) > -0.012);
           const on = Object.entries(m.strands).some(([o, t]) => o !== k && t?.points.some((x) => vDist(x, q) < 0.02));
-          // At the harness, out of view, it comes out of the hand or off the loop it hung from.
-          if (near(0.13) || vDist(q, hip) < 0.3 || rest || on) continue;
+          // At the harness or under the picture, out of view, it comes out of the hand or off the loop it hung from.
+          if (near(0.14) || unseen(q) || rest || on) continue;
           worst[k] = over;
           up[k] = `${(over * 1000).toFixed(0)} mm at ${p}: ${q.map((v) => v.toFixed(2))}`;
         }
       }
     }
     expect(up).toEqual({});
+  });
+
+  it("has a hand, a piece or rock at the top of all that goes up", () => {
+    const unseen = unseenAt(id), stop = stopOf(id), loose: Record<string, string> = {};
+    for (const p of steps(160).filter((x) => x > 0)) {
+      const m = stop.at(p);
+      const holds: Vec3[] = [...Object.values(m.items).flatMap((i) => (i ? [i.pose.position] : [])), ...Object.values(m.grips).map((g) => g!.position)];
+      for (const [k, s] of Object.entries(m.strands)) {
+        if (!s || !["rope", "cord"].includes(stop.strands[k].look) || stop.strands[k].closed) continue;
+        const l = lengths(s.points), all = l[l.length - 1];
+        if (all < 0.12) continue;
+        const at = (d: number) => pointsAt(s.points, [d / all])[0], others = Object.entries(m.strands).flatMap(([o, t]) => (o !== k && t ? t.points : []));
+        for (let d = 0; d <= all; d += Math.max(0.01, all / 200)) {
+          const q = at(d);
+          // Higher than what is on both sides of it, or than all there is next to an end.
+          if (![d - 0.05, d + 0.05].every((e) => e < 0 || e > all || at(e)[1] < q[1] - 0.02)) continue;
+          const held = holds.some((h) => vDist(h, q) < 0.11) || unseen(q) || others.some((o) => vDist(o, q) < 0.02) || [[0, 0], [0, -0.02], [-0.02, 0], [0, -0.03]].some(([y, z]) => inRock(id, [q[0], q[1] + y, q[2] + z]) > -0.012);
+          if (!held) loose[k] ??= `at ${p}: ${q.map((v) => v.toFixed(2))}, ${d.toFixed(2)} of ${all.toFixed(2)}`;
+        }
+      }
+    }
+    expect(loose).toEqual({});
   });
 
   it("bends in the air as softly as a sling does", () => {

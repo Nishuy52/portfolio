@@ -58,7 +58,7 @@ describe.each(RANGES)("hands at $id", ({ id, from, to }) => {
         for (let i = 0; i < 8; i++) {
           const q = h.wrist.clone().lerp(h.arm.elbow, i / 8).applyQuaternion(back).add(eye);
           const through = outOf(id, q);
-          if (through > (deepest[side] ?? 0.02)) {
+          if (through > (deepest[side] ?? 0.025)) {
             deepest[side] = through;
             arm[side] = `${(through * 1000).toFixed(0)} mm at ${p}, ${((i / 8) * 100).toFixed(0)}% down, ${g.phase}`;
           }

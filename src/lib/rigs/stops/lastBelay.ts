@@ -26,6 +26,8 @@ const TAIL = 0.3, HANDS = 0.12;
 
 /** The strand to the second runs back past the leader's right hip: where that is from the eye, metres. */
 const HIP: Vec3 = [0.225, -0.8, 0.06];
+/** Share of the hitch in which the hand comes from the carabiner to the rope. */
+const REACHED = 0.02;
 const DOWN: Vec3 = [0, -1, 0];
 /** Both strands leave the hitch this far under the bar, and bend no tighter than this. */
 const LEAVES = 0.045, BEND = 0.045;
@@ -93,10 +95,11 @@ export function lastBelay(): Stop {
     const middle = s.rope.findIndex((p) => p[1] > top);
     const strand = (p: Vec3, load: boolean) => ledOff(p, top, load ? ways.load : ways.brake);
     // The rope comes up in the hand before it goes over the bar.
-    const up = bring([0, -0.36, 0.12], [0, 0, 0], on("munter") / 0.045);
+    const up = bring([0, -0.36, 0.12], [0, 0, 0], (on("munter") - REACHED) / 0.045);
     const rope = s.rope.map((p, i) => here.point(vAdd(strand(p, i > middle), up)));
     m.items.hms = { pose: here.pose, params: [s.gateOpen * easeInOut(on("munter") / 0.045), s.locked] };
-    m.strands.rope = { points: rope, slide: s.drawn };
+    // Out of view until the hand has gone down for it.
+    if (on("munter") > REACHED) m.strands.rope = { points: rope, slide: s.drawn };
     const holds = Object.fromEntries(Object.entries(belay.grips).map(([k, g]) => [k, { ...g, position: vAdd(strand(g.position, k === "right"), up) }]));
     m.grips = here.grips(holds);
     // Brake end first: that is the leader's own side.

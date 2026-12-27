@@ -13,8 +13,9 @@ import { captureBoulder, getRidge, ridgePlan } from "@/lib/scene/placements";
 import type { RidgeHornFeature } from "@/lib/scene/ridge";
 import { frameAt, type Frame, type Moment, type Stop } from "../model";
 import { along, bring, finished, hipOf, moved, phasesOf } from "./common";
-import { LAYOUT, eyeAt } from "./eyes";
+import { LAYOUT, eyeAt, slinger } from "./eyes";
 import { hookOver } from "./lastBelay";
+import { asDrawn } from "./drawn";
 import { clipGate, clipLoad, clipRope, hangDraw, intoBasket, placeCam } from "./wall";
 
 const feature = (id: string) => ridgePlan(LAYOUT.leads.length).sites.find((s) => s.id === id)!.feature;
@@ -36,16 +37,16 @@ const toHarness = (seat: Vec3, through: Vec3, hip: Vec3): Vec3[] => {
 export function slungHorn(): Stop {
   const id = "ridge-placement-1";
   const f = feature(id) as RidgeHornFeature;
-  const horn = getRidge().hornShapeOf(f.id), solid = hornRock(horn);
+  const horn = asDrawn(f.id, getRidge().hornShapeOf(f.id), facing(f.sling.centre, f.normal)), solid = hornRock(horn);
   const rock = facing(f.sling.centre, f.normal);
   const { eye, yaw } = eyeAt(id);
   const hip = hipOf(eye, yaw);
   const side = vDot(vSub(hip, rock.pose.position), rock.turn([1, 0, 0])) >= 0 ? 1 : -1;
-  const phase = phasesOf<CinchPhase | "bring" | "fetch" | "hook" | "rope">([["bring", 1.6], ["pass", 5], ["girth", 3.4], ["cinch", 2.4], ["fetch", 1.6], ["hook", 1.6], ["rope", 6]]);
+  const phase = phasesOf<CinchPhase | "fetch" | "hook" | "rope">([["pass", 8.6], ["girth", 1.9], ["cinch", 1.9], ["fetch", 1.6], ["hook", 1.6], ["rope", 6]]);
   const hitch = hornHitch(horn, SLING, 0, (p) => {
     const q = rock.point(p);
     return getRidge().heightAt(q[0], q[2]) - rock.pose.position[1];
-  });
+  }, slinger(id, rock));
   if (!hitch) throw new Error("The sling does not go round the block");
   // The bar the carabiner hangs by.
   const { bar } = hitch(1).state;
@@ -75,7 +76,6 @@ export function slungHorn(): Stop {
       ropeIn: null,
       ropeOut: null,
     };
-    if (on("bring") < 1) return moved(m, bring(hip, m.grips.left?.position ?? rock.point(bar), on("bring")));
     if (on("fetch") <= 0) return m;
     if (on("rope") <= 0) {
       const { strand, gate } = hookOver("offset-d", on("hook"));
