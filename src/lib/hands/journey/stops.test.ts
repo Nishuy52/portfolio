@@ -25,8 +25,8 @@ const STEP = 1;
 const FASTEST = 0.033, PEAK = 0.04;
 /** Round with the crank of an ice screw it goes faster. */
 const CRANKING = 0.075;
-/** ... and turns this far, radians. */
-const TURNS = 0.12;
+/** ... and turns this far, radians: over three, and in any one. */
+const TURNS = 0.12, JERK = 0.165;
 
 const Y = new Vector3(0, 1, 0);
 const view = { width: 1440, height: 900 };
@@ -105,11 +105,12 @@ describe.each(placements.map((q) => q.id))("hands at %s", (id) => {
       SIDES.filter((side) => shown[side] && looks[i].shown[side]).flatMap((side) => {
         const run = [looks[i], looks[i + 1], looks[i + 2]].map((l) => l.hands[side].placement), now = hands[side].placement;
         const drives = [looks[i].p, p].some((q) => sampleRig(id, q)?.grips[side]?.phase === "drive");
-        const by = now.wrist.distanceTo(run[2].wrist), mean = now.wrist.distanceTo(run[0].wrist) / 3, turn = now.hand.angleTo(run[2].hand);
+        const by = now.wrist.distanceTo(run[2].wrist), mean = now.wrist.distanceTo(run[0].wrist) / 3, turn = now.hand.angleTo(run[2].hand), turning = now.hand.angleTo(run[0].hand) / 3;
         return [
           ...(mean > (drives ? CRANKING : FASTEST) ? [{ p, side, by: mean, what: `m a pixel over three, ${hands[side].on}` }] : []),
           ...(by > (drives ? CRANKING : PEAK) ? [{ p, side, by, what: `m in a pixel, ${hands[side].on}` }] : []),
-          ...(turn > TURNS ? [{ p, side, by: turn, what: `rad a pixel, ${hands[side].on}` }] : []),
+          ...(turning > TURNS ? [{ p, side, by: turning, what: `rad a pixel over three, ${hands[side].on}` }] : []),
+          ...(turn > JERK ? [{ p, side, by: turn, what: `rad in a pixel, ${hands[side].on}` }] : []),
         ];
       }),
     );

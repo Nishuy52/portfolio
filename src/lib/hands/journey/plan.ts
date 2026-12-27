@@ -57,16 +57,17 @@ export interface EmptyHand {
   to: number;
 }
 /** How a hand on gear goes round the rock beside it, at even places through a
- *  stop, WAYS to the whole: see `round.ts`. */
+ *  stop: see `round.ts`. */
 export interface WayRound {
   id: StopId;
   side: Side;
+  /** How many places the whole stop has. */
+  places: number;
   /** The first place; before it and after the last there is nothing in the way. */
   first: number;
   /** Elbow swung, radians; wrist bent more, degrees; held off towards the climber, metres. */
   ways: readonly (readonly [swing: number, flex: number, off: number])[];
 }
-export const WAYS = 50;
 export type StaysOf = Record<Side, readonly Stay[]>;
 
 /* ---------- as a file ---------- */
@@ -81,7 +82,7 @@ export interface PlanFile {
   stops: readonly (readonly [StopId, number, number])[];
   /** Stop, left (0) or right (1), from and to in 1/1000 of it. */
   empty: readonly (readonly [StopId, number, number, number])[];
-  /** Stop, left (0) or right (1), the first place, then swing (mrad), flex and off (mm) of each. */
+  /** Stop, left (0) or right (1), places in all, the first of these, then swing (mrad), flex and off (mm) of each. */
   round: readonly (readonly [StopId, ...number[]])[];
   left: readonly StayRow[];
   right: readonly StayRow[];
@@ -105,7 +106,7 @@ export function packPlan(plan: HandsPlan): PlanFile {
       ...(s.pace ?? []).map((v) => whole(v, 1e3)),
     ];
   };
-  return { poses, stops: plan.stops.map(({ id, at, free }) => [id, whole(at, 1e7), whole(free, 1e7)]), empty: plan.empty.map((e) => [e.id, e.side === "left" ? 0 : 1, whole(e.from, 1e3), whole(e.to, 1e3)]), round: plan.round.map((r) => [r.id, r.side === "left" ? 0 : 1, r.first, ...r.ways.flatMap(([swing, flex, off]) => [whole(swing, 1e3), whole(flex, 1), whole(off, 1e3)])]), left: plan.left.map(row), right: plan.right.map(row) };
+  return { poses, stops: plan.stops.map(({ id, at, free }) => [id, whole(at, 1e7), whole(free, 1e7)]), empty: plan.empty.map((e) => [e.id, e.side === "left" ? 0 : 1, whole(e.from, 1e3), whole(e.to, 1e3)]), round: plan.round.map((r) => [r.id, r.side === "left" ? 0 : 1, r.places, r.first, ...r.ways.flatMap(([swing, flex, off]) => [whole(swing, 1e3), whole(flex, 1), whole(off, 1e3)])]), left: plan.left.map(row), right: plan.right.map(row) };
 }
 
 export function unpackPlan(file: PlanFile): HandsPlan {
@@ -124,5 +125,5 @@ export function unpackPlan(file: PlanFile): HandsPlan {
       ...(pace.length === 3 && { pace: [pace[0] / 1000, pace[1] / 1000, pace[2] / 1000] as const }),
     };
   };
-  return { left: file.left.map(stay), right: file.right.map(stay), stops: file.stops.map(([id, at, free]) => ({ id, at: at / 1e7, free: free / 1e7 })), empty: file.empty.map(([id, side, from, to]) => ({ id, side: side ? "right" : "left", from: from / 1e3, to: to / 1e3 })), round: file.round.map(([id, side, first, ...v]) => ({ id, side: side ? "right" : "left", first, ways: Array.from({ length: v.length / 3 }, (_, i) => [v[3 * i] / 1e3, v[3 * i + 1], v[3 * i + 2] / 1e3] as const) })) };
+  return { left: file.left.map(stay), right: file.right.map(stay), stops: file.stops.map(([id, at, free]) => ({ id, at: at / 1e7, free: free / 1e7 })), empty: file.empty.map(([id, side, from, to]) => ({ id, side: side ? "right" : "left", from: from / 1e3, to: to / 1e3 })), round: file.round.map(([id, side, places, first, ...v]) => ({ id, side: side ? "right" : "left", places, first, ways: Array.from({ length: v.length / 3 }, (_, i) => [v[3 * i] / 1e3, v[3 * i + 1], v[3 * i + 2] / 1e3] as const) })) };
 }

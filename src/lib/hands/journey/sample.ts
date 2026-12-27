@@ -22,7 +22,7 @@ import { type PoseName, type PoseSample, blendPoses, easeInOut, getPose } from "
 import type { Side } from "../skeleton";
 import { type RigidPose, handOnTool } from "../tool";
 import type { CarriedThing } from "../walking";
-import { type HandsPlan, type Stay, WAYS } from "./plan";
+import type { HandsPlan, Stay } from "./plan";
 import { routeAt } from "./route";
 
 export interface JourneyHand {
@@ -318,6 +318,9 @@ const SPREAD = 11;
  *  before; near the end, comes back after. */
 const EDGE = 0.07;
 const LOOKS = 250;
+/** Until this share the thing is still beside the shoulder, out of the picture:
+ *  the hand is at the place where it comes forward from there. */
+const JOINS: Partial<Record<StopId, Partial<Record<Side, number>>>> = { "last-belay": { left: 0.036 } };
 
 /** When a hand is on the gear, as shares of the stop. Worked out once a rig
  *  is there. */
@@ -336,7 +339,7 @@ export function spansOf(rig: SampleRig, id: StopId): Spans | null {
     const { grips } = rig(id, p);
     for (const side of ["left", "right"] as const) {
       const list = spans[side], last = list[list.length - 1];
-      if (!grips[side]) continue;
+      if (!grips[side] || p < (JOINS[id]?.[side] ?? 0)) continue;
       if (last && p - last[1] < 1.5 / LOOKS) last[1] = p;
       else list.push([p, p]);
     }
@@ -451,7 +454,7 @@ const LETS_GO = 0.012;
 function roundAt(plan: HandsPlan, id: StopId, side: Side, p: number): { swing: number; flex: number; off: number } {
   const r = plan.round.find((q) => q.id === id && q.side === side);
   if (!r) return { swing: 0, flex: 0, off: 0 };
-  const at = p * WAYS - r.first, k = Math.floor(at), u = easeInOut(at - k);
+  const at = p * r.places - r.first, k = Math.floor(at), u = easeInOut(at - k);
   const [a, b] = [r.ways[k] ?? STRAIGHT, r.ways[k + 1] ?? STRAIGHT];
   const [swing, flex, off] = [0, 1, 2].map((i) => a[i] + (b[i] - a[i]) * u);
   return { swing, flex, off };

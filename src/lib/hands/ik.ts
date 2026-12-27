@@ -256,7 +256,7 @@ function placeNaturally(target: Pick<GripTarget, "position" | "quaternion">, pos
     );
   });
   // With no easy one the choice between bad ones is a soft one, or it would leap.
-  const least = Math.min(...costs), choosy = 1.2 / (1 + least / 1.5);
+  const least = Math.min(...costs), choosy = 1.2 / (1 + least / 0.35);
   let [sin, cos] = [0, 0];
   SWIVELS.forEach((turn, i) => {
     const w = Math.exp(choosy * (least - costs[i]));
