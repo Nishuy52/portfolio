@@ -304,6 +304,8 @@ export const STOP_REACH = 0.15;
 const DOWN_THE_ROPE = new Vector3(0.12, -0.6, 0.1);
 /** Share of the stop over which a hand goes over to gear, or comes back. */
 const HAND_OVER: Record<Side, number> = { left: 0.17, right: 0.16 };
+/** ... and less of the belays, which are three times as long. */
+const QUICKER: Partial<Record<StopId, number>> = { "p2-belay": 0.45, "last-belay": 0.45 };
 /** With less than this between two things a hand goes from one to the other. */
 const STRAIGHT_ON = 0.12;
 /** The fingers change over three times this, either side. */
@@ -590,7 +592,7 @@ function atGear(m: Moment, plan: HandsPlan, s: number, now: Now): { grip: Grippe
     return { grip: { position: g.position.lerp(h.position, u), quaternion: g.quaternion.slerp(h.quaternion, u), pose: blendPoses(g.pose, h.pose, u), free: g.free + (h.free - g.free) * u, tucked: g.tucked + (h.tucked - g.tucked) * u, round: { swing: g.round.swing + (h.round.swing - g.round.swing) * u, flex: g.round.flex + (h.round.flex - g.round.flex) * u }, tips: { by: g.tips.by + (h.tips.by - g.tips.by) * u, roll: g.tips.roll + (h.tips.roll - g.tips.roll) * u } }, share: 1, leaves: false };
   } else {
     // Out of the picture in between, and there for a while.
-    const over = Math.min(HAND_OVER[side], done && next ? 0.42 * (next[0] - done[1]) : 1);
+    const over = Math.min(HAND_OVER[side] * (QUICKER[stop.id] ?? 1), done && next ? 0.42 * (next[0] - done[1]) : 1);
     if (next && p > next[0] - over) [from, share] = [next[0], ease(p, next[0] - over, next[0])];
     else if (done && p < done[1] + over) [from, share, leaves] = [done[1], ease(p, done[1] + over, done[1]), true];
   }
