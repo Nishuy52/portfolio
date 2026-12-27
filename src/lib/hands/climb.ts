@@ -188,8 +188,8 @@ export function arriveOnHold(h: ToolHold, from: RigidPose, t: number, shoulder: 
   if (h.kind === "hook") {
     // Up in front of the shoulder and wait there in view while the edge comes
     // within reach, then in above it, set the pick down and load it.
-    const up = shoulder.clone().add(new Vector3(0, 0.08, 0));
-    up.addScaledVector(n, base.position.clone().addScaledVector(n, 0.16).sub(up).dot(n));
+    const up = shoulder.clone().multiply(new Vector3(0.7, 1, 1)).add(new Vector3(0, 0.08, 0));
+    up.addScaledVector(n, base.position.clone().addScaledVector(n, 0.09).sub(up).dot(n));
     const raised: RigidPose = { position: up, quaternion: base.quaternion.clone().multiply(axis(X, 14)) };
     const over = pitched(base, tip.clone().addScaledVector(Y, 0.035).addScaledVector(n, 0.03), -4);
     if (t < 0.92) return { tool: mixPose(mixPose(from, raised, easeInOut(span(t, 0, 0.45))), over, easeInOut(span(t, 0.58, 0.92)) ** 2), phase: "reach", impact: 0, load: 0 };

@@ -438,11 +438,11 @@ export function planHands(): HandsPlan {
     for (let i = 0; i < count; i++) {
       // The gaze comes back up from what was done before each.
       const end = a + (i + 1) * pitch;
-      strike(i % 2 ? other(first) : first, sAt(end - long), sAt(end), i + 2 < count ? sAt(end + 2 * pitch - long) : null);
+      strike(i % 2 ? other(first) : first, sAt(end - long), sAt(end), i + 2 < count ? sAt(end + 2 * pitch - long) : null, i + 1 < count ? sAt(end + pitch) : null);
     }
   }
 
-  function strike(side: Side, start: number, end: number, next: number | null) {
+  function strike(side: Side, start: number, end: number, next: number | null, others: number | null) {
     const list = plan[side], last = list[list.length - 1], away = plan[other(side)][plan[other(side)].length - 1], j = at(end);
     if (last.kind !== "ready" && last.to < start) {
       // Before the other one sets off.
@@ -451,8 +451,9 @@ export function planHands(): HandsPlan {
     }
     const before = list[list.length - 1];
     before.to = start;
-    // A tool the hand leaves for the gear has to see that through.
-    const need = next ?? leaves.find((x) => x.side === side && x.from > end - 0.01 && x.from < end + 1.2)?.to ?? null;
+    // A tool the hand leaves for the gear has to see that through, and one that
+    // holds the climber the other one's swing.
+    const need = next ?? leaves.find((x) => x.side === side && x.from > end - 0.01 && x.from < end + 1.2)?.to ?? others;
     const taken = away.kind === "ready" ? null : away.position;
     const able = toolHolds(side, V(...j.eye))
       .filter((h) => !taken || h.position.distanceTo(taken) > 0.2)
@@ -462,7 +463,7 @@ export function planHands(): HandsPlan {
         const { h } = x, serves = x.end - end, short = need === null ? 0 : need - x.end;
         const out = signOf(side) * (h.position.x - j.eye[0]);
         const aside = Math.abs(out - Math.max(NOT_BEFORE_FACE, APART + signOf(side) * beside(end, x.end))) + 2 * Math.max(0, NOT_BEFORE_FACE - out);
-        return { ...x, score: ((next === null ? 3 * serves : 0) - 6 * Math.max(0, short)) + 0.9 * Math.min(1, seen(side, h, end, x.end)) + h.worth - 5 * aside + 6 * inPicture(h, j) };
+        return { ...x, score: ((next === null ? 3 * serves : 0) - 16 * Math.max(0, short)) + 0.9 * Math.min(1, seen(side, h, end, x.end)) + h.worth - 5 * aside + 6 * inPicture(h, j) };
       })
       .sort((p, q) => q.score - p.score);
     // Evenly by the page, not by the way.
@@ -622,7 +623,8 @@ export function planHands(): HandsPlan {
   // piece; over the top it is the first to be put away.
   const cards = turned.filter(([a]) => a > first[1]);
   pieces.forEach(([, from], i) => {
-    const to = pieces[i + 1]?.[0] ?? upperRoute(49.9), last: Side = pieces[i + 1] ? "right" : "left";
+    // The last one is in while the right still holds.
+    const to = pieces[i + 1]?.[0] ?? Math.min(upperRoute(49.9), plan.right[plan.right.length - 1].to), last: Side = pieces[i + 1] ? "right" : "left";
     const card = cards.find(([a]) => a > from - 0.1 && a < to);
     for (const [a, b] of card ? [[from, card[0]], [card[1], to]] : [[from, to]]) {
       const count = Math.min(4, Math.floor((pxAt(b) - pxAt(a)) / SHORTEST_PX), Math.ceil((b - a) / RISE));
