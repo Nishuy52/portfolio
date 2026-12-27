@@ -60,7 +60,7 @@ describe.each(Object.keys(BELAYS) as BelayId[])("anchor at %s", (id) => {
     expect(found.strength.totalKn).toBeGreaterThanOrEqual(20);
     for (const p of found.strength.pieces) expect(p.creditedKn).toBeGreaterThanOrEqual(10);
     expect((angle * 180) / Math.PI).toBeLessThanOrEqual(60);
-    expect(vDist(pieces[0].fit.at, pieces[1].fit.at)).toBeGreaterThan(id === "p4-belay" ? 0.3 : 0.15);
+    expect(vDist(pieces[0].fit.at, pieces[1].fit.at)).toBeGreaterThan(0.15);
   });
 });
 
