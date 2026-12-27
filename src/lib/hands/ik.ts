@@ -205,6 +205,7 @@ const OVER_WRIST = 0.3;
 /** ... but stays down for a hand this high, or the arm would fill the picture. */
 const HIGH = [0.2, 0.6] as const;
 /** ... and out of the way of a hand close to it. */
+const CLOSEST = 0.21;
 const AWAY = new Vector3(0, 0.8, 0.6);
 
 /** As `placeHand`, the arm a person's: see `ArmSpec.natural`. */
@@ -218,6 +219,8 @@ function placeNaturally(target: Pick<GripTarget, "position" | "quaternion">, pos
     const from = home.clone();
     from.y += clamp(want.y + OVER_WRIST - home.y, 0, lift) * (1 - clamp((want.y - HIGH[0]) / (HIGH[1] - HIGH[0]), 0, 1));
     from.addScaledVector(AWAY, 1.2 * Math.max(0, FOLDED - want.distanceTo(from)));
+    // An elbow folds so far and no further.
+    if (want.distanceTo(from) < CLOSEST) from.sub(want).setLength(CLOSEST).add(want);
     const gap = want.distanceTo(from);
     const shoulder = from.lerp(want, gap > 1e-6 ? Math.min(arm.lean, Math.max(0, gap - reach * 0.93)) / gap : 0);
     const axis = want.clone().sub(shoulder).normalize();
@@ -239,23 +242,23 @@ function placeNaturally(target: Pick<GripTarget, "position" | "quaternion">, pos
   // that it moves evenly as the hand does.
   let [all, sin, cos] = [0, 0, 0];
   for (const turn of SWIVELS) {
-      const { elbow } = solve(wrist, turn);
-      const a = anglesOf(hand, y, u, side);
-      const cost =
-        3 * strain(a.flex, 20, ARM_LIMITS.flex) +
-        4 * strain(a.aside > 0 ? a.aside : (a.aside * ARM_LIMITS.thumb) / ARM_LIMITS.little, 8, ARM_LIMITS.thumb) +
-        4 * strain(a.roll, 45, ARM_LIMITS.roll) +
-        1.2 * firm * (turn / (35 * DEG)) ** 2 +
-        // Under the hand or beside it, and outside the body.
-        6 * (Math.max(0, elbow.y - wrist.y + 0.1) / 0.1) ** 2 * (firm > 1 ? 0 : 1) +
-        6 * (Math.max(0, 0.12 - s * elbow.x) / 0.1) ** 2 +
-        // Hanging, not held out like a wing, and behind the hand.
-        (firm > 1 ? 0 : 3) * ((Math.max(0, s * elbow.x - 0.32) / 0.08) ** 2 + (Math.max(0, 0.18 - elbow.z + wrist.z) / 0.08) ** 2);
-      const w = Math.exp(-1.2 * Math.min(cost, 200));
-      all += w;
-      sin += w * Math.sin(turn);
-      cos += w * Math.cos(turn);
-    }
+    const { elbow } = solve(wrist, turn);
+    const a = anglesOf(hand, y, u, side);
+    const cost =
+      3 * strain(a.flex, 20, ARM_LIMITS.flex) +
+      4 * strain(a.aside > 0 ? a.aside : (a.aside * ARM_LIMITS.thumb) / ARM_LIMITS.little, 8, ARM_LIMITS.thumb) +
+      4 * strain(a.roll, 45, ARM_LIMITS.roll) +
+      1.2 * firm * (turn / (35 * DEG)) ** 2 +
+      // Under the hand or beside it, and outside the body.
+      6 * (Math.max(0, elbow.y - wrist.y + 0.1) / 0.1) ** 2 * (firm > 1 ? 0 : 1) +
+      6 * (Math.max(0, 0.12 - s * elbow.x) / 0.1) ** 2 +
+      // Hanging, not held out like a wing, and behind the hand.
+      (firm > 1 ? 0 : 3) * ((Math.max(0, s * elbow.x - 0.32) / 0.08) ** 2 + (Math.max(0, 0.18 - elbow.z + wrist.z) / 0.08) ** 2);
+    const w = Math.exp(-1.2 * Math.min(cost, 200));
+    all += w;
+    sin += w * Math.sin(turn);
+    cos += w * Math.cos(turn);
+  }
   const turn = all > 0 ? Math.atan2(sin, cos) : 0;
   let sol = solve(wrist, turn);
   const within = (v: number, low: number, high: number, k: number) => clamp(v, (1 - low) * (1 + (k - 1) * free), (high - 1) * (1 + (k - 1) * free));

@@ -256,7 +256,9 @@ const CLEAR: Record<Side, number> = { left: STOP_REACH + 0.02, right: 0.105 };
 /** No hold is kept for longer than this, metres of route. */
 const LONGEST = 2;
 /** Two tools stand this far either side of the climber. */
-const APART = 0.17;
+const APART = 0.23;
+/** ... and no nearer the middle than this, or hand and sleeve swing past the face. */
+const NOT_BEFORE_FACE = 0.15;
 /** ... and a hand on the rock is at least this far out, clear of what the other one does. */
 const OUTWARD = 0.3;
 /** The other hand's hold is this far to its side of the crack at a stop, or its arm hides the gear. */
@@ -456,7 +458,8 @@ export function planHands(): HandsPlan {
       .filter((x) => x.end - end > 0.2)
       .map((x) => {
         const { h } = x, serves = x.end - end, short = need === null ? 0 : need - x.end;
-        const aside = Math.abs(h.position.x - j.eye[0] - signOf(side) * APART - beside(end, x.end));
+        const out = signOf(side) * (h.position.x - j.eye[0]);
+        const aside = Math.abs(out - Math.max(NOT_BEFORE_FACE, APART + signOf(side) * beside(end, x.end))) + 2 * Math.max(0, NOT_BEFORE_FACE - out);
         return { ...x, score: ((next === null ? 3 * serves : 0) - 6 * Math.max(0, short)) + 0.9 * Math.min(1, seen(side, h, end, x.end)) + h.worth - 5 * aside + 6 * inPicture(h, j) };
       })
       .sort((p, q) => q.score - p.score);

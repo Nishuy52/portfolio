@@ -58,7 +58,7 @@ const LIFTED = 0.5;
 /** What a swing goes over, for `arriveOnHold`: the hand is drawn back to beside
  *  the head and a little before it, at the upper edge of the picture, and the
  *  shaft passes the eye well to its side. */
-const SWUNG_OVER = new Vector3(0.31, -0.13, -0.44);
+const SWUNG_OVER = new Vector3(0.4, -0.13, -0.5);
 /** Where the elbow points in a swing: up, forward and out. */
 const ELBOW_UP = new Vector3(0.5, -0.45, -0.6);
 /** ... and at the gear, where hanging as it does would put it, or the hand it
@@ -443,11 +443,12 @@ function gripAt(rig: SampleRig, id: StopId, side: Side, p: number, now: Now): Gr
       pose = blendPoses(pose, getPose(heldAt(id, near, side, q, now).pose), q < p ? 1 / (2 * k) : 1 / (2 * k + 1));
     }
   if (TAKING_IN.includes(grip.phase)) pose = blendPoses(pose, getPose("ropeLoose"), slipping(rig, id, side, p));
-  let [free, by, roll] = [0, 0, 0];
+  let [free, by, roll, cranks] = [0, 0, 0, 0];
   for (let k = -SOON; k <= SOON; k++) {
     const near = rig(id, clamp01(p + (k * 3 * FINGERS) / SOON)).grips[side] ?? grip;
     const held = poseOf(id, fromGripPoint(near, { side }), side), share = 1 / (2 * SOON + 1);
     if (!FIXED.has(held)) free += share;
+    if (held === "screwCrank") cranks += share;
     if (!FIXED.has(held) && !ROUND.has(held) || held === "screwCrank") by += share;
     roll += share * (held === "sleeveTwist" ? THUMB_IN + screwing(near, now.body) : THUMB_IN);
   }
@@ -460,7 +461,7 @@ function gripAt(rig: SampleRig, id: StopId, side: Side, p: number, now: Now): Gr
     around.push(heldAt(id, near, side, clamp01(k * wrist), now).quaternion);
     weights.push(Math.min(1, SPREAD - Math.abs(k - here)));
   }
-  return { position: target.position.sub(now.eye), quaternion: around.length ? meanTurn(around, weights) : target.quaternion, pose, free, tips: { by, roll, at: target.pose === "screwCrank" ? middle(rig, id, side, p).sub(now.eye) : undefined } };
+  return { position: target.position.sub(now.eye), quaternion: around.length ? meanTurn(around, weights) : target.quaternion, pose, free, tips: { by, roll, at: cranks > 0 ? target.position.clone().lerp(middle(rig, id, side, p).sub(now.eye), cranks) : undefined } };
 }
 
 /** The middle of what a hand goes round. */
@@ -613,9 +614,10 @@ export function armFor(h: Pick<Held, "position" | "quaternion" | "pose" | "loose
   const frame = body.clone().slerp(view, h.loose);
   const back = frame.clone().invert();
   const position = h.position.clone().applyQuaternion(back);
+  const tips = h.tips && { ...h.tips, at: h.tips.at?.clone().applyQuaternion(back) };
   const pole = JOURNEY_ARM.pole.clone().lerp(ELBOW_UP, h.raise ?? 0);
   if (h.elbow) pole.lerp(h.elbow.to, h.elbow.by);
-  const p = placeHand({ position, quaternion: back.multiply(h.quaternion) }, h.pose, side, { ...JOURNEY_ARM, pole, lean: JOURNEY_ARM.lean + 0.15 * (h.yields ?? 0), yields: h.yields ?? 0, natural: { lift: LIFTED * (0.2 + 0.8 * (h.yields ?? 0)), firm: 1 + 6 * (h.raise ?? 0), free: h.free ?? 0, tips: h.tips && { ...h.tips, at: h.tips.at?.clone().applyQuaternion(back) } } });
+  const p = placeHand({ position, quaternion: back.clone().multiply(h.quaternion) }, h.pose, side, { ...JOURNEY_ARM, pole, lean: JOURNEY_ARM.lean + 0.15 * (h.yields ?? 0), yields: h.yields ?? 0, natural: { lift: LIFTED * (0.2 + 0.8 * (h.yields ?? 0)), firm: 1 + 6 * (h.raise ?? 0), free: h.free ?? 0, tips } });
   for (const q of [p.wrist, p.arm.wrist, p.arm.elbow, p.arm.shoulder, p.body]) q.applyQuaternion(frame);
   for (const q of [p.hand, p.forearm]) q.premultiply(frame);
   return p;
