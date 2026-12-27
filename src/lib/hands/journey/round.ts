@@ -4,14 +4,15 @@
  *  a little: as little of each as clears the rock, and evenly from one place
  *  to the next. */
 
-import { Vector3 } from "three";
+import { type Quaternion, Vector3 } from "three";
 import type { StopId } from "@/lib/rigs/contract";
 import { loadRig, sampleRig } from "@/lib/rigs/sample";
-import { plannedOf } from "@/lib/scene/journey";
+import { plannedOf, turnFor } from "@/lib/scene/journey";
 import { walkPage } from "@/lib/scene/testPage";
 import type { Side } from "../skeleton";
 import type { HandsPlan, WayRound } from "./plan";
 import { gloveDepth, outOf, sleeve, clearanceAt } from "./surface";
+import { facingOf } from "./sample";
 import { walkOf } from "./walk";
 
 type Way = WayRound["ways"][number];
@@ -49,12 +50,19 @@ export async function roundTheRock(plan: HandsPlan): Promise<HandsPlan> {
       const { journey, hands } = walk.handsAt(from + (to - from) * Math.min(0.9999, k / places));
       const { placement, pose } = hands[side], eye = new Vector3(...journey.eye);
       const palm = outOf((d) => gloveDepth(placement.wrist.clone().add(eye).add(d), placement.hand, pose, side, false).palm);
-      return Math.max(palm, ...sleeve(placement).map(({ at, thick }) => outOf((d) => thick - clearanceAt(at.x + eye.x + d.x, at.y + eye.y + d.y, at.z + eye.z + d.z, false)))) + (placement.arm.reached ? 0 : 0.1);
+      return Math.max(palm, ...sleeve(placement).map(({ at, thick }) => outOf((d) => thick - clearanceAt(at.x + eye.x + d.x, at.y + eye.y + d.y, at.z + eye.z + d.z, false)))) + (placement.arm.reached ? 0 : 0.1) + acrossBody(placement.arm, side, facingOf(journey, turnFor(view, journey.ground).yaw).body);
     };
     for (const side of ["left", "right"] as const) round.push(...along(id, side, places, (k, way) => Math.max(deepAt(side, k, way), deepAt(side, k + 0.5, way))));
   }
   return { ...plan, round: [...round, PAST_THE_SHOULDER] };
 }
+
+/** How much further than is natural the elbow is swung in from the hand, across the chest. */
+function acrossBody({ wrist, elbow }: { wrist: Vector3; elbow: Vector3 }, side: Side, body: Quaternion): number {
+  const { x } = wrist.clone().sub(elbow).applyQuaternion(body.clone().invert());
+  return Math.max(0, (side === "right" ? x : -x) - ELBOW_IN);
+}
+const ELBOW_IN = 0.18;
 
 /** The easiest run of ways through a stop. */
 function along(id: StopId, side: Side, count: number, deepAt: (k: number, way: Way) => number): WayRound[] {

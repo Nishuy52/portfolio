@@ -313,7 +313,7 @@ const FINGERS = 0.007;
 /** ... and the wrist turns over ten times this. */
 const WRIST = 0.003;
 /** ... and where the rig turns it right over in a short stop. */
-const SLOW_WRIST: Partial<Record<StopId, number>> = { "simul-ridge": 0.0046 };
+const SLOW_WRIST: Partial<Record<StopId, number>> = { "simul-ridge": 0.0046, "ridge-placement-1": 0.0046 };
 /** How many of those either way. */
 const SPREAD = 11;
 /** A hand that is on the gear this near the start of the stop goes to it
@@ -361,6 +361,9 @@ const KNOTTING = ["tie", "tension"];
 const TAKING_IN = ["takeIn", "take in"];
 /** What cannot be held any other way than the rig has it. */
 const FIXED: ReadonlySet<PoseName> = new Set(["camTrigger", "camLoose", "screwPalm", "screwCrank"]);
+/** Where the limp sling runs away from the left fist along the forearm, which
+ *  gives the fist no side to turn to: it stays as it is, and the sling bends. */
+const ALONG_THE_ARM: ReadonlySet<string> = new Set(["cinch", "hold the sling"]);
 /** What lies across the palm, and can be held from any side of it. */
 const ROUND: ReadonlySet<PoseName> = new Set(["ropeFist", "slingTug", "nutPinch"]);
 
@@ -407,6 +410,9 @@ function fingersAt(y: Vector3, side: Side, body: Quaternion, under = 0): Quatern
  *  looks along it, only the palm up leaves the lobes to be seen. */
 const UNDER: Partial<Record<StopId, number>> = { "p2-belay": 2.7 };
 
+/** As it lets go of the eye it leaves wide of the other hand. */
+const AWAY = V(0.08, -0.05, 0.04);
+
 /** Where a hand takes hold a little off the rig's grip, in the frame of the
  *  shoulders, over a part of the stop. */
 interface Hold {
@@ -417,24 +423,24 @@ interface Hold {
 const HOLDS: Partial<Record<StopId, Partial<Record<Side, readonly Hold[]>>>> = {
   // The nut slides down the crack: the palm a little off the rock beside it.
   "p2-belay": { right: [{ off: V(0, 0, 0.014), over: [0.18, 0.21, 0.255, 0.28] }] },
+  // The eye by the doubled sling a hand's breadth behind it, so that there is
+  // room beside this fist for the one that pushes the end through.
+  "ridge-placement-1": { right: [{ off: V(0.075, -0.028, 0.045), over: [0.4, 0.46, 0.59, 0.625] }, { off: AWAY, over: [0.553, 0.572, 0.6, 0.63] }] },
+  "simul-ridge": { right: [{ off: V(0.066, -0.04, 0.05), over: [0.4, 0.46, 0.53, 0.56] }, { off: AWAY, over: [0.496, 0.513, 0.535, 0.565] }] },
 };
 /** How far it is held so at `p`, 0..1. */
 const holdBy = ({ over: [a, b, c, d] }: Hold, p: number) => (p <= b ? ease(p, a, b) : 1 - ease(p, c, d));
-const holdAt = (id: StopId, side: Side, p: number) => HOLDS[id]?.[side]?.find((h) => holdBy(h, p) > 0);
+const holdsAt = (id: StopId, side: Side, p: number) => HOLDS[id]?.[side]?.filter((h) => holdBy(h, p) > 0) ?? [];
 
 function heldAt(id: StopId, grip: GripPoint, side: Side, p: number, { body, eye }: Now): GripTarget {
   const target = fromGripPoint(grip, { side });
   target.pose = poseOf(id, target, side);
   const from = target.position.clone().sub(eye), strand = Y.clone().applyQuaternion(target.quaternion.set(...grip.orientation));
-  if (ROUND.has(target.pose)) target.quaternion = fistOn(strand, from, side, body, thumbIn(id, side, target.phase!));
+  if (ROUND.has(target.pose) && !(id === "simul-ridge" && side === "left" && ALONG_THE_ARM.has(target.phase!))) target.quaternion = fistOn(strand, from, side, body, thumbIn(id, side, target.phase!));
   else if (target.pose === "screwPalm") target.quaternion = fromGripPoint(grip, { side }).quaternion;
   // Up a cam's stem, from whichever side of it is easy; the rest goes on from the forearm: see `tips`.
   else target.quaternion = FIXED.has(target.pose) ? fingersAt(Y.clone().applyQuaternion(fromGripPoint(grip, { side }).quaternion), side, body, UNDER[id]) : fingersAt(forearmTo(from, side, body), side, body);
-  const hold = holdAt(id, side, p);
-  if (hold) {
-    const by = holdBy(hold, p);
-    return { ...target, position: target.position.addScaledVector(hold.off.clone().applyQuaternion(body), by) };
-  }
+  for (const hold of holdsAt(id, side, p)) target.position.addScaledVector(hold.off.clone().applyQuaternion(body), holdBy(hold, p));
   return target;
 }
 

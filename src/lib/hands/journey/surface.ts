@@ -5,6 +5,7 @@ import { getFace } from "@/lib/scene/climbView";
 import { FACE_V, TOP_OUT, WALL_BREAK, WALL_TOP } from "@/lib/scene/face";
 import { createGlacierGround } from "@/lib/scene/glacier";
 import { icicleRadius } from "@/lib/scene/ice";
+import { fromRidge } from "@/lib/scene/massif";
 import type { Vec3 } from "@/lib/scene/math";
 import { getRidge } from "@/lib/scene/placements";
 import type { HandPlacement } from "../ik";
@@ -33,6 +34,7 @@ function lattice(height: (x: number, z: number) => number): (x: number, z: numbe
 }
 export const groundAt = lattice((x, z) => glacier.heightAt(x, -z));
 export const crestAt = lattice((x, z) => ridge.topAt(x, z));
+const bareAt = lattice((x, z) => ridge.heightAt(x, z));
 
 /** Height over ground that rises, square to it. */
 function over(height: (x: number, z: number) => number, x: number, y: number, z: number): number {
@@ -101,7 +103,41 @@ function groundClearance(x: number, y: number, z: number, hull: boolean): number
     // At its foot it is the wall or the ground, whichever is nearer.
     return y < 39 && z > -WALL_BREAK.setback - 1 ? Math.min(over(groundAt, x, y, z), wall) : wall;
   }
-  return over(y > 45 ? crestAt : groundAt, x, y, z);
+  if (y <= 45) return over(groundAt, x, y, z);
+  const clear = over(crestAt, x, y, z);
+  if (clear > 0.1) return clear;
+  // From above, the whole of a block is rock down to the ground: its waist, where a sling lies, is not.
+  const beside = besideBlock(x, y, z);
+  return beside === null ? clear : Math.min(beside, over(bareAt, x, y, z));
+}
+
+/** The ridge's blocks as they stand, ring over ring from the bottom. */
+const blocks = ridge.solids.flatMap((solid) => {
+  if (!solid.id.startsWith("ridge-horn")) return [];
+  const levels = solid.levels.map((t) => solid.ring(t).map((p) => fromRidge([...p])));
+  const rings = [...levels, levels[0].map(() => fromRidge([...solid.tip]))];
+  const at = rings.map((ring) => ring.reduce((sum, p) => sum + p[1], 0) / ring.length);
+  const [xs, zs] = [0, 2].map((c) => rings.flatMap((ring) => ring.map((p) => p[c])));
+  return [{ rings, at, box: [Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs)] }];
+});
+/** How far a point is from the block it is at, metres, negative inside; null where there is none. */
+function besideBlock(x: number, y: number, z: number): number | null {
+  for (const { rings, at, box } of blocks) {
+    if (x < box[0] || x > box[1] || z < box[2] || z > box[3]) continue;
+    const top = at.length - 1;
+    const i = Math.min(top - 1, Math.max(0, at.findLastIndex((h) => h <= y))), k = Math.min(1, Math.max(0, (y - at[i]) / (at[i + 1] - at[i] || 1)));
+    const ring = rings[i].map((p, n) => [p[0] + (rings[i + 1][n][0] - p[0]) * k, p[2] + (rings[i + 1][n][2] - p[2]) * k]);
+    let [inside, edge] = [false, Infinity];
+    ring.forEach(([ax, az], n) => {
+      const [bx, bz] = ring[(n + 1) % ring.length], [ex, ez] = [bx - ax, bz - az];
+      if (az > z !== bz > z && x < ax + (ex * (z - az)) / ez) inside = !inside;
+      const f = Math.min(1, Math.max(0, ((x - ax) * ex + (z - az) * ez) / (ex * ex + ez * ez || 1)));
+      edge = Math.min(edge, Math.hypot(x - ax - f * ex, z - az - f * ez));
+    });
+    const side = inside ? -edge : edge, up = y - at[top];
+    return side > 0 && up > 0 ? Math.hypot(side, up) : Math.max(side, up);
+  }
+  return null;
 }
 
 
