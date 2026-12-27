@@ -41,6 +41,28 @@ export function tieInOf({ eye, heading, leaning }: Pick<Journey, "eye" | "headin
   return at.map((v, i) => eye[i] - (1 - follow) * leaning[i] + v) as Vec3;
 }
 
+/** On from the knot, right back under the eye: looking down at the waist, the
+ *  end of the rope would show. In the climber's own axes. */
+const TO_HIPS: Vec3 = [0.004, -0.05, 0.22];
+/** The bend there takes up this much of the rope, metres. */
+const BEND = 0.2;
+/** The rope from the knot on, carried on to the hips in one soft bend. */
+export function fromHips(line: readonly Vec3[], heading: number): Vec3[] {
+  const knot = line[0];
+  const hips = turnBy(heading, TO_HIPS).map((v, i) => v + knot[i]) as Vec3;
+  const reach = Math.min(BEND, longOf(line) / 2);
+  let s = 0, k = 1;
+  while (k < line.length - 1 && s + distance(line[k - 1], line[k]) < reach) s += distance(line[k - 1], line[k++]);
+  const on = lerp3(line[k - 1], line[k], clamp01((reach - s) / Math.max(1e-6, distance(line[k - 1], line[k]))));
+  const bend = (t: number) => lerp3(lerp3(hips, knot, t), lerp3(knot, on, t), t);
+  let gone = 0;
+  const rest = line.map((p, i) => {
+    if (i) gone += distance(line[i - 1], p);
+    return gone < reach ? bend(0.5 + (0.5 * gone) / reach) : p;
+  });
+  return [...[0, 0.1, 0.2, 0.3, 0.4].map(bend), ...rest];
+}
+
 /** The slack in a stretch that runs up to the harness: a little, and more
  *  each time the belayer has paid out an armful. Metres. */
 const SLACK = { least: 0.05, share: 0.012, armful: 0.07, every: 0.9 } as const;

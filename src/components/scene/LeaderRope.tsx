@@ -7,7 +7,7 @@ import { GEAR_COLORS, type LiveTube, outlineMaterial, sweepLiveTube, toonMateria
 import type { RigFrame, StopId } from "@/lib/rigs/contract";
 import { getScene } from "@/lib/scene/climbView";
 import { distance } from "@/lib/scene/figureKit";
-import { ROPE_RADIUS, type Seen, leaderRope, tieInOf } from "@/lib/scene/leaderRope";
+import { ROPE_RADIUS, type Seen, fromHips, leaderRope, tieInOf } from "@/lib/scene/leaderRope";
 import type { Vec3 } from "@/lib/scene/math";
 import { longOf } from "@/lib/scene/tautRope";
 import { ropeTaken, sampleRig } from "./mounts";
@@ -115,6 +115,11 @@ export function LeaderRope({ lively }: { lively: boolean }) {
     // The pattern belongs to the rope, which is tied to the climber: as they
     // climb it is drawn past every piece.
     let from = 0;
+    if (inside && journey.ground !== "ridge" && drawn[0]?.length > 1) {
+      const long = longOf(drawn[0]);
+      drawn[0] = fromHips(drawn[0], journey.heading);
+      from = long - longOf(drawn[0]);
+    }
     group.current!.children.forEach((child, i) => {
       const points = drawn[i];
       child.visible = !!points?.length;

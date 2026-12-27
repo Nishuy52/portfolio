@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import type { StopId } from "@/lib/rigs/contract";
 import { getFace } from "./climbView";
 import { ARETE_U, WALL_BREAK, onStage } from "./face";
-import { journeyAt, scheduleOf } from "./journey";
-import { ROPE_RADIUS, belayHands, leaderRope, tieInOf } from "./leaderRope";
+import { journeyAt, lensOf, scheduleOf } from "./journey";
+import { ROPE_RADIUS, belayHands, fromHips, leaderRope, tieInOf } from "./leaderRope";
 import { createGlacierGround } from "./glacier";
 import type { Vec3 } from "./math";
 import { SECOND_PATH, SECOND_WAY, getRidge, siteFeatures } from "./placements";
@@ -67,6 +67,18 @@ describe("the leader's rope", () => {
         r.ropeIn!.forEach((v, k) => expect(runs[i + 1][0][k]).toBeCloseTo(v, 9));
       });
       expect(runs.length).toBeLessThanOrEqual(5);
+    }
+  });
+
+  it("has no end in the picture, however far down the climber looks", () => {
+    const { up } = lensOf({ width: 1440, height: 900 });
+    for (const { p, journey, runs } of frames) {
+      if (journey.ground === "ridge" || !runs[0]?.length) continue;
+      const [x, y, z] = fromHips(runs[0], journey.heading)[0].map((v, i) => v - journey.eye[i]);
+      const ahead = -x * Math.sin(journey.heading) - z * Math.cos(journey.heading);
+      const [c, s] = [Math.cos(journey.pitch), Math.sin(journey.pitch)];
+      const [high, deep] = [y * c - ahead * s, ahead * c + y * s];
+      expect(deep <= 0 || high / deep < -up - 0.05, `at ${p}: ${high / deep}`).toBe(true);
     }
   });
 
