@@ -197,7 +197,7 @@ export function scheduleOf(layout: RouteLayout): Schedule {
 
   /** Half of what each card is read over; `long`: of those read at a stop. */
   const holds = (centres: readonly number[], long: (i: number) => number | null = () => null) => {
-    const spacing = Math.min(...centres.map((c, i) => (i ? c - centres[i - 1] : Infinity)), sc);
+    const spacing = Math.min(...centres.map((c, i) => (i ? c - centres[i - 1] : Infinity)), 2 * sc);
     return centres.map((c, i) => {
       const hold = Math.min((long(i) ?? 0.34) * sc / 2, (long(i) ? 0.475 : 0.3) * spacing);
       return [c - hold, c + hold] as const;
