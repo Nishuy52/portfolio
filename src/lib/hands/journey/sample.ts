@@ -455,7 +455,7 @@ const EYES_ON: Partial<Record<StopId, boolean>> = { "p2-belay": true };
 function roundAt(plan: HandsPlan, id: StopId, side: Side, p: number): { swing: number; flex: number; off: number } {
   const r = plan.round.find((q) => q.id === id && q.side === side);
   if (!r) return { swing: 0, flex: 0, off: 0 };
-  const at = p * r.places - r.first, k = Math.floor(at), u = easeInOut(at - k);
+  const at = p * r.places - r.first, k = Math.floor(at), u = at - k;
   const [a, b] = [r.ways[k] ?? STRAIGHT, r.ways[k + 1] ?? STRAIGHT];
   const [swing, flex, off] = [0, 1, 2].map((i) => a[i] + (b[i] - a[i]) * u);
   return { swing, flex, off };
