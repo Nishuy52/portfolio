@@ -373,29 +373,36 @@ interface Hold {
   /** ... or how it turns from the way the rig has it, in its own frame. */
   turns?: Quaternion;
   off: Vector3;
-  elbow: Vector3;
+  elbow?: Vector3;
   /** Shares of the stop: from, all of it, still all, until. */
   over: readonly [number, number, number, number];
 }
-const HOLDS: Partial<Record<StopId, Partial<Record<Side, Hold>>>> = {
+const HOLDS: Partial<Record<StopId, Partial<Record<Side, readonly Hold[]>>>> = {
   // The first cam is over the eye, its stem towards it: the hand under the stem, palm up.
-  "p2-belay": { right: { turns: about(Y, (210 * Math.PI) / 180), off: V(0, -0.015, 0), elbow: UNDER, over: [-1, 0, 0.1, 0.145] } },
+  "p2-belay": { right: [
+    { turns: about(Y, (210 * Math.PI) / 180), off: V(0, -0.015, 0), over: [-1, 0, 0.1, 0.145] },
+    // The nut slides down the crack: the palm a little off the rock beside it.
+    { off: V(0, 0, 0.014), over: [0.18, 0.21, 0.255, 0.28] },
+  ] },
+  // It lets the device down from beside it: both strands run out under the hand, not into it.
+  "simul-ridge": { right: [{ turns: about(Z, Math.PI / 3).multiply(about(X, (-35 * Math.PI) / 180)).multiply(about(Y, -Math.PI / 4)), off: V(0, 0, 0), over: [0.635, 0.672, 0.735, 0.77] }] },
   // The knot forms between the two: the left has both strands above it, from
   // the left, and the right feeds it from below.
   "last-belay": {
-    left: { lies: lying(X, 27, 35, -70), off: V(-0.025, 0.07, 0.03), elbow: V(0.9, -0.4, 0), over: [0.2, 0.3, 0.51, 0.55] },
-    right: { lies: lying(V(-1, 0, 0), 50, -35, 20), off: V(0.004, -0.035, 0.01), elbow: V(0.5, -0.9, 0.08), over: [0.2, 0.3, 0.47, 0.505] },
+    left: [{ lies: lying(X, 27, 35, -70), off: V(-0.025, 0.07, 0.03), elbow: V(0.9, -0.4, 0), over: [0.2, 0.3, 0.51, 0.55] }],
+    right: [{ lies: lying(V(-1, 0, 0), 50, -35, 20), off: V(0.004, -0.035, 0.01), elbow: V(0.5, -0.9, 0.08), over: [0.2, 0.3, 0.47, 0.505] }],
   },
 };
 /** How far it is held so at `p`, 0..1. */
 const holdBy = ({ over: [a, b, c, d] }: Hold, p: number) => (p <= b ? ease(p, a, b) : 1 - ease(p, c, d));
+const holdAt = (id: StopId, side: Side, p: number) => HOLDS[id]?.[side]?.find((h) => holdBy(h, p) > 0);
 
 function heldAt(id: StopId, grip: GripPoint, side: Side, p: number, { body }: Now): GripTarget {
   const target = fromGripPoint(grip, { side });
-  const hold = HOLDS[id]?.[side];
+  const hold = holdAt(id, side, p);
   if (hold) {
     const by = holdBy(hold, p);
-    if (by > 0) return { ...target, position: target.position.addScaledVector(hold.off.clone().applyQuaternion(body), by), quaternion: target.quaternion.slerp(hold.lies ? body.clone().multiply(hold.lies) : target.quaternion.clone().multiply(hold.turns!), by) };
+    return { ...target, position: target.position.addScaledVector(hold.off.clone().applyQuaternion(body), by), quaternion: target.quaternion.slerp(hold.lies ? body.clone().multiply(hold.lies) : hold.turns ? target.quaternion.clone().multiply(hold.turns) : target.quaternion.clone(), by) };
   }
   if (id !== "last-belay" || !MUNTER.includes(grip.phase) || (side === "right" && TYING.includes(grip.phase))) return target;
   const locks = side === "right" && grip.phase === "lock";
@@ -458,8 +465,8 @@ function atGear(m: Moment, plan: HandsPlan, s: number, now: Now): { grip: Pick<H
   const spans = spansOf(m.rig, stop.id)?.[side];
   if (!spans?.length) return null;
   const p = clamp01(m.progress(stop.id, stop.at));
-  const hold = HOLDS[stop.id]?.[side];
-  const elbow = hold && holdBy(hold, p) > 0 ? (ELBOWS[stop.id]?.[side] ?? JOURNEY_ARM.pole).clone().lerp(hold.elbow, holdBy(hold, p)) : ELBOWS[stop.id]?.[side];
+  const hold = holdAt(stop.id, side, p);
+  const elbow = hold?.elbow ? (ELBOWS[stop.id]?.[side] ?? JOURNEY_ARM.pole).clone().lerp(hold.elbow, holdBy(hold, p)) : ELBOWS[stop.id]?.[side];
   const [far, near] = TO_GEAR[side];
   // Before, during and after, by the way and by the stop.
   const before = p <= 0 ? ease(stop.at - s, far, near) : 1;

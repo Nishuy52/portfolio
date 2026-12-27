@@ -14,6 +14,7 @@ import { WALL_BREAK, onStage } from "@/lib/scene/face";
 import { type Journey, itemPlacementAt, journeyAt, lensOf, scheduleOf, standOf, turnFor } from "@/lib/scene/journey";
 import { clamp } from "@/lib/scene/math";
 import { rockAt } from "@/lib/scene/massif";
+import { wallFeatures } from "@/lib/scene/placements";
 import { walkPage } from "@/lib/scene/testPage";
 import type { StopId } from "@/lib/rigs/contract";
 import { toolOnHold } from "../climb";
@@ -256,6 +257,9 @@ const APART = 0.17;
 const OUTWARD = 0.3;
 /** The other hand's hold is this far to its side of the crack at a stop, or its arm hides the gear. */
 const BESIDE_CRACK = 0.14;
+/** A palm on the rock beside a bolt is this far from it and from what hangs in
+ *  it to the side, thumb and all, or this far over it. */
+const BESIDE_BOLT = { across: 0.24, over: 0.2, hangs: 0.7 } as const;
 /** The hands that go to the gear at a stop on the ice pitches. */
 const LEAVES: Partial<Record<StopId, readonly Side[]>> = { "p4-protection": ["right"], "p4-belay": ["left", "right"], "p5-protection": ["right"] };
 /** Turned out this far, the hand on the card's side is off the rock. */
@@ -340,6 +344,13 @@ export function planHands(): HandsPlan {
     if (side === "right" || h.kind !== "hand") return 0;
     const v = h.position.y;
     return Math.max(0, ...stops.filter((q) => ["p1-protection", "p2-protection", "p3-protection"].includes(q.id) && q.at > s && q.at < end).map(() => h.position.x + BESIDE_CRACK - face.crackAt(1, v - 0.2).u));
+  };
+
+  /** How far a hand on the rock is over the bolt at the lip and what hangs in it, metres. */
+  const [bolt] = wallFeatures(face, "simul-glacier");
+  const overBolt = (h: Hold): number => {
+    const [x, y] = [Math.abs(h.position.x - bolt.position[0]), h.position.y - bolt.position[1]];
+    return h.kind === "hand" && h.position.z > -8 && y < BESIDE_BOLT.over && y > -BESIDE_BOLT.hangs ? Math.max(0, BESIDE_BOLT.across - x) : 0;
   };
 
   /** Up to where it serves, from `s`. */
@@ -503,7 +514,7 @@ export function planHands(): HandsPlan {
       for (const { h, end: e } of ranked) {
         const serves = latest(side, e) - end;
         if (serves < 0.1) continue;
-        const score = Math.min(serves, 1) + 0.9 * Math.min(1, seen(side, h, end, e)) + h.worth - 2.5 * Math.max(0, OUTWARD - signOf(side) * across(h, j)) - 2 * armSeen(side, h, end, e) - 8 * overCrack(side, h, end, e) - (last.kind !== idle && last.position.distanceTo(h.position) < 0.12 ? 1 : 0);
+        const score = Math.min(serves, 1) + 0.9 * Math.min(1, seen(side, h, end, e)) + h.worth - 2.5 * Math.max(0, OUTWARD - signOf(side) * across(h, j)) - 2 * armSeen(side, h, end, e) - 8 * overCrack(side, h, end, e) - 12 * overBolt(h) - (last.kind !== idle && last.position.distanceTo(h.position) < 0.12 ? 1 : 0);
         able.push({ h, end: e, score });
       }
       // The best there is a clear way to.
