@@ -116,10 +116,9 @@ export function LeaderRope({ lively }: { lively: boolean }) {
     // climb it is drawn past every piece.
     let from = 0;
     if (inside && journey.ground !== "ridge" && drawn[0]?.length > 1) {
-      const [knot, next] = drawn[0];
-      const hidden = fromHips(knot, next, journey.heading);
-      from = -longOf([...hidden, knot]);
-      drawn[0] = [...hidden, ...drawn[0]];
+      const long = longOf(drawn[0]);
+      drawn[0] = fromHips(drawn[0], journey.heading);
+      from = long - longOf(drawn[0]);
     }
     group.current!.children.forEach((child, i) => {
       const points = drawn[i];

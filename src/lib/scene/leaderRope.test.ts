@@ -74,7 +74,7 @@ describe("the leader's rope", () => {
     const { up } = lensOf({ width: 1440, height: 900 });
     for (const { p, journey, runs } of frames) {
       if (journey.ground === "ridge" || !runs[0]?.length) continue;
-      const [x, y, z] = fromHips(runs[0][0], runs[0][1], journey.heading)[0].map((v, i) => v - journey.eye[i]);
+      const [x, y, z] = fromHips(runs[0], journey.heading)[0].map((v, i) => v - journey.eye[i]);
       const ahead = -x * Math.sin(journey.heading) - z * Math.cos(journey.heading);
       const [c, s] = [Math.cos(journey.pitch), Math.sin(journey.pitch)];
       const [high, deep] = [y * c - ahead * s, ahead * c + y * s];
