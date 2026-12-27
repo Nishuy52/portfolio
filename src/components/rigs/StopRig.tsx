@@ -87,7 +87,7 @@ function Loaded({ progress, quality, stop }: StopRigProps & { stop: Baked }) {
 
   if (!built)
     return (
-      <group ref={parts} visible={false}>
+      <group ref={parts} visible={false} userData={{ apart: true }}>
         {!last && (
           <group key={at}>
             <PieceAtRest spec={stop.head.items[at].spec} />

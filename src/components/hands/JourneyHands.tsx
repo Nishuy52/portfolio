@@ -15,8 +15,7 @@ import { type PerspectiveCamera, Vector3 } from "three";
 import { type HandInput, type HandQuality, type Side, applyHandPalette, createHandPair, handPaletteFor, setHandLight, setHandViewport } from "@/lib/hands";
 import type { HandsPlan } from "@/lib/hands/journey/plan";
 import { sampleRig as theRig } from "@/lib/hands/journey/rigs";
-import { routeAt } from "@/lib/hands/journey/route";
-import { type JourneyHand, handsAt, progressAt, spansOf, stopNear } from "@/lib/hands/journey/sample";
+import { type JourneyHand, handsAt, progressAt, spansOf } from "@/lib/hands/journey/sample";
 import type { SampleRig, StopId } from "@/lib/rigs/contract";
 import { type Journey, turnFor } from "@/lib/scene/journey";
 import { scenePaletteAt } from "@/lib/scene/scenePalette";
@@ -26,7 +25,9 @@ import { getTimeOfDay } from "@/lib/timeOfDay";
 export interface JourneyHandsProps {
   /** Read every frame. The hands know from the journey where a card is, and
    *  leave its side of the frame; `clearLeftOf` is not needed for it. */
-  frame: () => { journey: Readonly<Journey>; stop: StopId | null; stopProgress: number; clearLeftOf?: number };
+  frame: () => { journey: Readonly<Journey>; stop: StopId | null; stopProgress: number; reached?: Readonly<Partial<Record<StopId, number>>>; clearLeftOf?: number };
+  /** Whether the gear of a stop can be drawn: no hand is on it before. */
+  drawn?: (id: StopId) => boolean;
   quality: HandQuality;
   /** For tests and previews: other gear than the real. */
   rig?: SampleRig;
@@ -34,15 +35,12 @@ export interface JourneyHandsProps {
   onUpdate?: (hands: Record<Side, JourneyHand>) => void;
 }
 
-/** Seconds for a hand to come to gear that loaded while the climber waited. */
-const COMING = 0.6;
-
 async function loadPlan(): Promise<HandsPlan> {
   const [{ PLAN }, { unpackPlan }] = await Promise.all([import("@/lib/hands/journey/planData"), import("@/lib/hands/journey/plan")]);
   return unpackPlan(PLAN);
 }
 
-export function JourneyHands({ frame, quality, rig = theRig, onUpdate }: JourneyHandsProps) {
+export function JourneyHands({ frame, quality, rig = theRig, drawn, onUpdate }: JourneyHandsProps) {
   const invalidate = useThree((s) => s.invalidate);
   const pair = useMemo(() => createHandPair(quality), [quality]);
   useEffect(() => () => pair.dispose(), [pair]);
@@ -60,31 +58,20 @@ export function JourneyHands({ frame, quality, rig = theRig, onUpdate }: Journey
     };
   }, [invalidate]);
 
-  const coming = useRef(new Map<StopId, number>());
   const light = useRef({ tod: -1, towards: new Vector3(), inView: new Vector3() });
 
-  useFrame(({ camera, size, viewport }, delta) => {
+  useFrame(({ camera, size, viewport }) => {
     if (!plan) return;
-    const { journey, stop, stopProgress } = frame();
-
-    const near = stopNear(plan, routeAt(journey));
-    if (near) {
-      // Gear that was there before the climber is simply there; gear that
-      // comes later is reached for.
-      const seen = coming.current.get(near.id);
-      const there = spansOf(rig, near.id) !== null;
-      const ready = !there ? 0 : seen === undefined ? 1 : Math.min(1, seen + Math.min(delta, 0.1) / COMING);
-      coming.current.set(near.id, ready);
-      if (there && ready < 1) invalidate();
-    }
+    const { journey, stop, stopProgress, reached } = frame();
 
     const hands = handsAt(
       {
         journey,
         turnYaw: turnFor(size, journey.ground).yaw,
-        progress: progressAt(journey, stop, stopProgress),
+        progress: progressAt(journey, stop, stopProgress, reached),
         rig,
-        ready: (id) => coming.current.get(id) ?? 1,
+        // In the hand from the frame it is in the picture.
+        ready: (id) => (spansOf(rig, id) !== null && (drawn?.(id) ?? true) ? 1 : 0),
       },
       plan,
     );
