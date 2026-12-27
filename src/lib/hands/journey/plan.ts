@@ -32,7 +32,8 @@ export interface Stay {
    *  back from its usual place, metres. */
   lean: number;
   pose: PoseName;
-  /** How far a hand swings out from the rock on the way here, metres. */
+  /** How far a hand swings out from the rock on the way here, metres; for a
+   *  swing of a tool, what is over 0.07 of it holds the drawn hand back from the ice. */
   arc: number;
   /** For a tool: how far along the way here it is after each quarter of the
    *  scrolling, 0..1. The page does not climb evenly, and a swing should. */
@@ -45,6 +46,14 @@ export interface HandsPlan {
   /** Where on the route each stop is, and where the hands are free again:
    *  the same place, or at a belay when the card has been read. */
   stops: readonly { id: StopId; at: number; free: number }[];
+  empty: readonly EmptyHand[];
+}
+/** Over these shares of a stop a hand the rig leads has nothing in it. */
+export interface EmptyHand {
+  id: StopId;
+  side: Side;
+  from: number;
+  to: number;
 }
 export type StaysOf = Record<Side, readonly Stay[]>;
 
@@ -58,6 +67,8 @@ export interface PlanFile {
   /** Names the poses the rows count into. */
   poses: readonly PoseName[];
   stops: readonly (readonly [StopId, number, number])[];
+  /** Stop, left (0) or right (1), from and to in 1/1000 of it. */
+  empty: readonly (readonly [StopId, number, number, number])[];
   left: readonly StayRow[];
   right: readonly StayRow[];
 }
@@ -80,7 +91,7 @@ export function packPlan(plan: HandsPlan): PlanFile {
       ...(s.pace ?? []).map((v) => whole(v, 1e3)),
     ];
   };
-  return { poses, stops: plan.stops.map(({ id, at, free }) => [id, whole(at, 1e7), whole(free, 1e7)]), left: plan.left.map(row), right: plan.right.map(row) };
+  return { poses, stops: plan.stops.map(({ id, at, free }) => [id, whole(at, 1e7), whole(free, 1e7)]), empty: plan.empty.map((e) => [e.id, e.side === "left" ? 0 : 1, whole(e.from, 1e3), whole(e.to, 1e3)]), left: plan.left.map(row), right: plan.right.map(row) };
 }
 
 export function unpackPlan(file: PlanFile): HandsPlan {
@@ -99,5 +110,5 @@ export function unpackPlan(file: PlanFile): HandsPlan {
       ...(pace.length === 3 && { pace: [pace[0] / 1000, pace[1] / 1000, pace[2] / 1000] as const }),
     };
   };
-  return { left: file.left.map(stay), right: file.right.map(stay), stops: file.stops.map(([id, at, free]) => ({ id, at: at / 1e7, free: free / 1e7 })) };
+  return { left: file.left.map(stay), right: file.right.map(stay), stops: file.stops.map(([id, at, free]) => ({ id, at: at / 1e7, free: free / 1e7 })), empty: file.empty.map(([id, side, from, to]) => ({ id, side: side ? "right" : "left", from: from / 1e3, to: to / 1e3 })) };
 }

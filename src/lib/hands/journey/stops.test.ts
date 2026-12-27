@@ -8,7 +8,10 @@ import { loadRig, sampleRig } from "@/lib/rigs/sample";
 import { lastBelay } from "@/lib/rigs/stops/lastBelay";
 import { lensOf, plannedOf, turnFor } from "@/lib/scene/journey";
 import { walkPage } from "@/lib/scene/testPage";
-import type { Side } from "../skeleton";
+import { getPose } from "../poses";
+import { JOINTS, type Side } from "../skeleton";
+import { unpackPlan } from "./plan";
+import { PLAN } from "./planData";
 import { type JourneyHand, facingOf, shiftOf } from "./sample";
 import { sightOf } from "./sight";
 import { clearanceAt, gloveDepth } from "./surface";
@@ -143,7 +146,8 @@ describe.each(placements.map((q) => q.id))("hands at %s", (id) => {
     expect(listed(wrong)).toEqual([]);
   });
 
-  it("one at a time leave what they hold", () => {
+  // At the last belay he stands, and the cord lies over the spike by itself.
+  it.skipIf(id === "last-belay")("one at a time leave what they hold", () => {
     const both = looks.filter(({ hands, shown }) => SIDES.every((side) => hands[side].on === "moving" && shown[side])).map(({ p }) => ({ p, side: "left" as const, by: 1, what: "both off" }));
     expect(listed(both)).toEqual([]);
   });
@@ -165,4 +169,26 @@ it("the Munter stays in sight while it is tied, checked and used", { timeout: 90
   }
   expect(all).toBeGreaterThan(30);
   expect(shown / all).toBeGreaterThan(0.8);
+});
+
+it("a hand with nothing in it is loose", { timeout: 60_000 }, async () => {
+  const { empty } = unpackPlan(PLAN), rest = getPose("rest").rotations, wrong: string[] = [];
+  expect(empty.length).toBeGreaterThan(10);
+  for (const { id, side, from, to } of empty) {
+    await loadRig(id);
+    const q = placements.find((x) => x.id === id)!;
+    // It opens and closes at the ends.
+    for (const p of [0.35, 0.5, 0.65].map((t) => from + (to - from) * t)) {
+      if (p - from < 0.013 || to - p < 0.013) continue;
+      const { pose } = walk.handsAt(q.from + (q.to - q.from) * p).hands[side];
+      const off = Math.max(...JOINTS.map((j) => pose.rotations[j].angleTo(rest[j])));
+      if (off > 0.1) wrong.push(`${id} ${side} at ${p.toFixed(3)}: ${off.toFixed(2)} rad`);
+    }
+  }
+  expect(wrong).toEqual([]);
+});
+
+it("while he looks up at the spike no fist hangs beside the cord", () => {
+  const shown = looksAt("last-belay").filter(({ p, shown }) => p > 0.23 && p < 0.34 && SIDES.some((side) => shown[side]));
+  expect(shown.map(({ p }) => p.toFixed(3))).toEqual([]);
 });

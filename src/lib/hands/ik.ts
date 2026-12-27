@@ -240,11 +240,10 @@ function placeNaturally(target: Pick<GripTarget, "position" | "quaternion">, pos
   const wrist = wristForGrip({ position: target.position, quaternion: hand }, pose, side);
   // Every way the arm can be, by how easy it is: the mean of the easy ones, so
   // that it moves evenly as the hand does.
-  let [all, sin, cos] = [0, 0, 0];
-  for (const turn of SWIVELS) {
+  const costs = SWIVELS.map((turn) => {
     const { elbow } = solve(wrist, turn);
     const a = anglesOf(hand, y, u, side);
-    const cost =
+    return (
       3 * strain(a.flex, 20, ARM_LIMITS.flex) +
       4 * strain(a.aside > 0 ? a.aside : (a.aside * ARM_LIMITS.thumb) / ARM_LIMITS.little, 8, ARM_LIMITS.thumb) +
       4 * strain(a.roll, 45, ARM_LIMITS.roll) +
@@ -253,14 +252,19 @@ function placeNaturally(target: Pick<GripTarget, "position" | "quaternion">, pos
       6 * (Math.max(0, elbow.y - wrist.y + 0.1) / 0.1) ** 2 * (firm > 1 ? 0 : 1) +
       6 * (Math.max(0, 0.12 - s * elbow.x) / 0.1) ** 2 +
       // Hanging, not held out like a wing, and behind the hand.
-      (firm > 1 ? 0 : 3) * ((Math.max(0, s * elbow.x - 0.32) / 0.08) ** 2 + (Math.max(0, 0.18 - elbow.z + wrist.z) / 0.08) ** 2);
-    const w = Math.exp(-1.2 * Math.min(cost, 200));
-    all += w;
+      (firm > 1 ? 0 : 3) * ((Math.max(0, s * elbow.x - 0.32) / 0.08) ** 2 + (Math.max(0, 0.18 - elbow.z + wrist.z) / 0.08) ** 2)
+    );
+  });
+  // With no easy one the choice between bad ones is a soft one, or it would leap.
+  const least = Math.min(...costs), choosy = 1.2 / (1 + least / 1.5);
+  let [sin, cos] = [0, 0];
+  SWIVELS.forEach((turn, i) => {
+    const w = Math.exp(choosy * (least - costs[i]));
     sin += w * Math.sin(turn);
     cos += w * Math.cos(turn);
-  }
+  });
   // A hand that goes on from the forearm fits it as the arm hangs.
-  const turn = (all > 0 ? Math.atan2(sin, cos) : 0) * (1 - (tips?.by ?? 0));
+  const turn = Math.atan2(sin, cos) * (1 - (tips?.by ?? 0));
   let sol = solve(wrist, turn);
   const within = (v: number, low: number, high: number, k: number) => clamp(v, (1 - low) * (1 + (k - 1) * free), (high - 1) * (1 + (k - 1) * free));
   const eased = () => {

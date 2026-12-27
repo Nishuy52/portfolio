@@ -192,26 +192,35 @@ describe.each([{ width: 1440, height: 900 }, { width: 1280, height: 800 }])("at 
   });
 });
 
+/** From the eye to the ice, metres. */
+const ROOM = 0.45;
+
 it("a tool takes its time from hold to hold, and is seen to", { timeout: 60_000 }, () => {
   const view = { width: 1614, height: 1030 }, w = walkOf(view, sampleRig);
   const route = Array.from({ length: Math.floor(w.px) }, (_, px) => routeAt(w.journeyAt(px / w.px)));
   const pxOf = (s: number) => route.findIndex((v) => v >= s);
   let count = 0;
-  const unseen: string[] = [];
+  const pieces = plan.stops.filter((q) => /^p[45]-/.test(q.id));
+  const clear = pieces.slice(1).map(() => false);
   for (const side of SIDES)
     plan[side].forEach((to, i) => {
       if (to.kind !== "stick" && to.kind !== "hook") return;
-      const [a, b] = [pxOf(plan[side][i - 1].to), pxOf(to.from)];
-      const seen = Array.from({ length: b - a }, (_, k) => w.handsAt((a + k) / w.px)).filter(({ journey: j, hands }) => nearView({ px: 0, s: 0, j, stop: null, hands }, side, view, 1)).length;
+      const [a, b] = [pxOf(plan[side][i - 1].to), pxOf(to.from)], lift = plan[side][i - 1].kind === "ready" ? 0 : LIFT;
       count++;
       expect(b - a, `${side} at px ${b}`).toBeGreaterThan(120);
       // Forward, from beside the head to the ice.
-      expect((b - a) * (1 - (plan[side][i - 1].kind === "ready" ? 0 : LIFT)) * (SWING[1] - SWING[0]), `${side} at px ${b}`).toBeGreaterThan(35);
-      if (seen <= 40) unseen.push(`${side} at px ${b}, route ${to.from.toFixed(1)}: ${seen} pixels in the picture`);
+      expect((b - a) * (1 - lift) * (SWING[1] - SWING[0]), `${side} at px ${b}`).toBeGreaterThan(35);
+      const between = pieces.findIndex((q, k) => k > 0 && to.from > pieces[k - 1].at && to.from < q.at) - 1;
+      if (between < 0) return;
+      const at = (u: number) => Math.round(a + (b - a) * (lift + (1 - lift) * u));
+      // Drawn back until it is in; with the face right at the ice there is no
+      // room in the picture for more than the end of it.
+      const eye = new Vector3(...w.handsAt(at(SWING[1]) / w.px).journey.eye), room = eye.sub(to.position).dot(to.normal);
+      const [first, last] = [at(room > ROOM ? SWING[0] : SWING[1] - (SWING[1] - SWING[0]) / 4), at(SWING[1]) + 10];
+      clear[between] ||= Array.from({ length: last - first }, (_, k) => w.handsAt((first + k) / w.px)).every(({ journey: j, hands }) => nearView({ px: 0, s: 0, j, stop: null, hands }, side, view, 1));
     });
-  // Close to the ice what serves through the last two screws lies at the edge of
-  // the picture; nearer the middle it is out of reach before the hand is back.
-  expect(unseen.filter((u) => !/ route 9[68]\./.test(u))).toEqual([]);
+  // One at least between any two pieces.
+  expect(clear.map((c, k) => (c ? "" : `none seen before ${pieces[k + 1].id}`)).filter(Boolean)).toEqual([]);
   expect(count).toBeGreaterThan(8);
 });
 
