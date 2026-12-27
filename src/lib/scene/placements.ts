@@ -67,7 +67,8 @@ const LOOKS: Readonly<Record<string, { glance?: Glance; lean?: Lean }>> = {
   },
   // Level while the crank goes round, high over the screw; then the draw.
   "p5-protection": { glance: [[0, -0.06], [0.14, -0.03], [0.34, 0.06], [0.5, 0.06], [0.9, -0.4], [1, -0.4]] },
-  "simul-ridge": { lean: [[-0.16, 0, 0, 0], [0.12, 0.08, -0.22, -0.72], [0.36, 0.08, -0.22, -0.72], [0.47, 0.06, -0.26, -0.84], [0.7, 0.06, -0.26, -0.84], [1, 0.04, -0.08, -0.3]] },
+  // At the block; down with the pulley as it is let down and tried; and back.
+  "simul-ridge": { glance: [[0, -0.362], [0.48, -0.362], [0.7, -0.7], [0.8, -0.7], [0.98, -0.362], [1, -0.362]], lean: [[-0.16, 0, 0, 0], [0.12, 0.08, -0.22, -0.72], [0.36, 0.08, -0.22, -0.72], [0.47, 0.06, -0.26, -0.84], [0.7, 0.06, -0.26, -0.84], [1, 0.04, -0.08, -0.3]] },
   "ridge-placement-1": { glance: [[0, -0.5], [1, -0.5]], lean: [[-0.14, 0, 0, 0], [0.05, 0, -0.12, -0.33]] },
   "ridge-placement-2": { lean: [[0.02, 0, 0, 0], [0.3, 0, -0.15, -0.22], [0.56, 0, -0.17, -0.22], [0.8, 0, -0.4, -0.25]] },
   // Up as the cord goes over the flake; the flake and the summit together;
