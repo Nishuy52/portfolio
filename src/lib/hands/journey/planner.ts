@@ -243,6 +243,8 @@ function toolHolds(side: Side, eye: Vector3): Hold[] {
 /* ---------- which, and when ---------- */
 
 const MOVE = { long: 0.6, short: 0.06 } as const;
+/** A hand from hold to hold, pixels of the page: no fewer than it needs to go at an arm's pace. */
+const MOVE_PX = 42;
 /** A tool from hold to hold, pixels of the page: long enough to be seen. */
 const SWING_PX = { long: 148 } as const;
 /** ... at the least, and the way up between one swing and the next, metres. */
@@ -257,7 +259,7 @@ const IN_THE_WAY = 0.3;
 const OFF_HOLD = 0.14;
 /** A plan keeps each hand still this far either side of a stop: as long as
  *  it is on its way to the gear or back, and a little more. */
-const CLEAR: Record<Side, number> = { left: STOP_REACH + 0.02, right: 0.105 };
+const CLEAR: Record<Side, number> = { left: STOP_REACH + 0.02, right: 0.14 };
 /** No hold is kept for longer than this, metres of route. */
 const LONGEST = 2;
 /** Two tools stand this far either side of the climber. */
@@ -275,6 +277,10 @@ const BESIDE_CRACK = 0.14;
 const BESIDE_BOLT = { across: 0.24, over: 0.2, hangs: 0.7 } as const;
 /** The hands that go to the gear at a stop on the ice pitches. */
 const LEAVES: Partial<Record<StopId, readonly Side[]>> = { "p4-protection": ["right"], "p4-protection-2": ["right"], "p5-protection": ["right"], "p5-protection-2": ["right"], "p5-protection-3": ["right"] };
+/** The quickest a hand goes from hold to hold, beside the climber: metres for a pixel of the page. */
+const HASTE = 0.03;
+/** The share of a hold that may go for that, each time it is gone over. */
+const GIVEN = 0.4;
 /** Turned out this far, the hand on the card's side is off the rock. */
 const TURNED = 0.12;
 
@@ -544,10 +550,10 @@ export function planHands(): Omit<HandsPlan, "empty" | "round"> {
       const list = plan[side], last = list[list.length - 1], away = plan[off][plan[off].length - 1];
       // A hand on a hold sets off early if the other will soon want its turn.
       let start = Math.max(clock, last.from, last.kind === idle ? due[side] : Math.min(due[side], due[off] - 0.4));
-      let end = Math.min(start + MOVE.long, Math.max(start + 0.16, due[off] - 0.1));
+      let end = Math.max(further(start, MOVE_PX), Math.min(start + MOVE.long, Math.max(start + 0.16, due[off] - 0.1)));
       const block = blocksOf[side].find(([a, z]) => end > a && start < z);
       if (block) {
-        if (block[0] - start >= MOVE.short) end = block[0];
+        if (block[0] - start >= MOVE.short && pxAt(block[0]) - pxAt(start) >= 0.7 * MOVE_PX) end = block[0];
         else if (last.kind !== idle && until[side] < block[1]) {
           // No time for another hold before the stop, and this one is running out.
           // Not while the other hand is on its way, but before that; and a hold it would only touch is left out.
@@ -559,7 +565,7 @@ export function planHands(): Omit<HandsPlan, "empty" | "round"> {
           until[side] = block[1];
           clock = Math.max(clock, block[0]);
           continue;
-        } else [start, end] = [Math.max(start, block[1]), Math.max(start, block[1]) + 0.18];
+        } else [start, end] = [Math.max(start, block[1]), Math.max(start, block[1]) + 0.18].map((v, i) => (i ? Math.max(v, further(Math.max(start, block[1]), MOVE_PX)) : v));
       }
       if (end >= to) break;
       const j = at(end);
@@ -708,7 +714,64 @@ export function planHands(): Omit<HandsPlan, "empty" | "round"> {
       if (list[i + 1]) list[i + 1].arc = arcFor(side, s, list[i + 1], at).arc;
     });
   }
+  // A hold only touched before the hand is let hang is no hold.
+  for (const side of ["left", "right"] as const) plan[side] = plan[side].filter((h, i) => !(h.kind === "hand" && h.to - h.from < 0.01 && plan[side][i + 1]?.kind === "free"));
+  slowed();
   return { ...plan, stops };
+
+  /** No hand flits from hold to hold: where the page goes by quickly it sets
+   *  off sooner and gets there later, as far as the other hand and the stops
+   *  leave it time. */
+  function slowed() {
+    const still = { left: atStops("left"), right: atStops("right") };
+    const bare = (s: Stay) => s.kind === "hand" || s.kind === "free";
+    /** Evenly by the page. */
+    const evenly = (a: number, b: number) => {
+      const [p, q] = [pxAt(a), pxAt(b)], by = (k: number) => clamp((sAt(p + ((q - p) * k) / 4) - a) / (b - a), 0, 1);
+      return [by(1), by(2), by(3)] as const;
+    };
+    const quickest = (side: Side, from: Stay, to: Stay) => {
+      const [p, q] = [pxAt(from.to), pxAt(to.from)], was: Vector3[] = [], on: Vector3[] = [];
+      let most = 0;
+      for (let px = p; px <= q; px++) {
+        const s = clamp(sAt(px), from.to, to.from), j = at(s), eye = V(...j.eye), { view, body } = facingOf(j, turnYaw(j));
+        const { wrist } = armFor(moving(from, to, paced(to, clamp((s - from.to) / (to.from - from.to), 0, 1)), { side, j, eye, view, body }), side, view, body);
+        // Past the climber, or past the rock, which goes by quicker than that in places.
+        was.push(wrist);
+        on.push(wrist.clone().add(eye));
+        if (was.length > 3) most = Math.max(most, Math.min(wrist.distanceTo(was[was.length - 4]), on[on.length - 1].distanceTo(on[on.length - 4])) / 3);
+      }
+      return most;
+    };
+    for (let round = 0; round < 4; round++)
+      for (const side of ["left", "right"] as const) {
+        const list = plan[side], others = plan[other(side)];
+        list.forEach((to, i) => {
+          const from = list[i - 1];
+          if (!from || !bare(from) || !bare(to) || (from.kind === "free" && to.kind === "free")) return;
+          to.pace = evenly(from.to, to.from);
+          const by = quickest(side, from, to) / HASTE;
+          if (by <= 1) return;
+          const [a, b] = [pxAt(from.to), pxAt(to.from)], more = ((b - a) * (by - 1)) / 2;
+          // Up to where the other hand is under way, a stop, or most of what is held.
+          let [low, high] = [from.kind === "free" ? from.from : from.to - GIVEN * (from.to - from.from), to.kind === "free" ? to.to : to.from + GIVEN * (to.to - to.from)];
+          others.forEach((q, k) => {
+            const p = others[k - 1];
+            if (!p) return;
+            if (q.from <= from.to + 1e-3) low = Math.max(low, q.from);
+            if (p.to >= to.from - 1e-3) high = Math.min(high, p.to);
+          });
+          for (const [x, y] of still[side]) {
+            if (y <= from.to + 1e-3) low = Math.max(low, y);
+            if (x >= to.from - 1e-3) high = Math.min(high, x);
+          }
+          from.to = Math.min(from.to, Math.max(low, sAt(a - more)));
+          to.from = Math.max(to.from, Math.min(high, sAt(b + more)));
+          to.pace = evenly(from.to, to.from);
+          to.arc = arcFor(side, from, to, at).arc;
+        });
+      }
+  }
 }
 
 /** Spans in order, those that meet or nearly do as one. */

@@ -35,7 +35,7 @@ export interface Stay {
   /** How far a hand swings out from the rock on the way here, metres; for a
    *  swing of a tool, what is over 0.07 of it holds the drawn hand back from the ice. */
   arc: number;
-  /** For a tool: how far along the way here it is after each quarter of the
+  /** How far along the way here it is after each quarter of the
    *  scrolling, 0..1. The page does not climb evenly, and a swing should. */
   pace?: readonly [number, number, number];
 }
@@ -73,8 +73,8 @@ export type StaysOf = Record<Side, readonly Stay[]>;
 /* ---------- as a file ---------- */
 
 /** What is kept of a stay, all whole numbers: kind, from and to (mm), then the
- *  swing (mm) and how far it hangs back (mm) if it does, or for a hold its pose, position (0.1 mm), hand (1/10000),
- *  normal (1/1000), lean (mrad), swing (mm), and for a tool its pace (1/1000). */
+ *  swing (mm) and how far it hangs back (mm) if it does, and the pace of a free one, or for a hold its pose, position (0.1 mm), hand (1/10000),
+ *  normal (1/1000), lean (mrad), swing (mm), and its pace (1/1000). */
 export type StayRow = readonly number[];
 export interface PlanFile {
   /** Names the poses the rows count into. */
@@ -94,6 +94,7 @@ export function packPlan(plan: HandsPlan): PlanFile {
   const poses = [...new Set([...plan.left, ...plan.right].map((s) => s.pose))].sort();
   const row = (s: Stay): StayRow => {
     const times = [STAY_KINDS.indexOf(s.kind), whole(s.from, 1000), whole(s.to, 1000)];
+    if (s.pace && s.kind === "free") return [...times, whole(s.arc, 1e3), whole(s.lean, 1e3), ...s.pace.map((v) => whole(v, 1e3))];
     if (s.kind !== "hand" && s.kind !== "hook" && s.kind !== "stick") return s.lean ? [...times, whole(s.arc, 1e3), whole(s.lean, 1e3)] : [...times, whole(s.arc, 1e3)];
     return [
       ...times,
@@ -112,7 +113,7 @@ export function packPlan(plan: HandsPlan): PlanFile {
 export function unpackPlan(file: PlanFile): HandsPlan {
   const stay = ([kind, from, to, ...r]: StayRow): Stay => {
     const times = { kind: STAY_KINDS[kind], from: from / 1000, to: to / 1000 };
-    if (r.length < 3) return { ...times, pose: "rest", position: new Vector3(), quaternion: new Quaternion(), normal: new Vector3(0, 0, 1), arc: r[0] / 1000, lean: (r[1] ?? 0) / 1000 };
+    if (r.length < 6) return { ...times, pose: "rest", position: new Vector3(), quaternion: new Quaternion(), normal: new Vector3(0, 0, 1), arc: r[0] / 1000, lean: (r[1] ?? 0) / 1000, ...(r.length === 5 && { pace: [r[2] / 1000, r[3] / 1000, r[4] / 1000] as const }) };
     const [pose, x, y, z, a, b, c, d, nx, ny, nz, lean, arc, ...pace] = r;
     return {
       ...times,

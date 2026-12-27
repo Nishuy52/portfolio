@@ -163,12 +163,14 @@ export const STRIDE = 1.5;
 /** The heading "Detours" is up over the hand with the axe from the edge of the
  *  glacier until its first card has gone by (itemCards.ts): 0..1. */
 const FIRST_CARD = standOf("glacier", 0, 6);
-const underHeading = (j: Moment["journey"]) => (j.ground === "glacier" ? ease(j.along, 2, 2.9) * ease((FIRST_CARD.along - j.along) / FIRST_CARD.reading, 0.2, 0.5) : 0);
+/** Metres walked: on the glacier from the lip on, where `along` only counts from the first step. */
+const walked = (j: Moment["journey"]) => (j.ground === "glacier" ? j.leaning[2] - j.eye[2] : j.along);
+const underHeading = (j: Moment["journey"]) => (j.ground === "glacier" ? ease(walked(j), 2, 2.9) * ease((FIRST_CARD.along - walked(j)) / FIRST_CARD.reading, 0.2, 0.5) : 0);
 const UNDER_HEADING = 0.24;
 
 function walking(side: Side, j: Moment["journey"], view: Quaternion): Held {
   const s = signOf(side);
-  const k = ((j.along / STRIDE % 1) + 1) % 1;
+  const k = ((walked(j) / STRIDE % 1) + 1) % 1;
   const planted = k < 0.6;
   const u = planted ? k / 0.6 : 1 - easeInOut((k - 0.6) / 0.4);
   const lift = planted ? 0 : Math.sin(Math.PI * ((k - 0.6) / 0.4));
@@ -296,9 +298,9 @@ export function paced({ pace }: Pick<Stay, "pace">, t: number): number {
 
 /** Metres of way over which each hand goes to the gear before a stop, and
  *  back after it: one, then the other. */
-const TO_GEAR: Record<Side, readonly [number, number]> = { right: [0.09, 0.035], left: [0.15, 0.09] };
+const TO_GEAR: Record<Side, readonly [number, number]> = { right: [0.12, 0.004], left: [0.24, 0.124] };
 /** The plan keeps both hands still this far either side of a stop. */
-export const STOP_REACH = 0.15;
+export const STOP_REACH = 0.24;
 /** Where the hands go to from the belay while a card is read there: down
  *  the rope, on the side away from it. */
 const DOWN_THE_ROPE = new Vector3(0.12, -0.6, 0.1);
@@ -306,8 +308,15 @@ const DOWN_THE_ROPE = new Vector3(0.12, -0.6, 0.1);
 const HAND_OVER: Record<Side, number> = { left: 0.17, right: 0.16 };
 /** ... and less of the long stops: the belays are three times as long. */
 const QUICKER: Partial<Record<StopId, number>> = { "p2-belay": 0.45, "last-belay": 0.45, "simul-ridge": 0.7 };
+/** Where a hand that lets go in the middle of the picture falls straight out of
+ *  it, its fist no more than loosened. */
+const DROPS: ReadonlySet<StopId> = new Set(["last-belay"]);
+const DROPS_OPEN = 0.3;
 /** With less than this between two things a hand goes from one to the other. */
 const STRAIGHT_ON = 0.12;
+/** On its way to gear and back a hand comes this much nearer the body, at
+ *  most, metres: any nearer the eye it is a blur across the picture. */
+const BY_THE_BODY = 0.14;
 /** The fingers change over three times this, either side. */
 const FINGERS = 0.007;
 /** ... and the wrist turns over ten times this. */
@@ -562,15 +571,16 @@ function meanTurn(list: readonly Quaternion[], weights: readonly number[]): Quat
 /** The stop whose gear the hands may be on here. */
 export const stopNear = (plan: HandsPlan, s: number) => plan.stops.find((q) => s > q.at - STOP_REACH && s < q.free + STOP_REACH);
 
-/** How far every stop is, from the one the climber is at. The eye does not
- *  move at a stop on the ridge, but comes to it and leaves with it. */
-export function progressAt(j: Moment["journey"], stop: StopId | null, stopProgress: number): Moment["progress"] {
+/** How far every stop is, from the one the climber is at. `reached`: what the
+ *  scene knows of the others; the way alone does not tell, as the eye sinks a
+ *  little again after some of them, and does not move at one on the ridge. */
+export function progressAt(j: Moment["journey"], stop: StopId | null, stopProgress: number, reached: Partial<Record<StopId, number>> = {}): Moment["progress"] {
   const s = routeAt(j);
-  return (id, at) => (id === stop ? stopProgress : s > at - 3e-7 ? 1 : 0);
+  return (id, at) => (id === stop ? stopProgress : (reached[id] ?? (s > at - 3e-7 ? 1 : 0)));
 }
 
 /** The hand at the gear, with how much of the way there it is. */
-function atGear(m: Moment, plan: HandsPlan, s: number, now: Now): { grip: Gripped; share: number; leaves: boolean } | null {
+function atGear(m: Moment, plan: HandsPlan, s: number, now: Now): { grip: Gripped; share: number; leaves: boolean; drops: boolean } | null {
   const { side } = now;
   const stop = stopNear(plan, s);
   if (!stop) return null;
@@ -595,7 +605,7 @@ function atGear(m: Moment, plan: HandsPlan, s: number, now: Now): { grip: Grippe
     const [g, h] = [gripAt(m.rig, plan, stop.id, side, done[1], now), gripAt(m.rig, plan, stop.id, side, next[0], now)];
     if (!g || !h) return null;
     const u = ease(p, done[1], next[0]);
-    return { grip: { position: g.position.lerp(h.position, u), quaternion: g.quaternion.slerp(h.quaternion, u), pose: blendPoses(g.pose, h.pose, u), free: g.free + (h.free - g.free) * u, tucked: g.tucked + (h.tucked - g.tucked) * u, round: { swing: g.round.swing + (h.round.swing - g.round.swing) * u, flex: g.round.flex + (h.round.flex - g.round.flex) * u }, tips: { by: g.tips.by + (h.tips.by - g.tips.by) * u, roll: g.tips.roll + (h.tips.roll - g.tips.roll) * u } }, share: 1, leaves: false };
+    return { grip: { position: g.position.lerp(h.position, u), quaternion: g.quaternion.slerp(h.quaternion, u), pose: blendPoses(g.pose, h.pose, u), free: g.free + (h.free - g.free) * u, tucked: g.tucked + (h.tucked - g.tucked) * u, round: { swing: g.round.swing + (h.round.swing - g.round.swing) * u, flex: g.round.flex + (h.round.flex - g.round.flex) * u }, tips: { by: g.tips.by + (h.tips.by - g.tips.by) * u, roll: g.tips.roll + (h.tips.roll - g.tips.roll) * u } }, share: 1, leaves: false, drops: false };
   } else {
     // Out of the picture in between, and there for a while.
     const over = Math.min(HAND_OVER[side] * (QUICKER[stop.id] ?? 1), done && next ? 0.42 * (next[0] - done[1]) : 1);
@@ -605,7 +615,7 @@ function atGear(m: Moment, plan: HandsPlan, s: number, now: Now): { grip: Grippe
   const grip = gripAt(m.rig, plan, stop.id, side, from, now);
   // Reading a card at a belay, the hands go down the rope, out of its way.
   if (grip && p >= 1) grip.position.add(DOWN_THE_ROPE.clone().setX(Math.sign(now.j.turn) * DOWN_THE_ROPE.x).applyQuaternion(now.body).multiplyScalar(ease(Math.abs(now.j.turn), 0, 0.12)));
-  return grip && share > 0 ? { grip, share: share * before * after * easeInOut(m.ready?.(stop.id) ?? 1), leaves } : null;
+  return grip && share > 0 ? { grip, share: share * before * after * easeInOut(m.ready?.(stop.id) ?? 1), leaves, drops: DROPS.has(stop.id) && p < 1 && leaves } : null;
 }
 
 /* ---------- both hands ---------- */
@@ -624,14 +634,14 @@ export function handsAt(m: Moment, plan: HandsPlan): Record<Side, JourneyHand> {
       // By way of the body, the more so the further it is: not straight through what stands between.
       // Nor past the shoulder, where the work is close.
       const towards = Z.clone().applyQuaternion(body), ahead = -0.5 * towards.dot(h.position.clone().add(gear.grip.position));
-      const back = Math.min(0.32, 0.06 + 0.45 * h.position.distanceTo(gear.grip.position), Math.max(0.04, ahead - 0.1));
+      const back = gear.drops ? 0 : Math.min(BY_THE_BODY, 0.06 + 0.45 * h.position.distanceTo(gear.grip.position), Math.max(0.04, ahead - 0.1));
       const out = towards.multiplyScalar(back * Math.sin(Math.PI * u));
       h = {
         ...h,
         position: h.position.clone().lerp(gear.grip.position, u).add(out),
         quaternion: h.quaternion.clone().slerp(gear.grip.quaternion, u),
         // Shaped to it on the way there; on the way back it lets go first, and hangs loose.
-        pose: gear.leaves ? blendPoses(h.pose, gear.grip.pose, ease(u, 0.85, 1)) : blendPoses(blendPoses(h.pose, getPose("reach"), 0.7 * ease(u, 0, 0.4)), gear.grip.pose, ease(u, 0.8, 1)),
+        pose: gear.drops ? blendPoses(h.pose, gear.grip.pose, ease(u, 0, 0.7) * (1 - DROPS_OPEN * ease(1 - u, 0, 0.15))) : gear.leaves ? blendPoses(h.pose, gear.grip.pose, ease(u, 0.85, 1)) : blendPoses(blendPoses(h.pose, getPose("reach"), 0.7 * ease(u, 0, 0.4)), gear.grip.pose, ease(u, 0.8, 1)),
         loose: h.loose * (1 - u),
         yields: u,
         free: u * gear.grip.free,

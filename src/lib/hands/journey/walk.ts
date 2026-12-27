@@ -59,7 +59,7 @@ export function walkOf(view: { width: number; height: number }, rig: SampleRig =
       const journey = journeyAt(p, layout);
       const now = placements.find(({ from, to }) => p >= from && p <= to);
       const stop = now?.id ?? null;
-      const progress = progressAt(journey, stop, now ? (p - now.from) / (now.to - now.from) : 0);
+      const progress = progressAt(journey, stop, now ? (p - now.from) / (now.to - now.from) : 0, Object.fromEntries(placements.map((q) => [q.id, p > q.to ? 1 : 0])));
       return { journey, stop, hands: handsAt({ journey, turnYaw: turnFor(view, journey.ground).yaw, progress, rig }, plan) };
     },
   };
