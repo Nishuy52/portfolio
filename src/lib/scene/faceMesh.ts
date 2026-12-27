@@ -6,7 +6,7 @@
  * can be spread over idle frames. Pure and deterministic.
  */
 
-import { type Vec3, clamp, lerp, lerp3, normalize3, smoothstep } from "./math";
+import { type Vec3, clamp, clamp01, lerp, lerp3, normalize3, smoothstep } from "./math";
 import type { Surface } from "./mountain";
 import { type MeshLists, addSolid, emptyMesh, middleOf, toSurface } from "./solids";
 import { hash01, makeNoise2D } from "./noise";
@@ -704,6 +704,72 @@ function addHornInk(b: StrokeBuilder, form: HornForm, block: boolean, id: number
   for (let s = 0; s < n; s++) b.add([out(top[s], 0.003), out(lerp3(top[s], top[(s + 1) % n], 0.5), 0.003), out(top[(s + 1) % n], 0.003)], [0, 0.4, 1], { width: 0.0075, alpha: 0.95 });
 }
 
+/** A block this wide is climbed past, and looked down on from close by. */
+const BIG_BLOCK = 0.7;
+/** The rest of a big block, that shows from above: the corners and hatching of
+ *  its sides, and joints and hatching across its top. */
+function addBigBlockInk(b: StrokeBuilder, form: HornForm, id: number): void {
+  // From where it comes out of the wall.
+  const rings = HORN_RINGS.map((t) => form.ring(t));
+  const top = rings[rings.length - 1], n = top.length;
+  for (let s = 0; s < n; s++) {
+    const [p, q] = [top[s], top[(s + 1) % n]];
+    const size = Math.hypot(q[0] - p[0], q[2] - p[2]);
+    const facing = normalize3([p[2] - q[2], 0, q[0] - p[0]]);
+    // The front is drawn already, and nobody sees the back.
+    if (facing[2] >= 0.12 || facing[2] < -0.75) continue;
+    const off = (v: Vec3): Vec3 => [v[0] + 0.003 * facing[0], v[1], v[2] + 0.003 * facing[2]];
+    for (const c of [s, (s + 1) % n]) b.add(rings.map((r) => off(r[c])).reverse(), facing, { width: 0.0085, alpha: 0.9 });
+    const on = (i: number, t: number) => off(lerp3(rings[i][s], rings[i][(s + 1) % n], t));
+    // Two joints round it, and hatching down it, some of it in any light.
+    for (const i of [3, 6]) b.add([0, 0.3, 0.65, 1].map((t, m) => lerp3(on(i, t), on(i + 1, t), 0.8 * hash01(id * 11 + s, m + 9 * i, SEED))), facing, { width: 0.007, alpha: 0.9 });
+    const lines = Math.max(3, Math.round(size / 0.022));
+    for (let k = 0; k < lines; k++) {
+      const h = hash01(id * 11 + s, k + 140, SEED);
+      const t = (k + 0.2 + 0.6 * h) / lines, from = Math.floor(5 * hash01(id * 11 + s, k + 190, SEED));
+      const down = [0, 1, 2, 3, 4].map((m) => on(from + m, clamp01(t + 0.04 * m)));
+      b.add(down.reverse(), facing, { width: 0.0048, rank: k % 2 ? 0.1 + 0.8 * h : undefined, alpha: 0.9 });
+    }
+  }
+  /** On the top, which is a fan of facets up to the tip. */
+  const onTop = (x: number, z: number): Vec3 | null => {
+    const [tx, ty, tz] = form.tip;
+    for (let s = 0; s < n; s++) {
+      const [p, q] = [top[s], top[(s + 1) % n]];
+      const [ax, az, bx, bz] = [p[0] - tx, p[2] - tz, q[0] - tx, q[2] - tz];
+      const d = ax * bz - az * bx;
+      const i = ((x - tx) * bz - (z - tz) * bx) / d, j = (ax * (z - tz) - az * (x - tx)) / d;
+      if (i >= 0 && j >= 0 && i + j <= 0.97) return [x, ty + i * (p[1] - ty) + j * (q[1] - ty) + 0.003, z];
+    }
+    return null;
+  };
+  const across = (from: Vec3, to: Vec3, width: number, rank: number | undefined, wobble: number, seed: number) => {
+    let run: Vec3[] = [];
+    for (let k = 0; k <= 9; k++) {
+      const sway = k % 9 ? wobble * (hash01(seed, k + 240, SEED) - 0.5) : 0;
+      const p = k < 9 ? onTop(lerp(from[0], to[0], k / 8) + sway, lerp(from[2], to[2], k / 8) + sway) : null;
+      if (p) run.push(p);
+      else {
+        if (run.length > 1) b.add(run, [0, 1, 0.15], { width, rank, alpha: 0.9 });
+        run = [];
+      }
+    }
+  };
+  const xs = top.map((p) => p[0]), zs = top.map((p) => p[2]);
+  const [x0, x1, z0, z1] = [Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs)];
+  const at = (x: number, z: number): Vec3 => [lerp(x0, x1, x), 0, lerp(z0, z1, z)];
+  // Joints: one along it, two across.
+  across(at(0, 0.38), at(1, 0.55), 0.008, undefined, 0.035, id);
+  across(at(0.3, 0.42), at(0.38, 1), 0.007, undefined, 0.03, id + 1);
+  across(at(0.72, 0), at(0.64, 0.52), 0.007, undefined, 0.03, id + 2);
+  const lines = Math.round((x1 - x0) / 0.026);
+  for (let k = 0; k < lines; k++) {
+    const h = hash01(id * 13, k + 300, SEED);
+    const x = (k + 0.7 * h) / lines, z = 0.75 * hash01(id * 13, k + 350, SEED);
+    across(at(x, z), at(x + 0.07, z + 0.2 + 0.35 * h), 0.0048, k % 2 ? 0.8 * h : undefined, 0, id + k);
+  }
+}
+
 /** The lines that make the wall recognisable from across the glacier: its
  *  cracks, ledges and boldest joints. */
 function addFeatureLines(b: StrokeBuilder, face: Face, own: Block[], from: number, to: number): void {
@@ -820,7 +886,9 @@ function drawInk(face: Face, from: number, to: number, detail: FaceDetail): Stro
   addPatches(b, face, from, to);
   addGrain(b, face, from, to, detail.grain);
   face.horns.forEach((h, i) => {
-    if (h.sling.v >= from && h.sling.v < to) addHornInk(b, face.hornForms[i], h.shape === "block", i + 1);
+    if (h.sling.v < from || h.sling.v >= to) return;
+    addHornInk(b, face.hornForms[i], h.shape === "block", i + 1);
+    if (h.shape === "block" && h.width > BIG_BLOCK) addBigBlockInk(b, face.hornForms[i], i + 1);
   });
   return b.build();
 }
