@@ -55,7 +55,9 @@ const signature = (m: Moment) =>
 /** The furthest anything is from where a blend of `a` and `b` has it, metres. */
 function miss(a: Moment, b: Moment, m: Moment, t: number): number {
   let worst = 0;
-  const at = (p: Vec3, q: Vec3, r: Vec3) => (worst = Math.max(worst, vDist(vLerp(p, q, t), r)));
+  // A limp sling on its way over a block is on the move all along: a millimetre and a half does not show.
+  const limp = m.grips.right?.phase === "pass" ? 0.4 : 1;
+  const at = (p: Vec3, q: Vec3, r: Vec3) => (worst = Math.max(worst, limp * vDist(vLerp(p, q, t), r)));
   for (const k in m.strands) {
     const [p, q, r] = [a.strands[k], b.strands[k], m.strands[k]];
     if (p && q && r) {

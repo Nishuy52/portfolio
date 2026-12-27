@@ -17,7 +17,7 @@ import { lattice } from "./palms";
 const crest = lattice((x, z) => getRidge().heightAt(x, z), 0.01);
 
 const { at: phases, table } = phasesOf<Exclude<CinchPulleyPhase, "open" | "rope" | "close"> | "fetch">([
-  ["pass", 10.4], ["girth", 2.3], ["cinch", 2.4], ["fetch", 5.2], ["clip", 3.8], ["lock", 1.1], ["release", 2.6], ["draw", 3.3], ["run", 4],
+  ["pass", 19.95], ["girth", 1.1], ["cinch", 1.1], ["fetch", 5.2], ["clip", 3.8], ["lock", 1.1], ["release", 2.6], ["draw", 3.3], ["run", 4],
 ]);
 
 /** Where the hand pulls on the second's strand, from where it leaves the wheel, to see that it holds, metres. */
