@@ -7,15 +7,15 @@ const CARDS: Record<SegmentId, number> = {
   approach: 0, base: 915, p1: 780, p2: 648, p3: 596, glacier: 0, p4: 514, p5: 598, "on-lead": 0, "still-climbing": 0,
 };
 /** Clear way before each section, in screens. */
-const BEFORE: Partial<Record<SegmentId, number>> = { p1: 5.39, p2: 2.62, p3: 2.14, glacier: 2.72, p4: 2.36, p5: 2.34, "on-lead": 3.42, "still-climbing": 3.5 };
+const BEFORE: Partial<Record<SegmentId, number>> = { p1: 5.39, p2: 2.62, p3: 2.14, glacier: 2.72, p4: 2.36, p5: 2.34, "on-lead": 3.42, "still-climbing": 3.2 };
 
 /** From the heading "On lead" to its first card. */
-const LEAD_IN = 0.45;
+const LEAD_IN = 0.15;
 
 export function walkPage(vh: number, items = 6): { layout: RouteLayout; scrollMax: number; top: Record<SegmentId, number> } {
   const tops = {} as Record<SegmentId, number>;
   let y = 0;
-  const leadHeights = [1.84, 0.86, 1.5, 0.7].map((h) => h * vh);
+  const leadHeights = [2.44, 0.86, 1.5, 0.7].map((h) => h * vh);
   const boxes = SEGMENT_IDS.map((id) => {
     y += (BEFORE[id] ?? 0) * vh;
     const height = id === "approach" ? vh : id === "glacier" ? items * 0.86 * vh : id === "on-lead" ? 108 + LEAD_IN * vh + leadHeights.reduce((a, b) => a + b) : id === "still-climbing" ? 6.6 * vh : CARDS[id];

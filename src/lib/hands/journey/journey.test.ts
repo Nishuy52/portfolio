@@ -168,8 +168,6 @@ describe.each([{ width: 1440, height: 900 }, { width: 1280, height: 800 }])("at 
       const back = facingOf(l.j, turn.yaw).view.invert();
       const { across, up } = lensOf(view);
       for (const side of SIDES) {
-        // The card stands before the right side of the block, where that hand takes the sling down.
-        if (l.stop === "ridge-placement-1" && side === "right" && l.hands[side].on === "gear") continue;
         const { wrist, hand, forearm } = l.hands[side].placement;
         for (const [q, d] of [[hand, 0.17], [hand, 0], [forearm, -0.12], [forearm, -0.24]] as [Quaternion, number][]) {
           const p = new Vector3(0, d, 0).applyQuaternion(q).add(wrist).applyQuaternion(back);

@@ -70,6 +70,9 @@ export interface Journey {
   /** At a stop with a card beside it, the work is moved over to one side of the view:
    *  1 = right, -1 = left. */
   work: number;
+  /** How far off the card is that waits for the block to be slung
+   *  (LATE_CARD), in reading distances: 1 while it is read. */
+  late: number;
   /** Where the second is along the ridge (`SECOND_WAY`, metres); null until the
    *  view pulls back. */
   second: number | null;
@@ -128,8 +131,12 @@ export interface Schedule {
   topOuts: readonly (readonly [number, number])[];
   /** Each glacier card is read over these. */
   items: readonly (readonly [number, number])[];
-  /** And each "On lead" card on the ridge. */
+  /** And for each "On lead" card on the ridge, the stop or the slow walk it
+   *  belongs to. */
   leads: readonly (readonly [number, number])[];
+  /** When those are read: the same, but for the one that comes once the block
+   *  is slung (LATE_CARD). */
+  reads: readonly (readonly [number, number])[];
   /** At the foot of the scramble, half-way up it, and at the foot of the
    *  upper wall. */
   atScramble: number;
@@ -221,16 +228,19 @@ export function scheduleOf(layout: RouteLayout): Schedule {
   place("simul-ridge", c0, Math.max(c0, Math.min(heading + 0.34 * sc, lerp(heading, leads[0][0], 0.6))));
   for (const { id, card } of ridgePlan(leads.length).sites) place(id, ...leads[card!.index]);
 
+  const slung = ridgePlan(leads.length).sites.find((q) => q.id === LATE_CARD.stop)?.card!.index;
+  const reads = leads.map(([a, b], i) => (i === slung ? ([lerp(a, b, LATE_CARD.comes[1]), lerp(b, leads[i + 1]?.[0] ?? b, LATE_CARD.goes[0])] as const) : ([a, b] as const)));
+
   // The last belay, then up at the summit; the card is read there; then the
   // long way out, and a last look before the page ends.
   const lastRead = leads[leads.length - 1][1];
   const arrives = Math.max(layout.cards["still-climbing"].top + 0.12 * sc, lastRead + 0.1 * sc);
-  const [e0, e1, u0] = split(lastRead, arrives, 0.227, 0.621, 0.64);
+  const [e0, e1, u0] = split(lastRead, arrives, 0.2465, 0.6742, 0.695);
   place("last-belay", e0, e1);
   const lookUp = [u0, arrives] as const;
   const left = Math.max(1 - arrives, 1e-4);
   const pullOut = [arrives + Math.min(1.05 * sc, 0.25 * left), 1 - Math.min(0.45 * sc, 0.12 * left)] as const;
-  return { flyIn, pullOut, cards, placements, topOuts: [[t0, t1], [s0, s1]], items, leads, atScramble, midScramble, atUpperWall, sunrise: { out: l0, read: l1, leave: l2, back: l3 }, turned, lookUp };
+  return { flyIn, pullOut, cards, placements, topOuts: [[t0, t1], [s0, s1]], items, leads, reads, atScramble, midScramble, atUpperWall, sunrise: { out: l0, read: l1, leave: l2, back: l3 }, turned, lookUp };
 }
 
 /* ---------- where ---------- */
@@ -401,6 +411,17 @@ function plan(layout: RouteLayout) {
       return [[from - 0.35 * layout.screen, 0], [from, side], [to, side], [c[id].read, 0]];
     }),
   );
+  /** The card that waits for the sling comes up as the climber stands there,
+   *  goes a while with them, and is passed before the next is in sight. */
+  const sling = spot(LATE_CARD.stop);
+  const slung = crest.sites.find((q) => q.id === LATE_CARD.stop)!.card!.index;
+  const [read, leaves] = s.reads[slung];
+  const late = createTrack([
+    [lerp(sling.from, sling.to, LATE_CARD.comes[0]), SIGHT.ridge.from[0]],
+    [read, 1],
+    [leaves, 1],
+    [lerp(sling.to, s.leads[slung + 1][0], LATE_CARD.goes[1]), SIGHT.past[0]],
+  ]);
   const sway = swing((q) => q.lean, 0);
   const crouch = swing((q) => RIDGE_EYE - q.eye, 0);
   const u = createTrack([
@@ -452,7 +473,7 @@ function plan(layout: RouteLayout) {
     const on = at.stepped(p);
     return { eye: turnBy(yaw, [at.x(p), at.y(p), at.z(p)]), feet: turnBy(yaw, at.feet.map((v) => v * on) as Vec3) };
   };
-  return { schedule: s, leaning, u, y, z, onward, round, tilt, turn, aside, work: (p: number) => besideCard(p) + shifted(p) + over(p), crouch, sway };
+  return { schedule: s, leaning, u, y, z, onward, round, tilt, turn, aside, work: (p: number) => besideCard(p) + shifted(p) + over(p), crouch, sway, late };
 }
 
 const plans = new WeakMap<RouteLayout, ReturnType<typeof plan>>();
@@ -485,7 +506,7 @@ function gaitAt(trail: number): Journey["gait"] {
 /** The journey in first person. */
 export function journeyAt(progress: number, layout: RouteLayout): Journey {
   const p = clamp01(progress);
-  const { schedule: s, leaning, u, y, z, onward, round, tilt, turn, aside, work, crouch, sway } = planOf(layout);
+  const { schedule: s, leaning, u, y, z, onward, round, tilt, turn, aside, work, crouch, sway, late } = planOf(layout);
   const [lip1, lip2] = s.topOuts;
   const ground: Ground = p < lerp(...lip1, 0.6) ? "lower-wall" : p < s.atUpperWall ? "glacier" : p < lerp(...lip2, 0.7) ? "upper-wall" : "ridge";
 
@@ -527,6 +548,7 @@ export function journeyAt(progress: number, layout: RouteLayout): Journey {
     turn: facing,
     aside: aside(p),
     work: work(p),
+    late: late(p),
     second: p > s.lookUp[1] ? lerp(SECOND_WAY.from, SECOND_WAY.to, smoothstep(0, 0.78, progressIn(...s.pullOut, p))) : null,
     ground,
   };
@@ -850,6 +872,10 @@ const STOP_READING = 1.1;
  *  `from`, and is gone over `past`, when it is beside the reader. On the
  *  glacier the next one stays away until the one being read has gone. */
 const SIGHT = { glacier: { from: [3, 2.4] }, ridge: { from: [2.4, 1.75] }, past: [0.57, 0.77] } as const;
+/** Slinging the block takes both hands round it, and all of the view. Its
+ *  card comes when the hitch is tight: over these shares of the stop, and it
+ *  is left behind over these of the way on to the next card. */
+export const LATE_CARD = { stop: "ridge-placement-1", comes: [0.605, 0.81], goes: [0.48, 0.7] } as const;
 /** Turned this far from the way ahead, no card is in sight. */
 const LOOKING_AWAY = 0.25;
 
@@ -857,6 +883,7 @@ const LOOKING_AWAY = 0.25;
  *  when read. It keeps its place in the scene, and uses the same projection
  *  as the camera. */
 export function itemPlacementAt(j: Journey, group: CardGroup, stand: CardStand, view: Viewport, width: number): ItemPlacement {
+  if (stand.stop?.id === LATE_CARD.stop) return afterWork(j, stand.side, view, width);
   if (stand.stop) return besideWork(j, stand, stand.stop, view, width);
   const { side, reading } = stand;
   const spot = readingSpot(group, side, view, width);
@@ -866,7 +893,9 @@ export function itemPlacementAt(j: Journey, group: CardGroup, stand: CardStand, 
   const seen = j.ground === group ? smoothstep(LOOKING_AWAY, 0, Math.abs(j.turn)) * smoothstep(LOOKING_AWAY, 0, Math.abs(j.aside)) : 0;
   const { from } = SIGHT[group];
   const ahead = left / reading;
-  const opacity = seen * smoothstep(from[0], from[1], ahead) * smoothstep(SIGHT.past[0], SIGHT.past[1], ahead);
+  // Those on the ridge wait until the one that came late has gone.
+  const turnNow = group === "ridge" ? smoothstep(0.645, SIGHT.past[0], j.late) : 1;
+  const opacity = seen * turnNow * smoothstep(from[0], from[1], ahead) * smoothstep(SIGHT.past[0], SIGHT.past[1], ahead);
   if (near === 0 || opacity === 0) return { x: spot.x, y: spot.y, scale: 1, opacity };
   // Where it hangs, from the reader's place and gaze; then where that is
   // from here.
@@ -909,6 +938,16 @@ function besideWork(j: Journey, { side, reading }: CardStand, site: RidgeSite, v
   if (z > -0.25 * reading) return { x: 0, y: 0, scale: 0, opacity: 0 };
   const scale = reading / -z;
   return { x: (x / -z) * px + shift(j.work), y: (-y / -z) * py, scale: Math.abs(scale - 1) < 1e-4 ? 1 : scale, opacity };
+}
+
+/** The card that waits: it comes up from afar on its own side of the work,
+ *  goes along beside the climber, and slides out by the edge. */
+function afterWork(j: Journey, side: 1 | -1, view: Viewport, width: number): ItemPlacement {
+  const spot = besideSpot(view, width), ahead = j.late, scale = 1 / ahead;
+  const opacity = j.ground === "ridge" ? smoothstep(...SIGHT.ridge.from, ahead) * smoothstep(...SIGHT.past, ahead) : 0;
+  // Small, it is no nearer to the work than at reading size.
+  const x = ahead > 1 ? spot - (width / 2) * (1 - scale) : spot * scale;
+  return { x: side * x, y: 0.02 * view.height * scale, scale, opacity };
 }
 
 /** The part of the frame a card at a stop leaves free for the hands, the
