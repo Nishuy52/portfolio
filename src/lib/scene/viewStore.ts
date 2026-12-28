@@ -6,6 +6,7 @@
 
 import { useSyncExternalStore } from "react";
 import { scrollPageTo } from "@/lib/scrollTo";
+import { AT_TOP, type PageBoxes, type Switch, carried, wayBack } from "./place";
 import { SMALL_VIEWPORT_PX } from "./sceneMode";
 import { type JourneyLayout, type JourneyView, VIEW_STORAGE_KEY, type ViewEnvironment, layoutFor, parseView, viewFor } from "./viewMode";
 
@@ -60,11 +61,52 @@ export function restingTop(top: number, height: number, viewport: number): numbe
   return Math.max(0.12 * viewport, Math.min(0.3 * viewport, (viewport - height) / 2));
 }
 
+/** The page as it was last laid out, and how far down it the reader was. */
+let boxes: PageBoxes | null = null;
+let at = 0;
+let lastSwitch: Switch | null = null;
+
+function measure(): PageBoxes {
+  const spans = places().map((el) => {
+    const { top, height } = el.getBoundingClientRect();
+    return { top: top + window.scrollY, height };
+  });
+  return { spans, height: document.documentElement.scrollHeight, window: window.innerHeight };
+}
+
+const onScroll = () => void (at = window.scrollY);
+
+function onResize(): void {
+  const now = measure();
+  const y = boxes && carried(at, boxes, now);
+  boxes = now;
+  if (y === null) return;
+  lastSwitch = null;
+  scrollPageTo(y);
+  at = window.scrollY;
+}
+
+let stopWatching: (() => void) | undefined;
+function watchPage(): () => void {
+  // What is on the page can also change its height without the window.
+  const grown = new ResizeObserver(() => (boxes = measure()));
+  grown.observe(document.body);
+  window.addEventListener("scroll", onScroll, { passive: true });
+  window.addEventListener("resize", onResize);
+  onScroll();
+  return () => {
+    grown.disconnect();
+    window.removeEventListener("scroll", onScroll);
+    window.removeEventListener("resize", onResize);
+    boxes = lastSwitch = null;
+  };
+}
+
 /** Runs `change` (which may lay the page out differently) and scrolls so
  *  the card being read stays where it is on screen. */
 function keepPlace(change: () => void): void {
   const vh = window.innerHeight;
-  if (window.scrollY < 0.3 * vh) return change();
+  if (window.scrollY < AT_TOP * vh) return change();
   let best: { el: HTMLElement; off: number; top: number; height: number } | null = null;
   for (const el of places()) {
     const { top, height } = el.getBoundingClientRect();
@@ -86,7 +128,19 @@ function refresh(): void {
   if (same) return;
   state = next;
   const root = document.documentElement;
-  if (root.dataset.journey !== next.layout) keepPlace(() => (root.dataset.journey = next.layout));
+  if (root.dataset.journey !== next.layout) {
+    const [from, to, left] = [root.dataset.journey ?? "", next.layout, window.scrollY];
+    const back = wayBack(lastSwitch, from, to, left);
+    const change = () => (root.dataset.journey = to);
+    if (back === null) keepPlace(change);
+    else {
+      change();
+      scrollPageTo(back);
+    }
+    at = window.scrollY;
+    lastSwitch = { from, to, left, landed: at };
+    boxes = measure();
+  }
   listeners.forEach((l) => l());
 }
 
@@ -94,8 +148,10 @@ function subscribe(listener: () => void): () => void {
   listeners.add(listener);
   const lists = Object.values(QUERIES).map((q) => window.matchMedia(q));
   lists.forEach((l) => l.addEventListener("change", refresh));
+  stopWatching ??= watchPage();
   return () => {
     listeners.delete(listener);
+    if (!listeners.size) stopWatching = void stopWatching?.();
     lists.forEach((l) => l.removeEventListener("change", refresh));
   };
 }

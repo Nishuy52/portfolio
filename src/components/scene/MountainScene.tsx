@@ -221,6 +221,7 @@ function Journey({
     progress: -1,
     /** The last picture was drawn in first person; null before the first. */
     drawnInside: null as boolean | null,
+    window: [0, 0],
     moving: false,
     target: 0,
     readySent: false,
@@ -290,9 +291,14 @@ function Journey({
     const remeasure = () => {
       ({ layout: s.layout, cardRight: s.cardRight } = measurePage(pageLayout === "walk"));
       s.itemCards?.measure(view());
-      const { innerHeight, scrollY } = window;
+      const { innerWidth, innerHeight, scrollY } = window;
+      const [was, high] = s.window;
       const max = document.documentElement.scrollHeight - innerHeight;
       retarget(max > 0 ? Math.min(1, scrollY / max) : 0);
+      // In another window the page is another length: the same place on it is
+      // no way to go. (The address bar of a phone is no other window.)
+      if (innerWidth !== was || Math.abs(innerHeight - high) > 0.2 * high) s.progress = -1;
+      s.window = [innerWidth, innerHeight];
       invalidate();
     };
 
