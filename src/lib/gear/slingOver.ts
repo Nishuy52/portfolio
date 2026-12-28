@@ -61,7 +61,7 @@ export const HELD = 0.05;
 const UP: Vec3 = [0, 1, 0];
 
 /** Through a list of [time, value], smoothly and with no overshoot. */
-function through(knots: readonly (readonly [number, number])[]): (t: number) => number {
+export function through(knots: readonly (readonly [number, number])[]): (t: number) => number {
   const n = knots.length, slope = (i: number) => (knots[i + 1][1] - knots[i][1]) / (knots[i + 1][0] - knots[i][0]);
   const tangent = knots.map((_, i) => {
     if (i === 0 || i === n - 1) return 0;
@@ -146,7 +146,9 @@ export function paced(fists: (t: number) => { right: Pick<Fist, "at">; left: Pic
     return (lo + clamp((x - gone[lo]) / (gone[hi] - gone[lo]))) / n;
   };
 }
-const REST = 0.045, REACH = 1.5;
+/** The share of the way it speeds up over, and slows down over. */
+export const REST = 0.045;
+const REACH = 1.5;
 
 /** Without the shiver of a chain settling: each moment as the ones about it have it. */
 function steadied(keys: Vec3[][]): Vec3[][] {

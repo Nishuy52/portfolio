@@ -2,6 +2,7 @@
 
 import { lerp, phaseProgress, quatAxisAngle, quatMul, quatRotate, quatSlerp, smoothstep, spans, vAdd, vCross, vDist, vDot, vLen, vLerp, vNorm, vScale, vSub } from "@/lib/gear/math";
 import { fromGripPoint } from "@/lib/hands/grips";
+import { REST } from "@/lib/gear/slingOver";
 import { lengths, pointsAt } from "@/lib/gear/taut";
 import type { GripPoint, Grips, PhaseSpan, Quat, Vec3 } from "@/lib/gear/types";
 import type { ItemState, Moment, Stop, StrandState } from "../model";
@@ -38,8 +39,15 @@ export function moved(m: Moment, off: Vec3): Moment {
 /** The way from the harness to the work: `t` 0 out of sight at the hip, 1 there. */
 export const bring = (from: Vec3, to: Vec3, t: number): Vec3 => vScale(vSub(from, to), 1 - smoothstep(0, 1, t));
 
-/** What the hands start with comes up in them from just under the picture, `off` away from there, over the first `share` of the stop. */
-export const fromUnder = (m: Moment, off: Vec3, share: number, progress: number): Moment => (progress < share ? { ...moved(m, bring(off, [0, 0, 0], progress / share)), ropeIn: m.ropeIn, ropeOut: m.ropeOut } : m);
+/** A sling comes up in both fists from out of the picture over the first `share` of its pass, and goes over the block in the rest: the one slows down as the other sets off, so that the fists keep one pace. `short`: how much of the way up is left, 1 to 0. `over`: how far the pass itself is. */
+export function comingUp(pass: number, share: number): { short: number; over: number } {
+  const slows = REST * (1 - share), pace = 1 / (share + slows / 2), past = pass - share;
+  return { short: past < 0 ? 1 - pace * pass : past < slows ? (pace * (slows - past) ** 2) / (2 * slows) : 0, over: Math.max(0, past / (1 - share)) };
+}
+/** What the hands have, `off` from there, but not the rope that runs past them. */
+export const fromUnder = (m: Moment, off: Vec3): Moment => ({ ...moved(m, off), ropeIn: m.ropeIn, ropeOut: m.ropeOut });
+/** Out of the picture from where the fists start: down, and back towards the climber, metres. */
+export const under = (yaw: number, { down, back }: { down: number; back: number }): Vec3 => [Math.sin(yaw) * back, -down, Math.cos(yaw) * back];
 
 /** 0 to 1 the way something hanging does when the pull on it changes: a little past, and back. */
 export const settled = (t: number): number => (t <= 0 ? 0 : t >= 1 ? 1 : 1 - Math.exp(-5 * t) * Math.cos(8 * t) * (1 - t * t));

@@ -5,6 +5,7 @@ import { CINCH_PHASES, hornHitch, type CinchPhase } from "@/lib/gear/cinchPulley
 import { ROPE_RADIUS, narrowRod } from "@/lib/gear/draw";
 import { hornRock } from "@/lib/gear/horn";
 import { QUAT_IDENTITY, easeInOut, quatAxisAngle, quatMul, quatRotate, smoothstep, vAdd, vDot, vNorm, vScale, vSub } from "@/lib/gear/math";
+import { through } from "@/lib/gear/slingOver";
 import { WEBBING } from "@/lib/gear/sling";
 import { grip } from "@/lib/gear/timeline";
 import type { Pose, Vec3 } from "@/lib/gear/types";
@@ -12,7 +13,7 @@ import type { CrackFeature } from "@/lib/scene/face";
 import { captureBoulder, getRidge, ridgePlan } from "@/lib/scene/placements";
 import type { RidgeHornFeature } from "@/lib/scene/ridge";
 import { frameAt, type Frame, type Moment, type Stop } from "../model";
-import { along, bring, finished, fromUnder, hipOf, moved, phasesOf } from "./common";
+import { along, bring, comingUp, finished, fromUnder, hipOf, moved, phasesOf, under } from "./common";
 import { LAYOUT, eyeAt, slinger } from "./eyes";
 import { hookOver } from "./lastBelay";
 import { asDrawn } from "./drawn";
@@ -23,8 +24,10 @@ const feature = (id: string) => ridgePlan(LAYOUT.leads.length).sites.find((s) =>
 const SLING = 1.2;
 /** How far the carabiner turns from flat to the rock towards the way on. */
 const TURNED = 0.8;
-/** The sling comes up into the picture in both fists: from how far under where they lift it, metres, and over how much of the stop. */
-const UNDER: Vec3 = [0, -0.5, 0], COMES_UP = 0.11;
+/** The sling comes up into the picture in both fists: from how far out of it, metres, and over how much of the pass. */
+const UNDER = { down: 0.17, back: 0.12 }, COMES_UP = 0.11;
+/** How far ahead of an even pace the pass is: slower where the left wrist turns the end of the sling down behind the block. */
+const AHEAD = through([[0, 0], [0.3, 0], [0.68, 0.004], [0.8, -0.004], [0.9, 0], [1, 0]]);
 /** And how far the pull towards the climber lifts it off. */
 const LEAN = 0.38;
 
@@ -42,7 +45,7 @@ export function slungHorn(): Stop {
   const horn = asDrawn(f.id, getRidge().hornShapeOf(f.id), facing(f.sling.centre, f.normal)), solid = hornRock(horn);
   const rock = facing(f.sling.centre, f.normal);
   const { eye, yaw } = eyeAt(id);
-  const hip = hipOf(eye, yaw);
+  const hip = hipOf(eye, yaw), below = under(yaw, UNDER);
   const side = vDot(vSub(hip, rock.pose.position), rock.turn([1, 0, 0])) >= 0 ? 1 : -1;
   const phase = phasesOf<CinchPhase | "fetch" | "hook" | "rope">([["pass", 10.9], ["girth", 1.5], ["cinch", 1.5], ["fetch", 1.6], ["hook", 1.6], ["rope", 6]]);
   const hitch = hornHitch(horn, SLING, 0, (p) => {
@@ -56,7 +59,8 @@ export function slungHorn(): Stop {
   const flip = side > 0 ? quatAxisAngle([0, 1, 0], Math.PI) : QUAT_IDENTITY;
   const at = (progress: number): Moment => {
     const on = phase.at(progress);
-    const s = hitch(along(CINCH_PHASES, on));
+    const { short, over } = comingUp(on("pass"), COMES_UP);
+    const s = hitch(along(CINCH_PHASES, (name) => (name === "pass" ? over + AHEAD(over) : on(name))));
     const turned = easeInOut(on("rope") / 0.4);
     const spin = quatAxisAngle([0, 1, 0], side * TURNED * turned);
     // The tail twists with the carabiner, all the way up to the hitch.
@@ -78,7 +82,7 @@ export function slungHorn(): Stop {
       ropeIn: null,
       ropeOut: null,
     };
-    if (on("fetch") <= 0) return fromUnder(m, UNDER, COMES_UP, progress);
+    if (on("fetch") <= 0) return fromUnder(m, vScale(below, short));
     if (on("rope") <= 0) {
       const { strand, gate } = hookOver("offset-d", on("hook"));
       const off = vAdd(bring(hip, body.pose.position, on("fetch")), body.turn(vSub(carabinerBar("offset-d", "narrow").centre, strand)));

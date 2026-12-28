@@ -5,10 +5,11 @@ import { easeInOut, lerp, quatAxisAngle, quatFromBasis, quatRotate, smoothstep, 
 import { sewnOverlap } from "@/lib/gear/sling";
 import { grip } from "@/lib/gear/timeline";
 import { swingTowards } from "@/lib/gear/ridgeRope";
+import { through } from "@/lib/gear/slingOver";
 import type { GripPoint, Pose, Vec3 } from "@/lib/gear/types";
 import { captureBoulder, getRidge } from "@/lib/scene/placements";
 import { frameAt, type ItemState, type Moment, type Stop } from "../model";
-import { along, bring, falling, finished, fromUnder, hipOf, movedGrips, onTheRope, phasesOf, throughPulley, turningTo } from "./common";
+import { along, bring, comingUp, falling, finished, fromUnder, hipOf, movedGrips, onTheRope, phasesOf, throughPulley, turningTo, under } from "./common";
 import { asDrawn } from "./drawn";
 import { eyeAt, slinger } from "./eyes";
 import { lattice } from "./palms";
@@ -17,7 +18,7 @@ import { lattice } from "./palms";
 const crest = lattice((x, z) => getRidge().heightAt(x, z), 0.01);
 
 const { at: phases, table } = phasesOf<Exclude<CinchPulleyPhase, "open" | "rope" | "close"> | "fetch">([
-  ["pass", 19.95], ["girth", 1.1], ["cinch", 1.1], ["fetch", 5.2], ["clip", 3.8], ["lock", 1.1], ["release", 2.6], ["draw", 3.3], ["run", 4],
+  ["pass", 20.5], ["girth", 1.1], ["cinch", 1.1], ["fetch", 4.65], ["clip", 3.8], ["lock", 1.1], ["release", 2.6], ["draw", 3.3], ["run", 4],
 ]);
 
 /** Where the hand pulls on the second's strand, from where it leaves the wheel, to see that it holds, metres. */
@@ -29,8 +30,10 @@ const TAKEN = 0.36, LET = 0.2;
 /** Points of the pulley's rope before the wheel, and the second's strand put in their place: spacing, metres, and how flat it falls away below the hand. */
 const BEFORE = 40, STEPS = Array.from({ length: 80 }, () => 0.01), FALLS = { bend: 0.035, heavy: 0.3 };
 
-/** The sling comes up into the picture in both fists: from how far under where they lift it, metres, and over how much of the stop. */
-const UNDER: Vec3 = [0, -0.4, 0], COMES_UP = 0.09;
+/** The sling comes up into the picture in both fists: from how far out of it, metres, and over how much of the pass. */
+const UNDER = { down: 0.1, back: 0.09 }, COMES_UP = 0.05;
+/** The right palm goes round the block on its way up, which takes it longer: how far ahead of an even pace the pass is, so that no part of it is quicker than the rest. */
+const AHEAD = through([[0, 0], [0.05, 0.002], [0.1, 0.003], [0.15, 0.004], [0.2, 0.002], [0.25, -0.003], [0.3, -0.004], [0.35, -0.002], [0.4, 0], [0.5, 0.003], [0.6, 0.006], [0.65, 0.009], [0.69, 0.01], [0.74, 0.007], [0.8, 0.004], [0.85, 0], [0.9, 0], [0.95, -0.002], [1, 0]]);
 
 /** Rope drawn by the rig either side of the pulley, metres. */
 const SECOND = 0.7, LEADER = 0.34;
@@ -45,7 +48,7 @@ export function ridgeCapture(): Stop {
   const { shape: plain, position, turn, line } = captureBoulder();
   const rock = frameAt(position, quatAxisAngle([0, 1, 0], turn)), shape = asDrawn("ridge-horn-0", plain, rock);
   const { eye, yaw } = eyeAt("simul-ridge");
-  const hip = hipOf(eye, yaw);
+  const hip = hipOf(eye, yaw), below = under(yaw, UNDER);
   const sewnOf = ({ sling, slingAcross, sewn }: { sling: readonly Vec3[]; slingAcross: readonly Vec3[]; sewn: number }) => sewnOverlap(sling, slingAcross, sewn);
   const [a, b] = sewnOf(cinchPulleyPlacement(1, { boulder: shape, line }).state.sling).rows[0];
   const level = (v: Vec3) => vNorm([v[0], 0, v[2]]);
@@ -69,7 +72,8 @@ export function ridgeCapture(): Stop {
     return onHarness;
   };
   const at = (progress: number): Moment => {
-    const on = phases(progress);
+    const run = phases(progress), { short, over } = comingUp(run("pass"), COMES_UP);
+    const on: typeof run = (name) => (name === "pass" ? over + AHEAD(over) : run(name));
     // It hangs limp but for the hand that pulls on the second's strand, to see that it holds, and lets it back down.
     const pull = lerp(lerp(TAKEN * easeInOut(on("release")), 1, easeInOut(on("draw") / 0.35)), LET, easeInOut((on("draw") - 0.6) / 0.4)) * (1 - easeInOut(on("run") / 0.3));
     const f = cinchPulleyPlacement(along(CINCH_PULLEY_PHASES, onTheRope(on, on("cinch") >= 1)), { boulder: shape, line, tug: { way: tugged, by: pull }, fitted: true, ground, climber });
@@ -86,7 +90,7 @@ export function ridgeCapture(): Stop {
       ropeIn: null,
       ropeOut: null,
     };
-    if (!pulley || on("fetch") <= 0) return fromUnder({ ...m, ...harness() }, UNDER, COMES_UP, progress);
+    if (!pulley || on("fetch") <= 0) return fromUnder({ ...m, ...harness() }, vScale(below, short));
     // The pulley is on the rope already: it comes up from the harness by its own locker.
     const body = rock.place(pulley.pulley), locker = rock.place(pulley.carabiner);
     const off = bring(hip, body.position, on("fetch"));
