@@ -228,9 +228,16 @@ function carrying(a: Held, b: Held, t: number, at: Held): RigidPose | null {
   return { position: inHand.position.applyQuaternion(at.quaternion).add(at.position), quaternion: at.quaternion.clone().multiply(inHand.quaternion) };
 }
 
+/** From hold to hold at one speed, picked up and lost over this share of the way: an eased hand flits through the middle. */
+const PICKS_UP = 0.3;
+function evenly(t: number): number {
+  const x = Math.min(t, 1 - t), y = (x < PICKS_UP ? (x * x) / (2 * PICKS_UP) : x - PICKS_UP / 2) / (1 - PICKS_UP);
+  return t < 0.5 ? y : 1 - y;
+}
+
 /** Over from one grip to another, swinging out by `out`. */
 function between(a: Held, b: Held, t: number, out: Vector3, open: number): Held {
-  const u = easeInOut(t);
+  const u = evenly(t);
   const position = a.position.clone().lerp(b.position, u).addScaledVector(out, Math.sin(Math.PI * u));
   const quaternion = a.quaternion.clone().slerp(b.quaternion, u);
   const reach = blendPoses(a.pose, getPose("reach"), open * ease(t, 0, 0.35));

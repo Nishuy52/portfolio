@@ -14,7 +14,7 @@ import { FACE_V, WALL_BREAK, WALL_TOP, onStage } from "@/lib/scene/face";
 import { type Journey, itemPlacementAt, journeyAt, lensOf, scheduleOf, standOf, turnFor } from "@/lib/scene/journey";
 import { clamp } from "@/lib/scene/math";
 import { rockAt } from "@/lib/scene/massif";
-import { wallFeatures } from "@/lib/scene/placements";
+import { WALL_SITES, wallFeatures } from "@/lib/scene/placements";
 import { walkPage } from "@/lib/scene/testPage";
 import type { StopId } from "@/lib/rigs/contract";
 import { SWING, toolOnHold } from "../climb";
@@ -275,6 +275,10 @@ const BESIDE_CRACK = 0.14;
 /** A palm on the rock beside a bolt is this far from it and from what hangs in
  *  it to the side, thumb and all, or this far over it. */
 const BESIDE_BOLT = { across: 0.24, over: 0.2, hangs: 0.7 } as const;
+/** No tool is in beside the place for an ice screw, nor in the way of the crank, nor over it, where its shaft would hang before it: metres. */
+const BY_SCREW = { across: 0.24, under: 0.34, over: 0.7 } as const;
+const SCREWS = Object.values(WALL_SITES).filter((q) => (q.suits as readonly string[]).includes("ice-screw")).map(({ u, v }) => V(...onStage([u, v, 0])));
+const byScrew = ({ position: { x, y } }: Hold) => SCREWS.some((q) => Math.abs(x - q.x) < BY_SCREW.across && y > q.y - BY_SCREW.under && y < q.y + BY_SCREW.over);
 /** The hands that go to the gear at a stop on the ice pitches. */
 const LEAVES: Partial<Record<StopId, readonly Side[]>> = { "p4-protection": ["right"], "p4-protection-2": ["right"], "p5-protection": ["right"] };
 /** The quickest a hand goes from hold to hold, beside the climber: metres for a pixel of the page. */
@@ -500,7 +504,7 @@ export function planHands(): Omit<HandsPlan, "empty" | "round"> {
     const relief = (next === null ? leaves.find((x) => x.side !== side && x.from > end - 0.01 && x.from < end + 1.2)?.to : undefined) ?? others;
     const taken = away.kind === "ready" ? null : away.position;
     const able = toolHolds(side, V(...j.eye))
-      .filter((h) => !taken || h.position.distanceTo(taken) > 0.2)
+      .filter((h) => (!taken || h.position.distanceTo(taken) > 0.2) && !byScrew(h))
       .map((h) => ({ h, end: lasts(side, h, end, next ?? end + LONGEST) }))
       .filter((x) => x.end - end > 0.2 || (next !== null && x.end >= next - 0.01))
       .map((x) => {

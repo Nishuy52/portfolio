@@ -95,7 +95,7 @@ export const WALL_SITES = {
   "simul-glacier": { kind: "progress-capture", suits: ["bolt", "progress-capture"], ...BOLT_AT["simul-glacier"], eyeV: 16.95 },
   "p4-protection": { kind: "protection", suits: ["tricam"], u: 0, v: 21.35, eyeV: 21.4 },
   "p4-protection-2": { kind: "protection", suits: ["ice-screw"], u: 0.18, v: 23.42, eyeV: 23.87, beside: 0.02 },
-  "p5-protection": { kind: "protection", suits: ["ice-screw"], u: 0.15, v: 26.45, eyeV: 26.9 },
+  "p5-protection": { kind: "protection", suits: ["ice-screw"], u: 0.15, v: 26.45, eyeV: 26.87, back: 0.16 },
 } as const satisfies Record<string, Omit<WallSite, "id">>;
 export type WallSiteId = keyof typeof WALL_SITES;
 export const wallSite = (id: WallSiteId): Omit<WallSite, "id"> => WALL_SITES[id];
