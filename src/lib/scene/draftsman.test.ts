@@ -62,6 +62,12 @@ describe("draftsman", () => {
     e.prepare({ kind: "chunk", ask });
     e.prepare(laterJobs(DETAIL.full)[0]);
     expect(hired.map(([r]) => !!r.file)).toEqual([false, true]);
+
+    // Nor when as many draw as may.
+    e.prepare({ kind: "chunk", ask: { ...ask, chunk: 7 } });
+    e.prepare({ kind: "chunk", ask: { ...ask, chunk: 8 } });
+    e.prepare(laterJobs(DETAIL.full)[1]);
+    expect(hired.filter((got) => got.some((r) => r.file) && got.some((r) => !r.file))).toEqual([]);
     vi.unstubAllEnvs();
   });
 

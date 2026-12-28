@@ -30,7 +30,7 @@ function startWorker(): Worker | null {
   }
 }
 
-/** At most: one is kept free for what is downloaded, the others draw. */
+/** That draw at one time, at most. One more is there for what is downloaded. */
 const MOST_WORKERS = 3;
 const workersFor = (cores: number) => Math.max(1, Math.min(MOST_WORKERS, cores - 1));
 
@@ -89,6 +89,7 @@ export function createDraftsman(start: () => Worker | null = startWorker, most =
    *  way to it: that would have to wait. */
   const deal = () => {
     while (queue.length) {
+      if (hands.filter(isDrawing).length >= most) return;
       const hand = hands.find(({ asked }) => !asked.size) ?? (hands.length < most ? hire() : null);
       if (hand) put(hand, queue.shift()!);
       else if (hands.length) return;
@@ -96,7 +97,7 @@ export function createDraftsman(start: () => Worker | null = startWorker, most =
     }
   };
   const give = (request: DrawRequest) => {
-    const free = request.file && (hands.find((h) => !isDrawing(h)) ?? (hands.length < most ? hire() : null) ?? hands[0]);
+    const free = request.file && (hands.find((h) => !isDrawing(h)) ?? (hands.length <= most ? hire() : null) ?? hands[0]);
     if (free) return put(free, request);
     queue.push(request);
     deal();

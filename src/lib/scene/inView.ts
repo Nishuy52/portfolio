@@ -69,12 +69,15 @@ export function shows(j: Readonly<Journey>, has: (name: string) => boolean): (pa
 
 /** Nothing is missing but what the picture can do without for a moment. */
 const CAN_WAIT: readonly GroundSet[] = ["aiguille", "ice-dagger", "serac", "ridge-far"];
-export function isCovered(j: Readonly<Journey>, parts: readonly Part[], has: (name: string) => boolean): boolean {
-  if (j.firstPerson <= 0) return true;
+export const isCovered = (j: Readonly<Journey>, parts: readonly Part[], has: (name: string) => boolean): boolean => !parts.some(lacks(j, has));
+
+/** Which parts the picture cannot do without there, and has not got. */
+export function lacks(j: Readonly<Journey>, has: (name: string) => boolean): (part: Part) => boolean {
+  if (j.firstPerson <= 0) return () => false;
   const shown = shows(j, has);
-  return parts.every((part) => {
-    if (!shown(part) || has(partName(part))) return true;
+  return (part) => {
+    if (!shown(part) || has(partName(part))) return false;
     // Either piece of the wall will do.
-    return "set" in part ? CAN_WAIT.includes(part.set) : has(partName({ ...part, far: !part.far }));
-  });
+    return "set" in part ? !CAN_WAIT.includes(part.set) : !has(partName({ ...part, far: !part.far }));
+  };
 }

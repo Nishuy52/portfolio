@@ -8,7 +8,7 @@ import type { Draftsman } from "@/lib/scene/draftsman";
 import { wallRise, wallSetback } from "@/lib/scene/face";
 import { drawRopeTeam } from "@/lib/scene/landmarks";
 import { snowHeightAt } from "@/lib/scene/glacier";
-import { groundInView, shows } from "@/lib/scene/inView";
+import { groundInView, lacks, shows } from "@/lib/scene/inView";
 import { type Job, PARTS, type Part, fileOf, jobOf, laterJobs, middleOfChunk, nameOf, openingJobs, partName } from "@/lib/scene/jobs";
 import type { Journey } from "@/lib/scene/journey";
 import { getRidge } from "@/lib/scene/placements";
@@ -190,14 +190,20 @@ export function FirstPersonGround({
         busy = false;
       };
     };
+    /** What keeps the picture from being shown: after a jump, all of what is
+     *  there. The wide mountain stands in meanwhile, so none of it waits for
+     *  another, nor for what only makes the picture finer. */
+    const lacking = () => left.filter(lacks(want.current(), (name) => parts.has(name)));
     // What is missing does not wait for what is drawn ahead.
     const [drawMissing, drawAhead] = [inTurn(() => missing()[0]), inTurn(ahead)];
     resume.current = () => {
       if (!left.length) return;
       // All of it is asked for at once, the downloads first.
-      const jobs = missing().map((part) => jobOf(part, detail));
+      const urgent = lacking();
+      const jobs = [...new Set([...urgent, ...missing()])].map((part) => jobOf(part, detail));
       for (const job of jobs) if (fileOf(job)) draftsman.prepare(job);
       for (const job of jobs) if (!fileOf(job)) draftsman.prepare(job);
+      for (const part of urgent) void put(part);
       void drawMissing();
       void drawAhead();
     };
