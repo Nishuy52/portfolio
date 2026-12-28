@@ -96,15 +96,15 @@ The Vermont semester (AY26/27 Semester 2) is added only once it begins.
 sketch: a pale wash under pen strokes. Everything is generated from fixed seeds; the peak
 is not a real mountain. The logic is in `lib/scene/` and has no React in it.
 
-**Views.** The switch in the header (`viewMode.ts`, `viewStore.ts`) picks *First person*
-or *Progression*; it is kept in localStorage and restored before first paint as
+**Views.** The switch in the header (`viewMode.ts`, `viewStore.ts`) turns *POV* on (first person)
+or off (the wide mountain); it is kept in localStorage and restored before first paint as
 `<html data-journey>`:
 
 | `data-journey` | when | page and camera |
 |---|---|---|
 | `walk` | first person, capable desktop (the default there) | cards spaced out along the route; the camera follows scroll |
 | `steps` | first person chosen on a phone, tablet or slow device | cards scroll normally; one still view per section |
-| `wide` | Progression (the default everywhere else) | the whole mountain, the climber moving up it |
+| `wide` | POV off (the default everywhere else) | the whole mountain, the climber moving up it |
 
 **Ground.** In "stage" metres: x right, y up, -z into the mountain.
 
@@ -176,7 +176,7 @@ against the drawn triangles: never through anything, never too close, no jumps.
 `page.module.css`.
 
 **Modes** (`sceneMode.ts`): full on desktop (DPR <= 1.5); lite on touch, < 768px or low-power
-devices (coarser, DPR <= 1.25). Under reduced motion Progression stands still and the steps
+devices (coarser, DPR <= 1.25). Under reduced motion the wide mountain stands still and the steps
 are cuts. Without WebGL, or after a renderer error, a CSS gradient. `drawing.worker.ts` does
 the geometry (`draftsman.ts` falls back to idle time on the main thread). A lost context may
 come back once within 3 s (`contextLoss.ts`), then the gradient. Rendering is on demand, stops

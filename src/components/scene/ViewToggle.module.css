@@ -21,6 +21,10 @@
 .option {
   position: relative;
   display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-height: 2.75rem;
+  padding-left: var(--space-3);
   cursor: pointer;
 }
 
@@ -35,30 +39,100 @@
   cursor: pointer;
 }
 
-.face {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 100%;
-  min-height: 2.75rem;
-  padding: 0 var(--space-3);
-  border-radius: 1.4rem;
-  white-space: nowrap;
-}
-
-.option:hover .face {
+.option:hover .name {
   color: var(--accent);
 }
 
-/* surface-on-accent: covered by the button contrast test */
-.input:checked + .face {
-  background: var(--accent);
-  color: var(--surface);
+.track {
+  position: relative;
+  width: 2.3rem;
+  height: 1.3rem;
+  border: 1.5px solid var(--text-muted);
+  border-radius: 1rem;
 }
 
-.input:focus-visible + .face {
+.track::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 0.2rem;
+  width: 0.8rem;
+  height: 0.8rem;
+  border-radius: 50%;
+  background: var(--text-muted);
+  translate: 0 -50%;
+}
+
+.input:checked ~ .track {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+
+.input:checked ~ .track::after {
+  left: calc(100% - 1rem);
+  background: var(--surface);
+}
+
+.input:focus-visible ~ .track,
+.info:focus-visible {
   outline: 2px solid var(--text);
   outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .track::after {
+    transition: left 0.15s ease-out;
+  }
+}
+
+.about {
+  position: relative;
+  display: flex;
+}
+
+.info {
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--text-muted);
+  cursor: help;
+}
+
+.info:hover {
+  color: var(--accent);
+}
+
+/* Its top edge touches the button, so the pointer never leaves both. */
+.tip {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  width: min(17rem, 100vw - 2 * var(--space-4));
+  margin-top: 3px;
+  padding: var(--space-3);
+  border: 1px solid color-mix(in srgb, var(--text-muted) 55%, transparent);
+  border-radius: 0.6rem;
+  background: var(--surface);
+  color: var(--text);
+  line-height: 1.5;
+  letter-spacing: 0;
+  visibility: hidden;
+}
+
+.tip::before {
+  content: "";
+  position: absolute;
+  inset: -6px 0 auto;
+  height: 6px;
+}
+
+.tip[data-open] {
+  visibility: visible;
 }
 
 @media (max-width: 1160px) {
@@ -71,18 +145,21 @@
 @media (max-width: 40rem) {
   .toggle {
     right: var(--space-3);
-    left: var(--space-3);
-  }
-
-  .option {
-    flex: 1;
   }
 }
 
 @media (forced-colors: active) {
-  .input:checked + .face {
+  .track::after {
+    forced-color-adjust: none;
+    background: ButtonText;
+  }
+
+  .input:checked ~ .track {
     forced-color-adjust: none;
     background: Highlight;
-    color: HighlightText;
+  }
+
+  .input:checked ~ .track::after {
+    background: HighlightText;
   }
 }
