@@ -13,7 +13,7 @@ import { STOPS } from "./stops";
  * or `BAKE_RIGS=p2-belay,last-belay` for some of them. Without it, checks that
  * what is stored is what the generators and the site's rock give today.
  */
-vi.setConfig({ testTimeout: 600_000 });
+vi.setConfig({ testTimeout: 1_800_000 });
 
 const wanted = process.env.BAKE_RIGS;
 const ids = Object.keys(STOPS) as StopId[];

@@ -10,7 +10,7 @@
  */
 
 import { Quaternion, Vector3 } from "three";
-import { FACE_V, WALL_BREAK, onStage } from "@/lib/scene/face";
+import { FACE_V, WALL_BREAK, WALL_TOP, onStage } from "@/lib/scene/face";
 import { type Journey, itemPlacementAt, journeyAt, lensOf, scheduleOf, standOf, turnFor } from "@/lib/scene/journey";
 import { clamp } from "@/lib/scene/math";
 import { rockAt } from "@/lib/scene/massif";
@@ -244,7 +244,7 @@ function toolHolds(side: Side, eye: Vector3): Hold[] {
 
 const MOVE = { long: 0.6, short: 0.06 } as const;
 /** A hand from hold to hold, pixels of the page: no fewer than it needs to go at an arm's pace. */
-const MOVE_PX = 42;
+const MOVE_PX = 64;
 /** A tool from hold to hold, pixels of the page: long enough to be seen. */
 const SWING_PX = { long: 148 } as const;
 /** ... at the least, and the way up between one swing and the next, metres. */
@@ -502,7 +502,7 @@ export function planHands(): Omit<HandsPlan, "empty" | "round"> {
     const able = toolHolds(side, V(...j.eye))
       .filter((h) => !taken || h.position.distanceTo(taken) > 0.2)
       .map((h) => ({ h, end: lasts(side, h, end, next ?? end + LONGEST) }))
-      .filter((x) => x.end - end > 0.2)
+      .filter((x) => x.end - end > 0.2 || (next !== null && x.end >= next - 0.01))
       .map((x) => {
         const { h } = x, serves = x.end - end, short = need === null ? 0 : need - x.end;
         const alone = need === null && relief !== null ? Math.max(0, relief - x.end) : 0;
@@ -671,7 +671,7 @@ export function planHands(): Omit<HandsPlan, "empty" | "round"> {
   const cards = turned.filter(([a]) => a > first[1]);
   pieces.forEach(([, from], i) => {
     // The last one is in while the right still holds.
-    const to = pieces[i + 1]?.[0] ?? Math.min(upperRoute(49.9), plan.right[plan.right.length - 1].to), last: Side = pieces[i + 1] ? "right" : "left";
+    const to = pieces[i + 1]?.[0] ?? Math.min(upperRoute(WALL_TOP + 0.2), plan.right[plan.right.length - 1].to), last: Side = pieces[i + 1] ? "right" : "left";
     const card = cards.find(([a]) => a > from - 0.1 && a < to);
     for (const [a, b] of card ? [[from, card[0]], [card[1], to]] : [[from, to]]) {
       const count = Math.min(4, Math.floor((pxAt(b) - pxAt(a)) / SHORTEST_PX), Math.ceil((b - a) / RISE));
