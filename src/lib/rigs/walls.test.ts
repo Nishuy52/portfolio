@@ -5,7 +5,7 @@ import { bowOf, checkRigs, inRock, stopOf } from "./checks";
 import type { StopId } from "./contract";
 import { PIECES } from "./stops/protection";
 
-const DRAWS = ["p1-protection", "p1-protection-2", "p2-protection", "p3-protection", "p3-protection-2", "p4-protection", "p4-protection-2", "p5-protection", "p5-protection-2", "p5-protection-3"] as const satisfies readonly StopId[];
+const DRAWS = ["p1-protection", "p1-protection-2", "p2-protection", "p3-protection", "p3-protection-2", "p4-protection", "p4-protection-2", "p5-protection"] as const satisfies readonly StopId[];
 checkRigs([...DRAWS, "simul-glacier"]);
 
 it.each(DRAWS)("fits its placement at %s, and is pulled the way it is set for", (id) => {

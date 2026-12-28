@@ -45,7 +45,7 @@ describe.each([800, 900, 1150, 2000])("the walk, in a window %i px high", (vh) =
     const order = [
       ...s.flyIn, ...at("p1-protection"), ...at("p1-protection-2"), ...at("p2-protection"), ...card(p1), ...at("p2-belay"), ...card(p2), ...at("p3-protection"), ...at("p3-protection-2"), ...card(p3),
       ...at("simul-glacier"), ...s.topOuts[0], ...s.items.flat(), s.atScramble, s.midScramble, s.atUpperWall, ...at("p4-protection"), ...at("p4-protection-2"),
-      ...card(p4), ...at("p5-protection"), ...at("p5-protection-2"), ...card(p5), ...at("p5-protection-3"), ...s.topOuts[1], s.turned, ...at("simul-ridge"), ...s.leads.flat(), ...at("last-belay"), ...s.lookUp, ...s.pullOut,
+      ...card(p4), ...at("p5-protection"), ...card(p5), ...s.topOuts[1], s.turned, ...at("simul-ridge"), ...s.leads.flat(), ...at("last-belay"), ...s.lookUp, ...s.pullOut,
     ];
     for (let i = 1; i < order.length; i++) expect(order[i], `step ${i}`).toBeGreaterThanOrEqual(order[i - 1]);
     expect(order[order.length - 1]).toBeLessThan(1);

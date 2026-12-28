@@ -232,7 +232,7 @@ function faceCover(x: number, h: number, [, y]: Vec3, n: Vec3): Vec3 {
   // The wind keeps it bare under the crest, as the ridge is.
   const windy = smoothstep(9, 4, skylineAt(x).y - y);
   const edge = 8.5 + 3.5 * n1(y * 0.21, 3.7) + 1.5 * n1(y * 0.7, 1.1);
-  const low = WALL_TOP - 8 + 2.6 * n1(x * 0.35, 6.6) + 1.4 * n1(x * 0.9, 2.2) + 0.35 * Math.abs(x);
+  const low = WALL_BREAK.rise + 25 + 2.6 * n1(x * 0.35, 6.6) + 1.4 * n1(x * 0.9, 2.2) + 0.35 * Math.abs(x);
   const ice = smoothstep(edge + 0.8, edge - 0.8, Math.abs(x + 1)) * smoothstep(low - 0.7, low + 0.7, y) * smoothstep(WALL_TOP + 0.6, WALL_TOP - 0.4, y);
   return [lerp(clamp(snow - 1.3 * windy, -1, 1), -0.8, ice), ice, 0];
 }

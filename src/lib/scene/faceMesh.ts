@@ -895,6 +895,6 @@ function drawInk(face: Face, from: number, to: number, detail: FaceDetail): Stro
 
 export function buildFaceChunk(face: Face, chunk: number, detail: FaceDetail): FaceChunk {
   const from = FACE_V.from + chunk * CHUNK_HEIGHT;
-  const to = from < WALL_BREAK.v ? Math.min(TOP_OUT, from + CHUNK_HEIGHT) : from + CHUNK_HEIGHT;
+  const to = from < WALL_BREAK.v ? Math.min(TOP_OUT, from + CHUNK_HEIGHT) : Math.min(FACE_V.to, from + CHUNK_HEIGHT);
   return { surface: toSurface(buildMesh(face, from, to, detail)), strokes: drawInk(face, from, to, detail) };
 }

@@ -99,22 +99,25 @@ const PIECE_CARD = { ...CARD, work: -0.47, done: 0.03, out: 0.05, read: 0.4 } as
 /** An ice screw takes longer to go in. */
 const SCREW = 0.67;
 const SCREW_CARD = { ...PIECE_CARD, work: PIECE_CARD.done - SCREW } as const;
+/** Where the card is on the side of the hand that turns the screw in, it
+ *  comes once the screw holds. */
+const AFTER_SCREW_CARD = { ...CARD, work: -0.92, done: SCREW - 0.92, out: -0.24, read: 0.1 } as const;
 /** At the anchor the view turns out as the second is belayed. */
 const BELAY_CARD = { ...CARD, work: -1.9, done: -0.4, out: -0.38, read: -0.04 } as const;
-/** The stop each card is read at, the one after it, and how much of the way
+/** The stop each card is read at, the one after it (or the top), and how much of the way
  *  there is behind as the card is read, left, and gone. */
-const READ_AT: Record<CardSegment, { stop: WallSiteId; next: WallSiteId; on: readonly [read: number, leave: number, back: number] }> = {
+const READ_AT: Record<CardSegment, { stop: WallSiteId; next: WallSiteId | null; on: readonly [read: number, leave: number, back: number] }> = {
   p1: { stop: "p2-protection", next: "p2-belay", on: [0.16, 0.24, 0.6] },
   p2: { stop: "p2-belay", next: "p3-protection", on: [0.16, 0.24, 0.6] },
   p3: { stop: "p3-protection-2", next: "simul-glacier", on: [0.16, 0.24, 0.6] },
   // Up to the ice dagger, which is level with the reader.
-  p4: { stop: "p4-protection-2", next: "p5-protection", on: [0.5, 0.56, 0.75] },
-  p5: { stop: "p5-protection-2", next: "p5-protection-3", on: [0.16, 0.24, 0.6] },
+  p4: { stop: "p4-protection-2", next: "p5-protection", on: [0.42, 0.49, 0.72] },
+  p5: { stop: "p5-protection", next: null, on: [0.16, 0.24, 0.6] },
 };
 /** Which way each card is: the looks alternate (SPEC §16a). The page puts
  *  the card on the same side (page.tsx). */
 export const CARD_SIDE = { p1: "left", p2: "right", p3: "left", p4: "right", p5: "left" } as const satisfies Record<CardSegment, "left" | "right">;
-const stopOf = (id: CardSegment) => (READ_AT[id].stop === "p2-belay" ? BELAY_CARD : id === "p4" || id === "p5" ? SCREW_CARD : PIECE_CARD);
+const stopOf = (id: CardSegment) => (READ_AT[id].stop === "p2-belay" ? BELAY_CARD : id === "p4" ? AFTER_SCREW_CARD : id === "p5" ? SCREW_CARD : PIECE_CARD);
 const CARD_SEGMENTS = ["p1", "p2", "p3", "p4", "p5"] as const;
 type CardSegment = (typeof CARD_SEGMENTS)[number];
 
@@ -218,13 +221,12 @@ export function scheduleOf(layout: RouteLayout): Schedule {
   place("simul-glacier", b0, b1);
 
   const [atScramble, midScramble, atUpperWall] = upTo(items[items.length - 1][1], "p4", ["p4-protection"], [0.3, 0.28, 0.3, 0.22, PIECE, CLIMB]);
-  upTo(cards.p4.back, "p5", ["p5-protection"], [0.3, SCREW, CLIMB]);
+  upTo(cards.p4.back, "p5", [], [0.3]);
 
   const leads = holds(layout.leads, (i) => (isStop(i) ? (i ? RIDGE_STOPS.piece : RIDGE_STOPS.sling) : null));
   // The capture goes on while the heading of the section is on screen.
   const heading = clamp(layout.cards["on-lead"].top + 0.02 * sc, lerp(cards.p5.back, leads[0][0], 0.45), lerp(cards.p5.back, leads[0][0], 0.8));
-  const [i0, i1, s0, s1, turned, c0] = steps(cards.p5.back, heading, 0.3, SCREW, 0.35, 0.55, 0.3, 0.07, RIDGE_STOPS.capture - 0.34);
-  place("p5-protection-3", i0, i1);
+  const [s0, s1, turned, c0] = steps(cards.p5.back, heading, 0.35, 0.55, 0.3, 0.07, RIDGE_STOPS.capture - 0.34);
   place("simul-ridge", c0, Math.max(c0, Math.min(heading + 0.34 * sc, lerp(heading, leads[0][0], 0.6))));
   for (const { id, card } of ridgePlan(leads.length).sites) place(id, ...leads[card!.index]);
 
@@ -267,6 +269,8 @@ const PITCH = { wall: 5 * DEG, out: -12 * DEG, sunrise: -5 * DEG, lip: -20 * DEG
  *  the flake. */
 const SUMMIT_TURN = 3 * DEG - Math.atan2(SUMMIT.x, SUMMIT.s - BELAY_AT);
 const RIDGE_EYE = CLIMBER_EYE;
+/** Height of the eye as the climber sets about the top of the upper wall. */
+const EYE_AT_TOP = WALL_TOP - 0.4;
 
 /** Height of the eye on the glacier and the scramble, and how much further
  *  up the climber looks as it steepens. By distance from the lip. */
@@ -289,7 +293,7 @@ function plan(layout: RouteLayout) {
    *  comes back. */
   const reading = (id: CardSegment): Knot[] => {
     const { stop, next, on } = READ_AT[id];
-    const [a, b] = [stop, next].map((q) => onStage([0, WALL_SITES[q].eyeV, 0])[1]);
+    const [a, b] = [stop, next].map((q) => (q ? onStage([0, WALL_SITES[q].eyeV, 0])[1] : EYE_AT_TOP));
     const w = c[id];
     return [w.read, w.leave, w.back].map((p, i) => [p, lerp(a, b, on[i])]);
   };
@@ -336,7 +340,7 @@ function plan(layout: RouteLayout) {
     [lip1[1], snowEye(-start)],
     [s.atUpperWall, snowEye(-far - UPPER_STANCE)],
     ...upper(rise, reading),
-    [lip2[0], WALL_TOP - 1.7],
+    [lip2[0], EYE_AT_TOP],
     [mid(lip2), WALL_TOP + 1.05],
     [lip2[1], gained[1]],
   ]);

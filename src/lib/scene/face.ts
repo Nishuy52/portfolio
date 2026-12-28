@@ -24,7 +24,7 @@ export const FACE_SEED = 7331;
 /** The wall spans u in [-FACE_HALF_WIDTH, FACE_HALF_WIDTH]. */
 export const FACE_HALF_WIDTH = 10;
 /** v range of the generated wall; the ground at the foot is v = 0. */
-export const FACE_V = { from: -2, to: 33 } as const;
+export const FACE_V = { from: -2, to: 27.9 } as const;
 /** The wall is climbed in two parts (SPEC §16). Below `v` it stands at
  *  z = 0; there it tops out onto the glacier. The upper part stands `setback`
  *  metres further on and `rise` metres higher, at the head of the slope that
@@ -58,7 +58,7 @@ export const FACE_PITCHES = [
   { pitch: 2, terrain: "rock", from: 5.6, to: 11.2 },
   { pitch: 3, terrain: "mixed", from: 11.2, to: 17.2 },
   { pitch: 4, terrain: "mixed", from: 19, to: 25.2 },
-  { pitch: 5, terrain: "ice", from: 25.2, to: 32.4 },
+  { pitch: 5, terrain: "ice", from: 25.2, to: 27.3 },
 ] as const satisfies readonly { pitch: number; terrain: FaceTerrain; from: number; to: number }[];
 
 export function faceTerrainAt(v: number): FaceTerrain {
@@ -435,7 +435,7 @@ export function createFace(seed: number = FACE_SEED): Face {
 
   /** Both walls ease back at the top, into broken ground. */
   const brow = (v: number): number => {
-    const past = v < WALL_BREAK.v ? v - 17.3 : v - 32.45;
+    const past = v < WALL_BREAK.v ? v - 17.3 : v - (FACE_V.to - 0.55);
     return past > 0 ? 1.25 * past ** 1.5 : 0;
   };
 
@@ -453,9 +453,9 @@ export function createFace(seed: number = FACE_SEED): Face {
 
   /** Rock that breaks through where the ice ends, at the top of P5. */
   const outcropAt = (u: number, v: number): number => {
-    if (v < 30.6) return 0;
+    if (v < FACE_V.to - 1.4) return 0;
     const ragged = 0.18 * nIce(u * 2.6, v * 2.2);
-    return Math.max(smoothstep(1.15, 0.8, Math.hypot((u - 0.6) / 0.95, (v - 32.3) / 1.05) + ragged), smoothstep(32.5, 32.85, v + ragged));
+    return Math.max(smoothstep(1.15, 0.8, Math.hypot((u - 0.75) / 0.8, (v - FACE_V.to + 0.45) / 0.7) + ragged), smoothstep(FACE_V.to - 0.5, FACE_V.to - 0.15, v + ragged));
   };
 
   const ledgeHeight = (u: number, v: number): number => {
@@ -499,7 +499,7 @@ export function createFace(seed: number = FACE_SEED): Face {
   const iceAmount = (u: number, v: number): number => {
     if (v <= 12.5) return 0;
     const bare = 1 - outcropAt(u, v);
-    const edge = 26.1 + 0.9 * nIce(u * 0.7, 4.2) + 0.35 * nIce(u * 2.3, 9.1);
+    const edge = 25.5 + 0.9 * nIce(u * 0.7, 4.2) + 0.35 * nIce(u * 2.3, 9.1);
     // Smears run down below the edge in streaks.
     const headwall = smoothstep(edge - 0.5, edge + 0.9, v);
     if (headwall >= 1) return bare;

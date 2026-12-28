@@ -15,7 +15,7 @@ import { loadRig, sampleRig } from "./sample";
 vi.setConfig({ testTimeout: 300_000, hookTimeout: 120_000 });
 
 const LOWER = ["p1-protection", "p1-protection-2", "p2-protection", "p2-belay", "p3-protection", "p3-protection-2", "simul-glacier"] as const;
-const UPPER = ["p4-protection", "p4-protection-2", "p5-protection", "p5-protection-2", "p5-protection-3"] as const;
+const UPPER = ["p4-protection", "p4-protection-2", "p5-protection"] as const;
 const RIDGE = ["simul-ridge", "ridge-placement-1", "ridge-placement-2", "last-belay"] as const;
 
 const { layout } = walkPage(900);
@@ -41,7 +41,7 @@ describe("the leader's rope over the route", () => {
   });
 
   it("runs unbroken from the leader through the last three of them, and to the belayer at the foot", () => {
-    for (const [from, to] of [[range("p1-protection").to, range("simul-glacier").from], [range("p4-protection").to, range("p5-protection-3").to], [range("simul-ridge").to, range("last-belay").from]])
+    for (const [from, to] of [[range("p1-protection").to, range("simul-glacier").from], [range("p4-protection").to, range("p5-protection").to], [range("simul-ridge").to, range("last-belay").from]])
       for (let k = 0; k <= 60; k++) {
         const { stops, rigs, runs } = at(from + ((to - from) * k) / 60), through = rigs.slice(0, 3).filter((r) => r.ropeIn && r.ropeOut);
         through.forEach((r, i) => {

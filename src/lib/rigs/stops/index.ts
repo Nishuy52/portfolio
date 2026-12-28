@@ -24,6 +24,4 @@ export const STOPS: Partial<Record<StopId, () => Stop>> = {
   "p4-protection": () => protection("p4-protection"),
   "p4-protection-2": () => protection("p4-protection-2"),
   "p5-protection": () => protection("p5-protection"),
-  "p5-protection-2": () => protection("p5-protection-2"),
-  "p5-protection-3": () => protection("p5-protection-3"),
 };
