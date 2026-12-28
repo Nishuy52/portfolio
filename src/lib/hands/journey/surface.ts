@@ -103,7 +103,7 @@ function groundClearance(x: number, y: number, z: number, hull: boolean): number
     // At its foot it is the wall or the ground, whichever is nearer.
     return y < 39 && z > -WALL_BREAK.setback - 1 ? Math.min(over(groundAt, x, y, z), wall) : wall;
   }
-  if (y <= 45) return over(groundAt, x, y, z);
+  if (y <= WALL_TOP - 4.5) return over(groundAt, x, y, z);
   const clear = over(crestAt, x, y, z);
   if (clear > 0.1) return clear;
   // From above, the whole of a block is rock down to the ground: its waist, where a sling lies, is not.
