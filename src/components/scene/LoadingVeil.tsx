@@ -12,6 +12,7 @@ export function LoadingVeil() {
         <div className={styles.track}>
           <div className={styles.bar} />
         </div>
+        <span className={styles.hint}>Best experienced on a desktop</span>
       </div>
     </div>
   );

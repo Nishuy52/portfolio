@@ -27,7 +27,19 @@
   background: url("./loading-wide.webp") 73.2% 50% / cover no-repeat;
 }
 
+/* Said only to those who are not on one. */
+.hint {
+  display: none;
+  font-size: var(--step--1);
+  letter-spacing: normal;
+  white-space: nowrap;
+}
+
 @media (max-width: 48rem) {
+  .hint {
+    display: block;
+  }
+
   .picture {
     background: url("./loading-tall.webp") 50% 50% / cover no-repeat;
   }
