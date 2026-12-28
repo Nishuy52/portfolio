@@ -4,6 +4,7 @@ import { carabinerBar, carabinerFramePath } from "@/lib/gear/carabiner";
 import { PLATE, plateRope, plateUnder, ropeLocker } from "@/lib/gear/guidePlate";
 import { clamp, easeInOut, lerp, quatAxisAngle, quatFromBasis, quatMul, quatRotate, smoothstep, vAdd, vCross, vDot, vLerp, vNorm, vScale, vSub } from "@/lib/gear/math";
 import { pathLength } from "@/lib/gear/figureEight";
+import { lengths, pointsAt } from "@/lib/gear/taut";
 import { grip } from "@/lib/gear/timeline";
 import type { GripPoint, Vec3 } from "@/lib/gear/types";
 import { frameAt, type ItemSpec, type ItemState, type StrandSpec, type StrandState } from "../model";
@@ -59,6 +60,21 @@ export interface GuideSite {
 const TAKEN = 0.5;
 /** The hand that keeps the bight there while the other clips it has both its strands this far below the lip. */
 const GATHERED = 0.045;
+/** The same line in bends as wide as the rope's own stiffness gives it, still off the rock (`buried`: how deep a point is). It leaves the plate as it did. */
+function eased(line: readonly Vec3[], buried: (p: Vec3) => number): Vec3[] {
+  const n = line.length;
+  let p = pointsAt(line, Array.from({ length: n }, (_, i) => i / (n - 1)));
+  const s = lengths(p);
+  for (let k = 0; k < 40; k++) {
+    if (k % 10 === 5) {
+      const off = p.map((q) => buried(vSub(q, [0, 0, 0.003])));
+      p = p.map((q, i) => [q[0], q[1], q[2] + off.reduce((m, d, j) => (d > m ? Math.max(m, d * (1 - smoothstep(0, 0.07, Math.abs(s[j] - s[i])))) : m), 0)]);
+    }
+    p = p.map((q, i) => (i > 0 && i < n - 1 ? vLerp(q, vLerp(p[i - 1], p[i + 1], 0.5), 0.5 * smoothstep(0.03, 0.1, s[i])) : q));
+  }
+  return p;
+}
+
 export function guidePlate({ bar, out, room, pocket, fetch: FETCH, pulls }: GuideSite) {
   const flat = vNorm([out[0], 0, out[2]]), side = vCross([0, 1, 0], flat);
   const upright = quatFromBasis(side, [0, 1, 0], flat);
@@ -86,18 +102,23 @@ export function guidePlate({ bar, out, room, pocket, fetch: FETCH, pulls }: Guid
     const lip = through[0], top = through[through.length - 1];
     // Down over the brake strand and away to the second.
     const down = Array.from({ length: 12 }, (_, i) => clear(vAdd(top, [0, (-BELOW * (i + 1)) / 12, 0])));
-    const brake = Array.from({ length: 14 }, (_, i) => vAdd(lip, braked(held * (1 - i / 14)))), hand = brake[0];
-    const long = HANGS + taken - pathLength([...brake, lip]);
-    const falls = Array.from({ length: 80 }, (_, i): Vec3 => {
-      const d = long * (1 - i / 80);
-      // The bend is in the rope, and goes down with it.
-      const bow = SET.by * smoothstep(0, 0.25, d) * Math.sin((Math.PI * (long - d)) / SET.over);
+    const hand = vAdd(lip, braked(held)), long = HANGS + taken, below = long - held, HAND = 14, N = HAND + 80;
+    // From the lip to the hand, and plumb from there; the bend is in the rope, and goes down with it.
+    const plumb = Array.from({ length: N + 1 }, (_, i): Vec3 => {
+      if (i < HAND) return vAdd(lip, braked((held * i) / HAND));
+      const d = (below * (i - HAND)) / 80, bow = SET.by * smoothstep(0, 0.25, d) * Math.sin((Math.PI * (below - d)) / SET.over);
       return vAdd(hand, vAdd(vScale(DOWN, d), vAdd(vScale(side, bow), vScale(flat, 0.1 * PLUMB * (1 - Math.exp(-d / PLUMB))))));
     });
-    // Where rock bulges it lies over that in a bow, and hangs plumb from there.
-    const inside = falls.map(buried), each = long / 80;
-    const slack = falls.map((p, i): Vec3 => [p[0], p[1], p[2] + inside.reduce((m, d, j) => (d > 0 ? Math.max(m, j >= i ? d : d * (1 - smoothstep(0, 0.2, (i - j) * each))) : m), 0)]);
-    return { points: [...slack, ...brake, ...through, ...down], brake: hand, load: vAdd(top, [0, -HOLDS, 0]), both: vLerp(vAdd(lip, braked(GATHERED)), vAdd(top, [0, -GATHERED, 0]), 0.5) };
+    // Down to what bulges it goes in a bow, and hangs plumb from there.
+    const inside = plumb.map(buried), way = lengths(plumb);
+    const line = plumb.map((p, i): Vec3 => [p[0], p[1], p[2] + inside.reduce((m, d, j) => (d > 0 && i ? Math.max(m, j <= i ? d : d * (1 - smoothstep(0, Math.min(0.2, way[j]), way[j] - way[i]))) : m), 0)]);
+    const fallen = eased(line, buried);
+    // Going round things takes rope: it ends so much less far down.
+    const whole = pathLength(fallen), share = Math.min(1, long / whole);
+    // The hand is on it, wherever it runs.
+    const [brake] = pointsAt(fallen, [way[HAND] / whole]);
+    const slack = pointsAt(fallen, Array.from({ length: N }, (_, i) => (share * i) / (N - 1))).reverse();
+    return { points: [...slack.slice(0, -1), ...through, ...down], brake, load: vAdd(top, [0, -HOLDS, 0]), both: vLerp(vAdd(lip, braked(GATHERED)), vAdd(top, [0, -GATHERED, 0]), 0.5) };
   };
 
   const into = vScale(flat, -1);

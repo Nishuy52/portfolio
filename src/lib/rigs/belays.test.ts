@@ -66,7 +66,7 @@ describe.each(["p2-belay"] as BelayId[])("slack at %s", (id) => {
   const start = startOf(id, "feed"), times = Array.from({ length: 60 }, (_, i) => start + ((1 - start) * (i + 1)) / 60);
   const ropeAt = (p: number) => stopOf(id).at(p).strands.rope!.points;
   /** Points from its lower end to the second's strand, and to the lip of the plate. */
-  const [ALL, LIP] = [138, 94];
+  const [ALL, LIP] = [137, 93];
 
   it("bends no tighter than a rope does, from its lower end to the lip", () => {
     let worst = Infinity, where = "";
