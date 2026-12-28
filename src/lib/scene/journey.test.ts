@@ -140,10 +140,10 @@ describe.each([800, 900, 1150, 2000])("the walk, in a window %i px high", (vh) =
         if (!pose.wide) expect(metres).toBeLessThanOrEqual(0.26);
         if (pose.wide && metres < 1) expect(pose.climber).toBe(1);
         expect(pose.near).toBeLessThan(Math.max(pose.distance, 0.06));
-        // On the way in the icon goes before it gets big, and the climbers come
-        // once the wall is there.
-        const between = from === s.flyIn[0] && metres > 8.4 && metres < 108;
-        if (pose.wide && !between) expect(figureAlpha(pose) + pose.climber, "someone is there").toBeGreaterThan(0.45);
+        // On the way in the icon goes before it gets big: then their dark
+        // shapes are there, until the climbers are drawn.
+        if (pose.wide) expect(figureAlpha(pose) + Math.max(pose.climber, pose.shade), "someone is there").toBeGreaterThan(0.45);
+        if (from === s.pullOut[0]) expect(pose.shade).toBe(0);
       }
     }
   });

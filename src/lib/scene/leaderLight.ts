@@ -16,6 +16,9 @@ import { type Trail, keyOf } from "./trail";
 export interface LeaderLight {
   /** 0..1. */
   strength: number;
+  /** Of the leader's part of it: from inside, their lamp goes where the reader
+   *  looks (`gazeLampAt`). */
+  leader: number;
   /** Of the belayer's own light, which comes with them. */
   belayer: number;
   /** Where stage (0, 0, 0) is for this light, and world units per metre. */
@@ -36,7 +39,7 @@ const CORE = 0.05;
 /** The icon on foot carries its own lamp until it is this near the wall. */
 const ARRIVING = 0.05;
 const FEET: Vec3 = [LEADER_AT_FOOT[0], LEADER_AT_FOOT[1] - CLIMBER_EYE, LEADER_AT_FOOT[2]];
-const OUT: LeaderLight = { strength: 0, belayer: 0, origin: [0, 0, 0], scale: STAGE_SCALE, core: CORE, coreAlpha: 0, coreSoft: 0 };
+const OUT: LeaderLight = { strength: 0, leader: 1, belayer: 0, origin: [0, 0, 0], scale: STAGE_SCALE, core: CORE, coreAlpha: 0, coreSoft: 0 };
 
 /** CSS pixels per world unit at the climber. */
 export const pxPerUnit = (pose: CameraPose, height: number): number => height / (2 * pose.distance * Math.tan((pose.fov * Math.PI) / 360));
@@ -54,7 +57,7 @@ export function leaderLightAt(j: Readonly<Journey>, pose: CameraPose, trail: Tra
   // For the reader until they have climbed out of it.
   const strength = here * headlampStrength(tod) * smoothstep(3, 1.9, j.eye[1]);
   if (strength <= 0) return OUT;
-  if (!pose.wide) return { strength, belayer: 1, origin: pose.stage, scale: STAGE_SCALE, core: CORE, coreAlpha: 0, coreSoft: 0 };
+  if (!pose.wide) return { strength, leader: 0, belayer: 1, origin: pose.stage, scale: STAGE_SCALE, core: CORE, coreAlpha: 0, coreSoft: 0 };
   const times = iconScale(pose.distance / STAGE_SCALE);
   const scale = STAGE_SCALE * times;
   const icon = j.trail < foot ? iconAt(j, trail, levelRight(pose)) : null;
@@ -62,12 +65,35 @@ export function leaderLightAt(j: Readonly<Journey>, pose: CameraPose, trail: Tra
   const aside = icon ? lampOn(icon, scale).map((v, i) => (v - (LEADER_POOL[i] - FEET[i]) * scale) * smoothstep(foot, foot - ARRIVING * 0.3, j.trail)) : [0, 0, 0];
   return {
     strength,
+    leader: 1,
     belayer: pose.climber,
     origin: feet.map((v, i) => v - FEET[i] * scale + aside[i]) as Vec3,
     scale,
     core: Math.hypot(CORE_PX / (pxPerUnit(pose, height) * scale), CORE),
     coreAlpha: 1 - pose.climber,
     coreSoft: smoothstep(110, 35, pose.distance / STAGE_SCALE),
+  };
+}
+
+/** The lamp on the reader's own helmet: world position, and the way it
+ *  shines, which is the way they look. */
+export interface GazeLamp {
+  strength: number;
+  at: Vec3;
+  to: Vec3;
+}
+/** This far over the eyes, and tilted to light what they look at from this
+ *  far away: the rock in front of them. Metres. */
+const BROW = 0.1;
+const MEETS = 0.6;
+
+export function gazeLampAt(pose: CameraPose, tod: number): GazeLamp {
+  const { position: [x, y, z], target, wide } = pose;
+  const ahead = normalize3([target[0] - x, target[1] - y, target[2] - z]);
+  return {
+    strength: wide ? 0 : headlampStrength(tod),
+    at: [x, y + BROW * STAGE_SCALE, z],
+    to: normalize3([ahead[0] * MEETS, ahead[1] * MEETS - BROW, ahead[2] * MEETS]),
   };
 }
 

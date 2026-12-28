@@ -27,7 +27,9 @@ import {
   Vector4,
   type WebGLRenderer,
 } from "three";
-import type { CameraPose } from "@/lib/scene/journey";
+import { NEAR, OWN_BEAM } from "@/lib/scene/headlamp";
+import { type CameraPose, STAGE_SCALE } from "@/lib/scene/journey";
+import type { GazeLamp } from "@/lib/scene/leaderLight";
 import type { ScenePalette } from "@/lib/scene/scenePalette";
 import type { Surface } from "@/lib/scene/mountain";
 import type { StrokeArrays } from "@/lib/scene/strokes";
@@ -84,6 +86,12 @@ export function createSceneUniforms() {
     uPatchSize: { value: new Vector3() },
     /** Opacity of the climber seen from close by. */
     uClimber: { value: 0 },
+    /** And of their dark shape, before that. */
+    uShade: { value: 0 },
+    /** The lamp on the reader's own helmet: how bright, where, which way. */
+    uGaze: { value: 0 },
+    uGazeAt: { value: new Vector3() },
+    uGazeTo: { value: new Vector3(0, 0, -1) },
     /** Nearer than this the climber is not drawn (the near plane). */
     uCut: { value: 0.02 },
   } satisfies Record<string, IUniform>;
@@ -192,6 +200,12 @@ uniform float uBlush;
 uniform float uLineAlpha;
 uniform vec3 uLamp;
 uniform float uCut;
+uniform float uShade;
+#ifdef LAMP
+uniform float uGaze;
+uniform vec3 uGazeAt;
+uniform vec3 uGazeTo;
+#endif
 varying float vFirstLight;
 uniform float uDpr;
 varying vec3 vLocal;
@@ -232,7 +246,9 @@ void main() {
   // Where the camera is cutting through it, the edge is inked.
   float gone = 1.0 / gl_FragCoord.w;
   cloth = mix(uInk, cloth, smoothstep(uCut * 1.12, uCut * 1.45, gone + wobble * uCut * 0.4));
-  gl_FragColor = vec4(cloth, FADE);
+  // First a dark shape; the drawing comes in on it.
+  if (uShade > 0.0) cloth = mix(uVoid, cloth, FADE);
+  gl_FragColor = vec4(cloth, max(uShade, FADE));
 #else
   vec3 rock = mix(uRockShade, uRockLit, light);
   vec3 snow = mix(uSnowShade, uSnowLit, light);
@@ -277,6 +293,21 @@ void main() {
 #endif
 #endif
   #include <colorspace_fragment>
+#ifdef LAMP
+  // A warm wash where the lamp shines, as lib/scene/headlamp has it; laid on
+  // last, like the light of the others (HeadlampGlow).
+  if (uGaze > 0.0) {
+    vec3 ray = (vWorld - uGazeAt) / STAGE_SCALE;
+    float away = length(ray);
+    ray /= away;
+    float off = dot(ray, uGazeTo);
+    float beam = 0.62 * smoothstep(BEAM_EDGE, BEAM_CORE, off) + 0.5 * smoothstep(BEAM_SPILL, 1.0, off);
+    float lit = beam * (0.25 + 0.75 * clamp(-dot(ray, n), 0.0, 1.0)) * pow(LAMP_NEAR / max(LAMP_NEAR, away), 1.3);
+    lit = clamp(lit, 0.0, 1.0) * (1.0 + wobble * 0.6);
+    float pool = 0.7 * lit + 0.12 * smoothstep(0.26, 0.42, lit) * lit + 0.18 * smoothstep(0.58, 0.8, lit) * lit;
+    gl_FragColor.rgb = mix(gl_FragColor.rgb, linearToOutputTexel(vec4(uLamp, 1.0)).rgb, pool * uGaze * LAMP_MOST);
+  }
+#endif
 }
 `;
 
@@ -523,11 +554,22 @@ void main() {
  *  beyond, or the climber seen from behind (all in metres). */
 export type Subject = "wide" | "wall" | "ground" | "scenery" | "climber";
 
+/** What the reader's own headlamp lights. */
+const LAMP = {
+  LAMP: "",
+  STAGE_SCALE: STAGE_SCALE.toFixed(4),
+  BEAM_CORE: OWN_BEAM.core.toFixed(4),
+  BEAM_EDGE: OWN_BEAM.edge.toFixed(4),
+  BEAM_SPILL: OWN_BEAM.spill.toFixed(4),
+  LAMP_NEAR: NEAR.toFixed(2),
+  LAMP_MOST: "0.42",
+} as const;
+
 /** First-person groups are scaled: haze distances below are world units. */
 const LOOK = {
   wide: { SNOW_WOBBLE: "0.5", ICE_LIT: "0.3", TONE_EDGE: "0.07", PRESS_SCALE: "0.12", NUDGE: "0.6", MAX_PX: "3.4", LIGHT_EDGE: "0.03", GLOW_FROM: "-0.45" },
-  wall: { STAGE: "", FADE: "uStage", PATCH: "", HAZE_FROM: "350", GRAIN: "9.0", SNOW_WOBBLE: "0.12", ICE_LIT: "0.75", TONE_EDGE: "0.025", PRESS_SCALE: "2.2", FIRST_LIGHT: "0.19 - 0.0095 * position.y", LIGHT_EDGE: "0.014", GLOW_FROM: "-0.1", NUDGE: "0.05", MAX_PX: "6.5", FINE_FROM: "0.45" },
-  ground: { STAGE: "", FADE: "uStage", PATCH: "", HAZE_FROM: "350", GRAIN: "1.6", SNOW_WOBBLE: "0.3", ICE_LIT: "0.5", TONE_EDGE: "0.05", PRESS_SCALE: "0.9", FIRST_LIGHT: "0.19 - 0.0095 * position.y", LIGHT_EDGE: "0.014", GLOW_FROM: "-0.1", NUDGE: "0.1", MAX_PX: "9.0" },
+  wall: { STAGE: "", ...LAMP, FADE: "uStage", PATCH: "", HAZE_FROM: "350", GRAIN: "9.0", SNOW_WOBBLE: "0.12", ICE_LIT: "0.75", TONE_EDGE: "0.025", PRESS_SCALE: "2.2", FIRST_LIGHT: "0.19 - 0.0095 * position.y", LIGHT_EDGE: "0.014", GLOW_FROM: "-0.1", NUDGE: "0.05", MAX_PX: "6.5", FINE_FROM: "0.45" },
+  ground: { STAGE: "", ...LAMP, FADE: "uStage", PATCH: "", HAZE_FROM: "350", GRAIN: "1.6", SNOW_WOBBLE: "0.3", ICE_LIT: "0.5", TONE_EDGE: "0.05", PRESS_SCALE: "0.9", FIRST_LIGHT: "0.19 - 0.0095 * position.y", LIGHT_EDGE: "0.014", GLOW_FROM: "-0.1", NUDGE: "0.1", MAX_PX: "9.0" },
   scenery: { STAGE: "", FADE: "uStage", HAZE_FROM: "760", GRAIN: "0.012", SNOW_WOBBLE: "0.5", ICE_LIT: "0.3", TONE_EDGE: "0.08", PRESS_SCALE: "0.1", NUDGE: "14.0", MAX_PX: "2.6", LIGHT_EDGE: "0.02", GLOW_FROM: "-0.25" },
   climber: { STAGE: "", FADE: "uClimber", HAZE_FROM: "0", GRAIN: "14.0", SNOW_WOBBLE: "0.0", ICE_LIT: "0.5", TONE_EDGE: "0.05", PRESS_SCALE: "4.0", FIRST_LIGHT: "0.0", LIGHT_EDGE: "0.014", GLOW_FROM: "-0.1", NUDGE: "0.012", MAX_PX: "9.0", CLIMBER: "" },
 } as const satisfies Record<Subject, Record<string, string>>;
@@ -634,6 +676,13 @@ export function applyPalette(u: SceneUniforms, p: ScenePalette, zenith: string, 
   u.uNegative.value = p.negative;
 }
 
+/** Write where the reader's own headlamp shines. */
+export function applyGaze(u: SceneUniforms, lamp: GazeLamp): void {
+  u.uGaze.value = lamp.strength;
+  u.uGazeAt.value.set(...lamp.at);
+  u.uGazeTo.value.set(...lamp.to);
+}
+
 /** Write this frame's view: drawing buffer size, and how much of each
  *  drawing shows. */
 export function applyView(u: SceneUniforms, gl: WebGLRenderer, pose: CameraPose): void {
@@ -643,6 +692,7 @@ export function applyView(u: SceneUniforms, gl: WebGLRenderer, pose: CameraPose)
   u.uWideInk.value = taking ? smoothstep(0.62, 0.08, pose.stageAlpha) : 1;
   u.uStageInk.value = taking ? smoothstep(0.3, 0.9, pose.stageAlpha) : 1;
   u.uClimber.value = pose.climber;
+  u.uShade.value = pose.shade;
   u.uCut.value = pose.near;
   u.uPatch.value.set(...(pose.patch?.centre ?? [0, 0, 0]));
   u.uPatchSize.value.set(...(pose.patch?.size ?? [0, 0, 0]));

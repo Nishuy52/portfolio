@@ -4,7 +4,7 @@ import { LEADER_POOL, drawHeadlamp } from "./headlamp";
 import { iconAt } from "./icon";
 import { CLIMBER_HEIGHT } from "./climberModel";
 import { STAGE_SCALE, type Viewport, cameraPoseAt, figureAlpha, iconScale, journeyAt, progressionAt, scheduleOf } from "./journey";
-import { leaderLightAt, levelRight, pxPerUnit } from "./leaderLight";
+import { gazeLampAt, leaderLightAt, levelRight, pxPerUnit } from "./leaderLight";
 import { lightAlong } from "./light";
 import { type Vec3, normalize3 } from "./math";
 import { cross, dot } from "./figureKit";
@@ -100,6 +100,24 @@ describe.each([[1614, 1030], [1440, 900], [2560, 1080], [390, 844]])("the leader
       last = now;
     }
     expect(last!.light.strength).toBe(1);
+  });
+
+  it("shines where the leader looks from inside, until it is light", () => {
+    let lit = 0;
+    for (let p = flyIn[0]; p < 1; p += 0.002) {
+      const j = journeyAt(p, layout), pose = cameraPoseAt(j, trail, view);
+      const lamp = gazeLampAt(pose, tod(p));
+      if (pose.wide) expect(lamp.strength).toBe(0);
+      if (!lamp.strength) continue;
+      lit++;
+      expect(j.ground).toBe("lower-wall");
+      // On the rock in front of them it is where the middle of their view is.
+      const ahead = normalize3(pose.target.map((v, i) => v - pose.position[i]) as Vec3);
+      const seen = pose.position.map((v, i) => v + ahead[i] * 0.6 * STAGE_SCALE) as Vec3;
+      const off = cross(seen.map((v, i) => v - lamp.at[i]) as Vec3, lamp.to);
+      expect(Math.hypot(...off) / STAGE_SCALE, "metres beside it").toBeLessThan(0.005);
+    }
+    expect(lit).toBeGreaterThan(20);
   });
 
   it("is not there in progression, nor on the way out", () => {

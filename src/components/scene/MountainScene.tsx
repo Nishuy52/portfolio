@@ -24,7 +24,7 @@ import {
 import { groundInView, isCovered } from "@/lib/scene/inView";
 import { PARTS, mountainJob } from "@/lib/scene/jobs";
 import { DEFAULT_LAYOUT, segmentAt } from "@/lib/scene/route";
-import { type LeaderLight, leaderLightAt } from "@/lib/scene/leaderLight";
+import { type LeaderLight, gazeLampAt, leaderLightAt } from "@/lib/scene/leaderLight";
 import { belayHands } from "@/lib/scene/leaderRope";
 import { type Vec3, turnBy } from "@/lib/scene/math";
 import { SECOND_PATH, SECOND_WAY, getRidge } from "@/lib/scene/placements";
@@ -48,7 +48,7 @@ import { sampleRig } from "@/lib/rigs/sample";
 import { WideMountain } from "./WideMountain";
 import { useWarmUp } from "./warmUp";
 import { type ItemCards, createItemCards } from "./itemCards";
-import { applyPalette, applyView, createSceneUniforms, createSkyMaterial } from "./materials";
+import { applyGaze, applyPalette, applyView, createSceneUniforms, createSkyMaterial } from "./materials";
 
 /** Gear and hands: fetched once the first picture is there. */
 const GearPass = lazy(() => import("./GearPass").then((m) => ({ default: m.GearPass })));
@@ -202,6 +202,7 @@ function Journey({
 
   const skyRef = useRef<Mesh>(null);
   const wideRef = useRef<Group>(null);
+  const groundRef = useRef<Group>(null);
   const stageRef = useRef<Group>(null);
   const sceneryRef = useRef<Group>(null);
   const stageBreakRef = useRef<Mesh>(null);
@@ -409,13 +410,14 @@ function Journey({
     peopleAlpha.current = pose.wide ? pose.climber : 1;
     const stageGroup = stageRef.current!;
     stageGroup.position.set(...pose.stage);
-    stageGroup.visible = stageAlpha > 0;
+    stageGroup.visible = stageAlpha > 0 || pose.shade > 0;
+    groundRef.current!.visible = stageAlpha > 0;
     const scenery = sceneryRef.current!;
     scenery.visible = !wide;
     scenery.position.copy(camera.position);
     scenery.position.y -= viewerHeight(journey.eye[1] / 52) * SCENERY_SCALE;
     wideRef.current!.visible = wide;
-    stageBreakRef.current!.visible = wide && stageAlpha > 0;
+    stageBreakRef.current!.visible = wide && stageGroup.visible;
     groundBreakRef.current!.visible = !wide && seen.scenery;
     applyView(uniforms, three.gl, pose);
     // The climber faces the way they are going.
@@ -425,6 +427,7 @@ function Journey({
     closeUpRef.current?.show(pose, journey.frame === "end" ? "belay" : "reach");
     const tod = getTimeOfDay();
     light.current = leaderLightAt(journey, pose, trail, height, tod);
+    applyGaze(uniforms, gazeLampAt(pose, tod));
     applyPalette(uniforms, scenePaletteAt(tod), skyColorAt(tod), sunFor(tod, firstPerson, width, height));
     // The dome travels with the camera so it never parallaxes.
     skyRef.current?.position.copy(camera.position);
@@ -455,17 +458,19 @@ function Journey({
       {/* First person, in metres: x right, y up, -z into the mountain; on
           the walls a point (u, v, w) is at `onStage` (lib/scene/face). */}
       <group ref={stageRef} name="first-person-stage" scale={STAGE_SCALE} visible={false}>
-        {groundWanted && (
-          <FirstPersonGround
-            detail={detail}
-            draftsman={draftsman}
-            uniforms={uniforms}
-            outlinePx={outlinePx}
-            sceneryRef={sceneryRef}
-            parts={parts}
-            wanted={wanted}
-          />
-        )}
+        <group ref={groundRef} name="first-person-ground">
+          {groundWanted && (
+            <FirstPersonGround
+              detail={detail}
+              draftsman={draftsman}
+              uniforms={uniforms}
+              outlinePx={outlinePx}
+              sceneryRef={sceneryRef}
+              parts={parts}
+              wanted={wanted}
+            />
+          )}
+        </group>
         <group ref={standRef} name="climber-stand">
           {groundWanted && <ClimberCloseUp ref={closeUpRef} draftsman={draftsman} uniforms={uniforms} outlinePx={outlinePx} />}
         </group>

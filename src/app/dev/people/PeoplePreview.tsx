@@ -129,7 +129,7 @@ function Stage({ view }: { view: View }) {
   const light = useRef<LeaderLight | null>(null);
   useFrame(({ camera, gl }) => {
     const v = latest.current;
-    light.current = { strength: headlampStrength(v.tod), belayer: 1, origin: [0, 0, 0], scale: 1, core: 1, coreAlpha: 0, coreSoft: 0 };
+    light.current = { strength: headlampStrength(v.tod), leader: 1, belayer: 1, origin: [0, 0, 0], scale: 1, core: 1, coreAlpha: 0, coreSoft: 0 };
     const [a, e] = [(v.azimuth * Math.PI) / 180, (v.elevation * Math.PI) / 180];
     camera.position.set(v.at[0] + v.distance * Math.sin(a) * Math.cos(e), v.at[1] + v.distance * Math.sin(e), v.at[2] + v.distance * Math.cos(a) * Math.cos(e));
     camera.lookAt(...v.at);

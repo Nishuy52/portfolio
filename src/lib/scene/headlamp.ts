@@ -28,8 +28,10 @@ export function headlampStrength(tod: number): number {
 
 /** Half angles of the bright middle and of the spill, as cosines. */
 const BEAM = { core: Math.cos(0.2), edge: Math.cos(0.42), spill: Math.cos(1.05) } as const;
+/** Of the reader's own, in whose light they are: it has no edge. */
+export const OWN_BEAM = { core: Math.cos(0.05), edge: Math.cos(0.66), spill: BEAM.spill } as const;
 /** Distance at which the leader's lamp gives full brightness. */
-const NEAR = 0.8;
+export const NEAR = 0.8;
 
 /** How bright a lamp makes a point facing `normal`, 0..1. */
 export function litBy({ at, direction, power }: Lamp & { power: number }, p: Vec3, normal: Vec3): number {

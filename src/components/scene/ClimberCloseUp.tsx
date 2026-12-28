@@ -69,15 +69,18 @@ export function ClimberCloseUp({ ref, draftsman, uniforms, outlinePx }: { ref: R
       const tall = (CLIMBER_HEIGHT * STAGE_SCALE * size.height) / (2 * pose.distance * Math.tan((pose.fov * Math.PI) / 360));
       live.current.uDpr.value = gl.getPixelRatio() * outlineShare(tall);
       // From inside, the reader's own hands take over (JourneyHands).
-      root.visible = pose.climber > 0 && pose.wide;
+      root.visible = Math.max(pose.climber, pose.shade) > 0 && pose.wide;
       // At the foot they are drawn where they stand (lib/scene/party).
       if (as === "belay") root.position.set(...pose.climberAt);
       else root.position.set(0, 0, 0);
       for (const figure of root.children) {
         figure.visible = figure.name === as;
-        // This close the camera is between the outline and the helmet.
-        const outline = figure.children.find((m) => (m as Mesh).material === materials.outline);
-        if (outline) outline.visible = pose.distance > 0.35 * STAGE_SCALE;
+        for (const part of figure.children) {
+          const { material } = part as Mesh;
+          // A shadow has no pen lines. And very close the camera is between
+          // the outline and the helmet.
+          part.visible = material === materials.wash || (pose.climber > 0 && (material !== materials.outline || pose.distance > 0.35 * STAGE_SCALE));
+        }
       }
     },
   }), [materials, get]);

@@ -14,11 +14,12 @@ const ORDER = 14.5;
 
 const vertexShader = /* glsl */ `
 attribute vec3 aCover;
+uniform float uLeader;
 uniform float uBelayer;
 varying float vLight;
 varying vec2 vWall;
 void main() {
-  vLight = mix(aCover.y, aCover.x, uBelayer);
+  vLight = aCover.y * uLeader + (aCover.x - aCover.y) * uBelayer;
   vWall = position.xy;
   gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
 }
@@ -82,7 +83,7 @@ export function HeadlampGlow({ draftsman, uniforms, light }: { draftsman: Drafts
       new ShaderMaterial({
         vertexShader,
         fragmentShader,
-        uniforms: { uLamp: uniforms.uLamp, uStrength: { value: 0 }, uBelayer: { value: 1 }, uCore: { value: new Vector4(LEADER_POOL[0], LEADER_POOL[1], 1, 0) }, uSoft: { value: 0 } },
+        uniforms: { uLamp: uniforms.uLamp, uStrength: { value: 0 }, uLeader: { value: 1 }, uBelayer: { value: 1 }, uCore: { value: new Vector4(LEADER_POOL[0], LEADER_POOL[1], 1, 0) }, uSoft: { value: 0 } },
         transparent: true,
         // Laid over the wall it follows, before anyone in front of it is drawn.
         depthTest: false,
@@ -119,6 +120,7 @@ export function HeadlampGlow({ draftsman, uniforms, light }: { draftsman: Drafts
     mesh.current.scale.setScalar(now.scale);
     const u = (mesh.current.material as ShaderMaterial).uniforms;
     u.uStrength.value = now.strength * MOST;
+    u.uLeader.value = now.leader;
     u.uBelayer.value = now.belayer;
     u.uCore.value.z = now.core;
     u.uCore.value.w = now.coreAlpha * now.strength;

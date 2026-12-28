@@ -647,6 +647,9 @@ export interface CameraPose {
   /** The climber seen from behind: opacity, where their eye is (stage
    *  metres), and the way they face, radians left of -z. */
   climber: number;
+  /** Of their dark shapes against the light of their lamps, on the way in:
+   *  they take over from the icon, and the drawing comes in on them. */
+  shade: number;
   /** Of the icon that marks them from afar: opacity, before they come. */
   marker: number;
   climberAt: Vec3;
@@ -752,7 +755,7 @@ const THROUGH = { soft: 0.11, swap: 0.26, near: 0.022 } as const;
  *  and is all there before the people are; on the way out they stay until
  *  they are quite small, and the rock they stand on with them. */
 const CLOSE_UP: Record<"in" | "out", { climber: readonly [number, number]; ground: readonly [number, number] }> = {
-  in: { climber: [11, 8.5], ground: [16.5, 11.5] },
+  in: { climber: [11.5, 6.5], ground: [16.5, 11.5] },
   out: { climber: [92, 78], ground: [104, 88] },
 };
 /** Beyond that the climber is an icon, and larger than life so that it can
@@ -815,6 +818,7 @@ export function cameraPoseAt(j: Journey, trail: Trail, view: Viewport): CameraPo
     stageAlpha: j.frame === "progression" ? 0 : inside ? 1 : smoothstep(...takeover.ground, metres),
     patch: inside ? null : patch,
     climber: j.frame === "progression" || t <= 0 || t >= 1 ? 0 : smoothstep(...takeover.climber, metres),
+    shade: end || j.frame === "progression" || t <= 0 || t >= 1 ? 0 : 1 - smoothstep(...ICON.gone, metres),
     marker: end ? 1 : smoothstep(...ICON.gone, metres),
     climberAt: standAt(end),
     climberFacing: end ? RIDGE_HEADING : 0,
