@@ -3,6 +3,8 @@ import { createDraftsman } from "./draftsman";
 import { type DrawRequest, buffersOf, draw } from "./drawing";
 import { createFace } from "./face";
 import { buildFaceChunk } from "./faceMesh";
+import { laterJobs } from "./jobs";
+import { DETAIL } from "./sceneMode";
 
 const ask = { chunk: 2, detail: { step: 0.3, hatch: 0.3, grain: 0 } };
 
@@ -39,6 +41,28 @@ describe("draftsman", () => {
     const broken = fakeWorker(false);
     expect(await createDraftsman(() => broken as unknown as Worker).request("chunk", ask)).toEqual(expected);
     expect(broken.terminate).toHaveBeenCalled();
+  });
+
+  it("draws several parts at a time, and holds up no download for them", () => {
+    vi.stubEnv("JOURNEY_DRAWINGS", "test");
+    vi.stubGlobal("window", { setTimeout, location: { href: "http://localhost/" } });
+    const hired: DrawRequest[][] = [];
+    const d = createDraftsman(() => {
+      const got: DrawRequest[] = [];
+      hired.push(got);
+      return { postMessage: (r: DrawRequest) => got.push(r), terminate() {} } as unknown as Worker;
+    }, 3);
+    for (const chunk of [7, 8, 9]) d.prepare({ kind: "chunk", ask: { ...ask, chunk } });
+    expect(hired.map((got) => got.length)).toEqual([1, 1, 1]);
+    d.prepare({ kind: "chunk", ask: { ...ask, chunk: 9 } });
+    expect(hired.flat()).toHaveLength(3);
+
+    hired.length = 0;
+    const e = createDraftsman(() => (hired.push([]), { postMessage: hired[hired.length - 1].push.bind(hired[hired.length - 1]), terminate() {} } as unknown as Worker), 2);
+    e.prepare({ kind: "chunk", ask });
+    e.prepare(laterJobs(DETAIL.full)[0]);
+    expect(hired.map(([r]) => !!r.file)).toEqual([false, true]);
+    vi.unstubAllEnvs();
   });
 
   it("goes quiet after dispose", async () => {

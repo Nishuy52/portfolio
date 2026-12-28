@@ -16,14 +16,15 @@ if (isMainThread) await main();
 else await work();
 
 async function jobs() {
-  const { openingJobs, nameOf } = await import("../src/lib/scene/jobs.ts");
+  const { openingJobs, laterJobs, nameOf } = await import("../src/lib/scene/jobs.ts");
   const { DETAIL } = await import("../src/lib/scene/sceneMode.ts");
   const byName = new Map();
   for (const [quality, detail] of Object.entries(DETAIL)) {
-    for (const job of openingJobs(detail)) {
-      const name = nameOf(job);
-      byName.set(name, { name, job, for: [...(byName.get(name)?.for ?? []), quality] });
-    }
+    for (const [part, list] of [[quality, openingJobs(detail)], [`${quality} later`, laterJobs(detail)]])
+      for (const job of list) {
+        const name = nameOf(job);
+        byName.set(name, { name, job, for: [...(byName.get(name)?.for ?? []), part] });
+      }
   }
   return [...byName.values()];
 }
@@ -64,11 +65,11 @@ async function main() {
     })),
   );
   const total = (quality) => all.filter((j) => j.for.includes(quality)).reduce((n, j) => n + files[j.name], 0);
-  const bytes = { full: total("full"), lite: total("lite") };
+  const bytes = { full: total("full"), lite: total("lite"), later: { full: total("full later"), lite: total("lite later") } };
   // Last, so that a run that was cut short is not taken for a whole one.
   writeFileSync(join(root, MANIFEST), JSON.stringify({ version, bytes, sources, files }, null, 1));
   const mb = (n) => `${(n / 1e6).toFixed(2)} MB`;
-  console.log(`Drew the opening of the climb (${all.length} files) in ${((performance.now() - start) / 1000).toFixed(1)} s: ${mb(bytes.full)} full, ${mb(bytes.lite)} lite.`);
+  console.log(`Drew the climb (${all.length} files) in ${((performance.now() - start) / 1000).toFixed(1)} s: the opening ${mb(bytes.full)} full, ${mb(bytes.lite)} lite; later ${mb(bytes.later.full)} and ${mb(bytes.later.lite)}.`);
 }
 
 /** Positions are kept to this power of a half: metres for what is within

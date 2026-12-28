@@ -8,6 +8,7 @@ import { releaseSharedGear } from "@/lib/gear/style";
 import { getScene } from "@/lib/scene/climbView";
 import { LeaderRope } from "./LeaderRope";
 import { JourneyHands, StopRig, loadRig } from "./mounts";
+import { warmUp } from "./warmUp";
 
 /**
  * Gear, rope and hands: drawn after the rest of the scene, in the same depth.
@@ -131,7 +132,7 @@ function Ready({ children, onShown }: { children: ReactNode; onShown?: (shown: b
     if (!news) return;
     group.visible = false;
     told.current?.(false);
-    void gl.compileAsync(group, camera, scene).then(() => {
+    void gl.compileAsync(group, camera, scene).then(() => warmUp(group, invalidate)).then(() => {
       // It may have been taken away meanwhile.
       if (!root.current) return;
       group.visible = true;
