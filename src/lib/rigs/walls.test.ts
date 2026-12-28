@@ -38,7 +38,8 @@ describe.each(DRAWS.filter((id) => PIECES[id]!.draw !== "draped"))("the draw at 
   const limp = stopOf(id).strands.drawSling.look === "alpine";
 
   it("hangs loose until the rope is in it, then draws straight and longer", () => {
-    const [loose, loaded] = [look(0.7), look(1)];
+    // A screw takes longer to place: its draw is on later.
+    const [loose, loaded] = [look(stopOf(id).at(0.7).items.drawTop ? 0.7 : 0.83), look(1)];
     expect(loose.bows.length).toBe(limp ? 6 : 2);
     expect(loose.bows[limp ? 1 : 0]).toBeGreaterThan(limp ? 0.002 : 0.0003);
     // Tripled, two of the strands cross over between the others on their way down.

@@ -42,7 +42,7 @@ export function Tricam({ size, state }: { size: TricamSize | string; state: Tric
         <TricamHead size={s} />
       </Posed>
       <SoftTube points={state.tape.strap} section={strap} up={OUT} color={s.color} />
-      <SoftTube points={state.tape.eye} section={eye} up={OUT} color={s.color} />
+      <SoftTube points={state.tape.eye} section={eye} up={[1, 0, 0]} color={s.color} />
     </>
   );
 }

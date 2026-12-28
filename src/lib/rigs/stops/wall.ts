@@ -143,14 +143,13 @@ export function placeTricam(name: string, id: string, v: number, depth?: number)
   const spot = crackSpot(v), size = tricamSize(id);
   const opts = { crackWidth: spot.width, ...(depth && { depth: Math.max(depth, tricamDims(size).width / 2 + 0.004) }) };
   const end = tricamPlacement(size, 1, opts).state;
-  const out = spot.frame.turn([0, 0, 1]);
   return {
     items: { [name]: { kind: "tricam", size: id } },
     strands: { [`${name}Strap`]: { look: "tricam-strap", size: id }, [`${name}Eye`]: { look: "tricam-eye", size: id } },
     at: (t) => {
-      const f = tricamPlacement(size, t, opts), { strap, eye } = f.state.tape;
-      const flat = (points: readonly Vec3[]) => ({ points: points.map(spot.frame.point), across: points.map(() => out) });
-      return { items: { [name]: { pose: spot.frame.place(f.state) } }, strands: { [`${name}Strap`]: flat(strap), [`${name}Eye`]: flat(eye) }, grips: spot.frame.grips(f.grips) };
+      const f = tricamPlacement(size, t, opts), { strap, eye, strapAcross, eyeAcross } = f.state.tape;
+      const flat = (points: readonly Vec3[], across: readonly Vec3[]) => ({ points: points.map(spot.frame.point), across: across.map((a) => spot.frame.turn(a)) });
+      return { items: { [name]: { pose: spot.frame.place(f.state) } }, strands: { [`${name}Strap`]: flat(strap, strapAcross), [`${name}Eye`]: flat(eye, eyeAcross) }, grips: spot.frame.grips(f.grips) };
     },
     clip: spot.frame.point(end.tape.clip),
     radius: 0.0012,
@@ -216,10 +215,10 @@ export function placeScrew(name: string, spot: IceSpot): Placed {
       const f = iceScrewPlacement(size, along(ICE_SCREW_PHASES, driving(t)), { steady: true });
       return { items: { [name]: { pose: frame.place(f.state), params: [f.state.crankOpen] } }, strands: {}, grips: frame.grips(f.grips) };
     },
-    // The loop's bar lies across: a carabiner goes through it square to the ice.
+    // The loop stands out from the ice and so does its bar: a carabiner goes through it sideways and lies along the ice.
     clip: vAdd(eye, vScale(y, -ICE_SCREW.loopThick / 2)),
     radius: ICE_SCREW.loopThick / 2,
-    through: x,
+    through: z,
     holds: { along: [0, -1, 0], within: 60 * DEG },
     fit: { size: id, at: frame.pose.position, width: spot.thickness, good: spot.thickness >= size.length },
   };

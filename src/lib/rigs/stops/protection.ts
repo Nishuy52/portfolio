@@ -65,8 +65,8 @@ export const PIECES: Partial<Record<WallSiteId, { piece: () => Placed; draw: Dra
   },
   "p4-protection": { piece: () => tricamAt("p4-protection", "tricam-1.5"), draw: "alpine" },
   // In the thin smear a short one has to do.
-  "p4-protection-2": { piece: () => screwAt("p4-protection-2", 0), draw: "twisted" },
-  "p5-protection": { piece: () => screwAt("p5-protection"), draw: "twisted" },
+  "p4-protection-2": { piece: () => screwAt("p4-protection-2", 0), draw: "sport" },
+  "p5-protection": { piece: () => screwAt("p5-protection"), draw: "sport" },
 };
 
 const timed = (place: number) => phasesOf([["bring", 2.5], ["place", place], ["fetch", 2.3], ["hook", 2.2], ["rope", 7.6]]).at;

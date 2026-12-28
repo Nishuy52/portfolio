@@ -147,6 +147,9 @@ export interface TricamTape {
   /** Doubled part, from the pin to the eye. */
   strap: Vec3[];
   eye: Vec3[];
+  /** Which way the tape is wide at each point: out of the crack in the groove, and a quarter turn round at the eye, which so opens sideways for a carabiner that lies along the wall. */
+  strapAcross: Vec3[];
+  eyeAcross: Vec3[];
   clip: Vec3;
 }
 
@@ -164,6 +167,7 @@ export function tricamTape(size: TricamSize, rotation: number, lean = 0, placed 
   const strap = groove(leave, rotation);
   // What more of it lies in the groove than once it is placed, hangs out less.
   const hanging = STRAP + polylineLength(groove(clamp(angle - placed, 0, start), placed)) - polylineLength(strap);
+  const strapAcross = strap.map((): Vec3 => [0, 0, 1]);
   const end = strap[strap.length - 1];
   const dir: Vec3 = [0, -Math.cos(lean), Math.sin(lean)];
   for (let i = 1; i <= 12; i++) {
@@ -171,15 +175,17 @@ export function tricamTape(size: TricamSize, rotation: number, lean = 0, placed 
     const d = (hanging * i) / 12;
     const t = smoothstep(0, 0.03, d);
     strap.push([end[0], end[1] - d * lerp(1, -dir[1], t), d * dir[2] * t]);
+    const a = (Math.PI / 2) * smoothstep(0.02, hanging - 0.01, d);
+    strapAcross.push([Math.sin(a), 0, Math.cos(a)]);
   }
   const top = strap[strap.length - 1];
-  const side: Vec3 = [1, 0, 0];
+  const side: Vec3 = [0, Math.sin(lean), Math.cos(lean)];
   const eye = Array.from({ length: 33 }, (_, i): Vec3 => {
     const t = i / 32;
     const down = Math.sin(Math.PI * t) ** 0.8 * EYE, out = Math.sin(2 * Math.PI * t) * 0.009;
     return vAdd(top, vAdd(vScale(dir, down), vScale(side, out)));
   });
-  return { strap, eye, clip: vAdd(top, vScale(dir, EYE - 0.001)) };
+  return { strap, eye, strapAcross, eyeAcross: eye.map((): Vec3 => [1, 0, 0]), clip: vAdd(top, vScale(dir, EYE - 0.001)) };
 }
 
 export type TricamPhase = "approach" | "insert" | "seat" | "set" | "load";
@@ -215,7 +221,7 @@ export function tricamPlacement(size: TricamSize, progress: number, opts: { crac
     const hold = seat < 1 || at("set") <= 0 ? tape.strap[27] : tape.clip;
     const done = !fit.contact || at("load") >= 1;
     return {
-      state: { position: tip, orientation: turn, fit, rotation, tape: { strap: tape.strap.map(move), eye: tape.eye.map(move), clip: move(tape.clip) }, tension },
+      state: { position: tip, orientation: turn, fit, rotation, tape: { ...tape, strap: tape.strap.map(move), eye: tape.eye.map(move), clip: move(tape.clip) }, tension },
       right: done ? null : grip(move(hold), [-1, 0, 0], at("set") > 0 ? [0, -1, 0] : [0, 1, -0.3], at("set") > 0 ? "pull-rope" : "place-nut"),
     };
   });
