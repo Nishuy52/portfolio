@@ -76,7 +76,7 @@ const LOOKS: Readonly<Record<string, { glance?: Glance; lean?: Lean; feet?: Vec3
   // Up as the cord goes over the flake; the flake and the summit together;
   // then in to the hands, up at the knot and down to the hitch. Nearer for
   // the throw as well.
-  "last-belay": { glance: [[0, 0.48], [0.1, 0.46], [0.2, 0.052], [0.3, 0.052], [0.41, -0.22], [0.485, -0.22], [0.62, -0.65], [1, -0.65]], lean: [[-0.12, 0, 0, 0], [0.04, 0.18, 0, -0.31], [0.13, 0.18, 0, -0.31], [0.21, 0, 0, 0], [0.3, 0, 0, 0], [0.5, 0.05, -0.37, -0.75]] },
+  "last-belay": { glance: [[0, 0.48], [0.138, 0.46], [0.238, 0.052], [0.31, 0.052], [0.41, -0.22], [0.485, -0.22], [0.62, -0.65], [1, -0.65]], lean: [[-0.12, 0, 0, 0], [0.04, 0.18, 0, -0.31], [0.185, 0.18, 0, -0.31], [0.265, 0, 0, 0], [0.3, 0, 0, 0], [0.5, 0.05, -0.37, -0.75]] },
 };
 /** None: the look is straight at the feature all through. */
 export const glanceOf = (id: string): Glance | undefined => LOOKS[id]?.glance;

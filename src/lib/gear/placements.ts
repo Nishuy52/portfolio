@@ -197,9 +197,9 @@ export function iceScrewPlacement(size: IceScrewSize, progress: number, opts: Ic
     // From twist to twist: into the first, and out of the last as soon as it is made.
     const along = 1 - FIRST + at("start") * (TWISTS - 1 + TWIST - (1 - FIRST));
     const twist = Math.min(TWISTS - 1, Math.floor(along)), of = along - twist, begins = twist ? 0 : 1 - FIRST;
-    const by = easeInOut((of - begins) / (TWIST - begins)), first = startTurns - 0.5 * (TWISTS - 1);
+    const by = smoothstep(begins, TWIST, of), first = startTurns - 0.5 * (TWISTS - 1);
     const begun = steady ? (twist ? first + 0.5 * (twist - 1 + by) : first * by) / startTurns : easeInOut(at("start")), turned = at("drive");
-    const roll = !steady ? 0 : of < TWIST ? lerp(twist ? 1 : 0, -1, by) : lerp(-1, 1, easeInOut((of - TWIST) / (1 - TWIST)));
+    const roll = !steady ? 0 : of < TWIST ? lerp(twist ? 1 : 0, -1, by) : lerp(-1, 1, smoothstep(TWIST, 1, of));
     const drive = iceScrewDrive(size, startShare * begun + (1 - startShare) * (steady ? steadily(turned) : smoothstep(0, 1, turned)));
     const crankOpen = easeInOut(at("crank-open")) * (1 - easeInOut(at("crank-fold")));
     const axis: Quat = quatAxisAngle(X, tilt);
