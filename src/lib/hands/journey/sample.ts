@@ -501,7 +501,13 @@ function gripAt(rig: SampleRig, plan: HandsPlan, id: StopId, side: Side, p: numb
     if (held === "screwCrank") cranks += share;
     if (id === "last-belay" && KNOTTING.includes(near.phase)) tucked += share;
     if (!FIXED.has(held) && !ROUND.has(held) || held === "screwCrank") by += share;
-    roll += share * (held === "sleeveTwist" ? THUMB_IN + screwing(near, now.body) : THUMB_IN);
+    roll += share * (held === "sleeveTwist" ? THUMB_IN + screwing(near, now.body) : near.phase === "start" ? STARTS : THUMB_IN);
+  }
+  if (grip.phase === "start") pose = blendPoses(pose, getPose("rest"), LETS_ROLL * rollingBack(rig, id, side, p, now.body));
+  // The twists that start a screw are too short to be looked at so widely.
+  for (let k = -SOON; k <= SOON; k++) {
+    const near = rig(id, clamp01(p + (k * FINGERS) / SOON)).grips[side] ?? grip;
+    if (near.phase === "start") roll += rolled(near, now.body) / (2 * SOON + 1);
   }
   pose = blendPoses(pose, getPose("rest"), looseness(plan, id, side, p, LOOSENS.fingers, EYES_ON[id] ? 0 : LETS_GO));
   const loose = looseness(plan, id, side, p, LOOSENS.wrist);
@@ -547,6 +553,20 @@ const SOON = 14;
 function screwing(grip: GripPoint, body: Quaternion): number {
   const { x, y } = Y.clone().applyQuaternion(new Quaternion(...grip.orientation)).applyQuaternion(body.clone().invert());
   return clamp((Math.atan2(-x, Math.abs(y) + 0.2) * 180) / Math.PI, -35, 35);
+}
+
+/** The forearm's roll halfway through a twist of an ice screw by its hanger, and how far off that the rig has it, degrees. */
+const STARTS = 25;
+function rolled(grip: GripPoint, body: Quaternion): number {
+  const { x, y } = Y.clone().applyQuaternion(new Quaternion(...grip.orientation)).applyQuaternion(body.clone().invert());
+  return (Math.atan2(-x, y) * 180) / Math.PI;
+}
+
+/** How far the fingers open to roll back round the hanger, and 0..1: how much of that here. */
+const LETS_ROLL = 0.45;
+function rollingBack(rig: SampleRig, id: StopId, side: Side, p: number, body: Quaternion): number {
+  const [a, b] = [p - 0.003, p + 0.003].map((q) => rig(id, clamp01(q)).grips[side]);
+  return a?.phase === "start" && b?.phase === "start" ? ease(rolled(b, body) - rolled(a, body), 2, 14) : 0;
 }
 
 /** 0..1: how far the fist opens for rope to run through it: as the hand goes back up for more. */

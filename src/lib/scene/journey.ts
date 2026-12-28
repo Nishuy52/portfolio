@@ -97,7 +97,7 @@ const CARD = { out: -0.48, read: -0.15, leave: 0.08, back: 0.42 } as const;
  *  from `work` to `done`; then the view turns out to what stands behind it. */
 const PIECE_CARD = { ...CARD, work: -0.47, done: 0.03, out: 0.05, read: 0.4 } as const;
 /** An ice screw takes longer to go in. */
-const SCREW = 0.6;
+const SCREW = 0.67;
 const SCREW_CARD = { ...PIECE_CARD, work: PIECE_CARD.done - SCREW } as const;
 /** At the anchor the view turns out as the second is belayed. */
 const BELAY_CARD = { ...CARD, work: -1.9, done: -0.4, out: -0.38, read: -0.04 } as const;
@@ -405,7 +405,7 @@ function plan(layout: RouteLayout) {
   const shifted = swing((q) => (q.card ? -q.card.side : 0), 0);
   /** And beside a card on a wall. */
   const besideCard = createTrack(
-    CARD_SEGMENTS.filter((id) => stopOf(id) === PIECE_CARD).flatMap((id): Knot[] => {
+    CARD_SEGMENTS.filter((id) => stopOf(id) !== BELAY_CARD).flatMap((id): Knot[] => {
       const { from, to } = spot(READ_AT[id].stop);
       const side = CARD_SIDE[id] === "left" ? 1 : -1;
       return [[from - 0.35 * layout.screen, 0], [from, side], [to, side], [c[id].read, 0]];

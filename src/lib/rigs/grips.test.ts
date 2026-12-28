@@ -96,7 +96,7 @@ describe.each(RANGES)("hands at $id", ({ id, from, to }) => {
 /** Metres the hand on the crank of an ice screw goes for a pixel of scroll. */
 const CRANK = 0.075;
 
-it.each([["p5-protection", "screw"], ["p5-protection-2", "screw"], ["p5-protection-3", "screw"]] as const)("cranks the screw at %s no faster than an arm goes, at every pixel, and it goes in as far as it turns", async (id, name) => {
+it.each([["p4-protection-2", "screw"], ["p5-protection", "screw"], ["p5-protection-2", "screw"], ["p5-protection-3", "screw"]] as const)("cranks the screw at %s no faster than an arm goes, at every pixel, and it goes in as far as it turns", async (id, name) => {
   await loadRig(id);
   const N = Math.round(900 * screensOf(id)), stop = STOPS[id]!();
   let worst = 0, turned = 0, deep = 0, off = 0, cranked = 0;

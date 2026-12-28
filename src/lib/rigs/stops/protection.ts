@@ -37,7 +37,7 @@ function tricamAt(id: WallSiteId, size: string): Placed {
 }
 function screwAt(id: WallSiteId, quiet?: number): Placed {
   const { u, v } = WALL_SITES[id];
-  return placeScrew("screw", iceNear(u + 0.08, v, 0.2, [], quiet)!);
+  return placeScrew("screw", iceNear(u, v, 0.06, [], quiet)!);
 }
 
 export const PIECES: Partial<Record<WallSiteId, { piece: () => Placed; draw: DrawKind }>> = {
@@ -78,7 +78,7 @@ export function protection(id: WallSiteId): Stop {
   const piece = make();
   // A screw takes the longest to go in.
   const screwed = WALL_SITES[id].suits[0] === "ice-screw";
-  const phases = timed(screwed ? 23 : 7);
+  const phases = timed(screwed ? 27.4 : 7);
   const { eye } = eyeAt(id);
   const upper = eye[2] < -20;
   const room = (p: Vec3) => p[2] - rockUnder(p, upper);

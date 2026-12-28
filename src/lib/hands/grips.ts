@@ -3,8 +3,8 @@
  *
  * The gear timelines say where a hand acts, which way the palm faces and the
  * fingers point, a coarse pose name and the phase. The fine pose follows
- * from the phase: "grip" on an ice screw is a palm on its head while it
- * starts and a pinch on the crank while it drives.
+ * from the phase: "grip" on an ice screw is by the hanger while it starts
+ * and a pinch on the crank while it drives.
  */
 
 import { Matrix4, Quaternion, Vector3 } from "three";
@@ -40,7 +40,7 @@ const PHASES: Partial<Record<GearKind, Record<string, PoseName>>> = {
   cam: { approach: "camLoose", "let-go": "slingPinch", test: "slingTug" },
   tricam: { approach: "slingPinch", insert: "slingPinch", set: "slingTug", test: "slingTug" },
   hex: { approach: "slingPinch", insert: "slingPinch", set: "slingTug", test: "slingTug" },
-  "ice-screw": { approach: "screwPalm", start: "screwPalm", "crank-open": "screwCrank", drive: "screwCrank", "crank-fold": "screwCrank", release: "screwCrank" },
+  "ice-screw": { approach: "slingPinch", start: "slingPinch", "crank-open": "screwCrank", drive: "screwCrank", "crank-fold": "screwCrank", release: "screwCrank" },
   draw: { unclip: "gatePress", drop: "gatePress", extend: "slingTug" },
   "horn-sling": { thread: "slingThread", tug: "slingTug", set: "slingTug" },
   locker: { screw: "sleeveTwist", lock: "sleeveTwist" },
