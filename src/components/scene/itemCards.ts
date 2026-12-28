@@ -7,7 +7,7 @@
  */
 
 import type { StopId } from "@/lib/rigs/contract";
-import { type CardGroup, type CardStand, type Journey, type Viewport, cardRightOf, clearForWork, itemPlacementAt, standOf, wandAt } from "@/lib/scene/journey";
+import { type CardGroup, type CardStand, type Journey, type Viewport, cardRightOf, clearForWork, isReadable, itemPlacementAt, standOf, wandAt } from "@/lib/scene/journey";
 import { smoothstep } from "@/lib/scene/math";
 import { scrollPageTo } from "@/lib/scrollTo";
 import { wandSpots } from "./FirstPersonGround";
@@ -82,7 +82,7 @@ export function createItemCards(): ItemCards {
         if (written.get(card) === key) return;
         written.set(card, key);
         card.dataset.placed = "";
-        card.dataset.reading = String(at.scale > 0.9 && at.scale < 1.1);
+        card.dataset.reading = String(isReadable(at));
         card.style.transform = `translate(-50%, -50%) ${place}`;
         card.style.opacity = at.opacity.toFixed(3);
         card.style.zIndex = String(cards.length - i);

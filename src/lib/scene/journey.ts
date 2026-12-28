@@ -869,6 +869,9 @@ export interface ItemPlacement {
   opacity: number;
 }
 
+/** It can be read, clicked and tabbed to: in sight, and about reading size. */
+export const isReadable = ({ scale, opacity }: ItemPlacement): boolean => opacity > 0.5 && scale > 0.9 && scale < 1.1;
+
 /** The card beside the work hangs this far away. */
 const STOP_READING = 1.1;
 
