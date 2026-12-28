@@ -213,7 +213,6 @@ export function belayRig(id: BelayId): BelayRig {
   // Let out far enough to clip, then drawn in at the harness as the climber sits back.
   const letOut = Math.max(lanyard, pathLength(slingTo(frameAt(vAdd(vSub(atKnot(frameAt([0, 0, 0], slack), seat, HELD), quatRotate(slack, hms)), quatRotate(slack, [0.09, 0, 0])), slack), 0).points)) + 0.06;
 
-  const full = frameAt(vSub(vAdd(atKnot(inKnotFrame, seat, 0, 1), inKnotFrame.turn([0, 0, BESIDE])), quatRotate(loaded, hms)), loaded);
   // Where things come up from: with less of the page for it, from part of the way, still well below what is seen.
   const pocket = vLerp(hip, top, 0.35);
   const guide = guidePlate({
@@ -221,10 +220,6 @@ export function belayRig(id: BelayId): BelayRig {
     out: inKnotFrame.turn([0, 0, 1]),
     room,
     pocket,
-    sling: (() => {
-      const z = full.turn([0, 0, 1]), [from, to] = [vAdd(full.point(wide.centre), vScale(z, beside)), vAdd(hip, vScale(z, 0.006))];
-      return (d: number) => vAdd(from, vScale(direction(from, to), d));
-    })(),
     fetch: fetch.plate,
     pulls: 2,
   });
