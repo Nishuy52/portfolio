@@ -8,11 +8,12 @@ import { closesOnKey, closesOnPointer, menuReducer } from "./navMenu";
 
 /**
  * `within` marks routes that belong to a link's section without being the
- * linked page itself (e.g. a case study under "My journey"). Only an exact
+ * linked page itself (e.g. a case study under "Projects"). Only an exact
  * match gets aria-current="page"; section ancestry gets aria-current="true".
  */
 const LINKS = [
-  { href: "/", label: "My journey", within: (p: string) => p.startsWith("/projects/") },
+  { href: "/", label: "My journey", within: () => false },
+  { href: "/projects", label: "Projects", within: (p: string) => p.startsWith("/projects/") },
   { href: "/knowledge", label: "Knowledge", within: () => false },
   {
     href: "/basecamp",
@@ -36,6 +37,7 @@ function current(href: string, within: (p: string) => boolean, pathname: string)
 export function Nav() {
   const pathname = usePathname() ?? "/";
   const listId = useId();
+  const headerRef = useRef<HTMLElement>(null);
   const navRef = useRef<HTMLElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const hovered = useRef(false);
@@ -63,8 +65,22 @@ export function Nav() {
     };
   }, [open]);
 
+  // On a phone the button covers what is read beside it: it goes on the way
+  // down the page (Nav.module.css), and is back as soon as the page is moved up.
+  useEffect(() => {
+    let last = window.scrollY;
+    const onScroll = () => {
+      const y = window.scrollY;
+      if (Math.abs(y - last) < 8) return;
+      headerRef.current?.toggleAttribute("data-away", y > last && y > 120);
+      last = y;
+    };
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
+
   return (
-    <header className={styles.header}>
+    <header ref={headerRef} className={styles.header}>
       <nav
         ref={navRef}
         aria-label="Main"

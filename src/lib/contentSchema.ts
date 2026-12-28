@@ -314,7 +314,7 @@ const HOST_CODE_RE = /^[A-Z]{2,5} ?\d{3,4}[A-Z]{0,2}$/;
 const YEAR_RE = /^AY(\d{2})\/(\d{2})$/;
 /** Where a module's related[] may point; resolved against real slugs by
  *  validateKnowledgeLinks. */
-const RELATED_RE = /^\/(?:projects\/|#also-built-)[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const RELATED_RE = /^\/projects(?:\/|#also-built-)[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
 export function validateKnowledge(file: string, data: Data): KnowledgeFrontmatter {
   const c = checker(file, data);
@@ -364,7 +364,7 @@ export function validateKnowledge(file: string, data: Data): KnowledgeFrontmatte
         if (mc.optBoolean("continues")) entry.continues = true;
         for (const link of entry.related) {
           if (!RELATED_RE.test(link)) {
-            throw new ContentError(file, `field "${mat}related" entry "${link}" must be "/projects/<slug>" or "/#also-built-<slug>"`);
+            throw new ContentError(file, `field "${mat}related" entry "${link}" must be "/projects/<slug>" or "/projects#also-built-<slug>"`);
           }
         }
         return entry;

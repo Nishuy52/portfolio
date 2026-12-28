@@ -18,6 +18,7 @@ import {
 } from "@/lib/content";
 import { CARD_SIDE } from "@/lib/scene/journey";
 import { isStop } from "@/lib/scene/placements";
+import { isUp } from "@/lib/unfinished";
 import styles from "./page.module.css";
 
 /**
@@ -36,6 +37,9 @@ const PITCH_GEAR: Record<number, { terrain: string; protection: string }> = {
 /** Pitches before the glacier crossing; the rest follow it. */
 const PITCHES_BEFORE_GLACIER = 3;
 
+/** Smaller projects with a sign on the glacier; all of them are on /projects. */
+const GLACIER_SIGNS = 2;
+
 function Pitch({ project }: { project: ContentEntry<ProjectFrontmatter> }) {
   const fm = project.frontmatter;
   const id = `p${fm.pitch}` as "p1" | "p2" | "p3" | "p4" | "p5";
@@ -51,6 +55,12 @@ function Pitch({ project }: { project: ContentEntry<ProjectFrontmatter> }) {
       data-terrain={gear.terrain}
       data-side={CARD_SIDE[id]}
     >
+      {/* A sign passed on the way up: the projects start here. */}
+      {fm.pitch === 1 && (
+        <div className={`${styles.wayHeading} ${styles.signpost}`}>
+          <h2>Projects</h2>
+        </div>
+      )}
       <div className={styles.panel} data-card>
         <Topo seed={id} />
         {/* Gear hooks (phases 4–5): belay anchor at the top of the pitch,
@@ -82,10 +92,12 @@ function Pitch({ project }: { project: ContentEntry<ProjectFrontmatter> }) {
             ))}
           </ul>
           <p className={styles.actions}>
-            <Link href={`/projects/${fm.slug}`} className={styles.caseLink}>
-              Read more<span aria-hidden="true"> →</span>
-              <span className="visually-hidden">: {fm.title}</span>
-            </Link>
+            {isUp(`/projects/${fm.slug}`) && (
+              <Link href={`/projects/${fm.slug}`} className={styles.caseLink}>
+                Read more<span aria-hidden="true"> →</span>
+                <span className="visually-hidden">: {fm.title}</span>
+              </Link>
+            )}
             {fm.repos.map((r) => (
               <a key={r.url} href={r.url} target="_blank" rel="noopener" className={styles.repoLink}>
                 {r.name}
@@ -103,7 +115,7 @@ export default function Home() {
   const approach = getApproach().frontmatter;
   const about = getAbout();
   const projects = getAllProjects();
-  const alsoBuilt = getAlsoBuilt();
+  const alsoBuilt = getAlsoBuilt().slice(0, GLACIER_SIGNS);
   const detours = getDetours().frontmatter;
   const lead = getLead().frontmatter;
   const ending = getStillClimbing().frontmatter;
@@ -126,6 +138,9 @@ export default function Home() {
             <a href="/cv.pdf" className={styles.buttonPrimary} download="Jason-Chen-CV.pdf">
               Download CV
             </a>
+            <Link href="/projects" className={styles.buttonSecondary}>
+              View projects
+            </Link>
             <Link href="/basecamp/contact" className={styles.buttonSecondary}>
               Contact
             </Link>
@@ -175,7 +190,7 @@ export default function Home() {
                 <p className={styles.waySub}>{detours.subtitle}</p>
               </div>
               <ul className={styles.alsoBuilt}>
-                {alsoBuilt.map((a) => (
+                {alsoBuilt.map((a, i) => (
                   <li key={a.slug} id={`also-built-${a.slug}`} className={styles.alsoItem} data-way-item="glacier">
                     <div className={styles.wayCard}>
                       <h3 className={styles.alsoTitle}>
@@ -192,6 +207,13 @@ export default function Home() {
                         {[a.period, ...a.stack].filter(Boolean).join(" · ")}
                       </p>
                       <p className={styles.alsoLine}>{a.oneLiner}</p>
+                      {i === alsoBuilt.length - 1 && (
+                        <p className={styles.moreProjects}>
+                          <Link href="/projects#detours" className={styles.caseLink}>
+                            More projects<span aria-hidden="true"> →</span>
+                          </Link>
+                        </p>
+                      )}
                     </div>
                   </li>
                 ))}

@@ -3,6 +3,7 @@
 import { Component, type ReactNode, useEffect, useState, useSyncExternalStore } from "react";
 import dynamic from "next/dynamic";
 import { selectSceneConfig } from "@/lib/scene/sceneMode";
+import { offersChoice } from "@/lib/scene/viewMode";
 import { readEnvironment, setSceneAvailable, useJourneyView } from "@/lib/scene/viewStore";
 import { liftVeil, loaded } from "@/lib/loadingVeil";
 import { ViewToggle } from "./ViewToggle";
@@ -100,7 +101,7 @@ export function SceneBackdrop() {
           </SceneErrorBoundary>
         )}
       </div>
-      {view && available && <ViewToggle view={view.view} />}
+      {view && available && offersChoice(view.env) && <ViewToggle view={view.view} />}
     </>
   );
 }

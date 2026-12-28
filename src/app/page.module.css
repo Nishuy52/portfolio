@@ -267,7 +267,7 @@
   border-top: 1px dashed color-mix(in srgb, var(--text-muted) 55%, transparent);
 }
 
-/* Linked from /knowledge as /#also-built-<slug>; land below the fixed nav. */
+/* Linked from /knowledge as /projects#also-built-<slug>; land below the fixed nav. */
 .alsoItem {
   scroll-margin-top: var(--space-8);
 }
@@ -303,13 +303,23 @@
   margin: 0;
 }
 
+.moreProjects {
+  margin: var(--space-3) 0 0;
+}
+
+/* On the sky, like the text of the first screen. */
+.signpost {
+  margin-bottom: var(--space-5);
+  text-shadow: var(--halo);
+}
+
 /* Room for the last view: the mountain in full day, the sun beside it. */
 .segment:global(#still-climbing) {
   margin-top: 34svh;
 }
 
 /* Clear of the whole mountain, which stands right of the middle. */
-@media (min-width: 1050px) {
+@media (min-width: 56rem) {
   .segment:global(#still-climbing) .panel {
     max-width: 27rem;
     margin-left: calc(-1 * clamp(0rem, (100vw - 72rem) / 2, 9rem));
@@ -450,6 +460,14 @@
   box-shadow: 0 10px 30px -18px rgb(0 0 0 / 0.45);
 }
 
+/* Passed on the way to the first project. */
+:global(html[data-journey="walk"]) .signpost {
+  position: absolute;
+  bottom: calc(100% + 45svh);
+  margin: 0;
+  text-shadow: none;
+}
+
 :global(html[data-journey="walk"]) .alsoBuilt,
 :global(html[data-journey="walk"]) .lead {
   display: block;
@@ -546,6 +564,17 @@
 
   .panel h2 {
     font-size: var(--step-3);
+  }
+
+  /* The three in one row. */
+  .buttons {
+    gap: var(--space-2);
+  }
+
+  .buttonPrimary,
+  .buttonSecondary {
+    padding-inline: var(--space-3);
+    letter-spacing: 0;
   }
 
   .hero h1 {

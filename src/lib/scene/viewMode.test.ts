@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { SMALL_VIEWPORT_PX } from "./sceneMode";
-import { type JourneyView, VIEW_RESTORE_SCRIPT, VIEW_STORAGE_KEY, type ViewEnvironment, layoutFor, parseView, viewFor } from "./viewMode";
+import { type JourneyView, VIEW_RESTORE_SCRIPT, VIEW_STORAGE_KEY, type ViewEnvironment, layoutFor, offersChoice, parseView, viewFor } from "./viewMode";
 
 const desktop: ViewEnvironment = { reducedMotion: false, coarsePointer: false, smallViewport: false, lowPower: false };
 const KEYS = ["reducedMotion", "coarsePointer", "smallViewport", "lowPower"] as const;
@@ -12,13 +12,13 @@ describe("journey view", () => {
     for (const k of KEYS) expect(viewFor(null, { ...desktop, [k]: true }), k).toBe("progression");
   });
 
-  it("keeps an explicit choice whatever the device does later", () => {
-    for (const saved of ["first-person", "progression"] as const) for (const env of ENVIRONMENTS) expect(viewFor(saved, env)).toBe(saved);
+  it("keeps an explicit choice wherever there is a switch, and the short page elsewhere", () => {
+    for (const saved of ["first-person", "progression"] as const) for (const env of ENVIRONMENTS) expect(viewFor(saved, env)).toBe(offersChoice(env) ? saved : "progression");
   });
 
   it("gives the full walk only to capable desktops; others who choose first person get steps", () => {
     expect(layoutFor("first-person", desktop)).toBe("walk");
-    for (const k of KEYS) expect(layoutFor("first-person", { ...desktop, [k]: true }), k).toBe("steps");
+    for (const k of ["reducedMotion", "lowPower"] as const) expect(layoutFor("first-person", { ...desktop, [k]: true }), k).toBe("steps");
     for (const env of ENVIRONMENTS) expect(layoutFor("progression", env)).toBe("wide");
   });
 

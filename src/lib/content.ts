@@ -135,7 +135,7 @@ export interface KnowledgeModule {
   continues?: boolean;
   /** One line on what Jason took from it. */
   takeaway: string;
-  /** Site links: "/projects/<slug>" or "/#also-built-<slug>". */
+  /** Site links: "/projects/<slug>" or "/projects#also-built-<slug>". */
   related: string[];
 }
 
@@ -250,7 +250,7 @@ export const getContact = () => loadOne("contact", validateContact).frontmatter;
 export function knowledgeLinkTargets(): Map<string, string> {
   const targets = new Map<string, string>();
   for (const p of getAllProjects()) targets.set(`/projects/${p.frontmatter.slug}`, p.frontmatter.title);
-  for (const a of getAlsoBuilt()) targets.set(`/#also-built-${a.slug}`, a.title);
+  for (const a of getAlsoBuilt()) targets.set(`/projects#also-built-${a.slug}`, a.title);
   return targets;
 }
 

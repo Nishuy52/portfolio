@@ -43,12 +43,14 @@ export function createItemCards(): ItemCards {
   /** Up from the edge of the glacier until its first card has gone by. */
   const heading = document.querySelector<HTMLElement>('[data-way-heading="glacier"]');
 
-  // Tabbing to a link on a card that is still far off walks up to it.
+  // Tabbing to a link on a card that is still far off goes to it. At once: a
+  // slow move would still be running when the next Tab leaves the card, and
+  // would carry the page away from where the focus then is.
   const onFocus = (e: FocusEvent) => {
     const found = cards.find((c) => c.card.contains(e.target as Node));
     if (!found || found.card.dataset.reading === "true") return;
     const { top, height } = found.item.getBoundingClientRect();
-    scrollPageTo(window.scrollY + top + height / 2 - window.innerHeight / 2, { smooth: true });
+    scrollPageTo(window.scrollY + top + height / 2 - window.innerHeight / 2);
   };
   document.addEventListener("focusin", onFocus);
 

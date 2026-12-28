@@ -295,7 +295,7 @@ describe("validateKnowledge", () => {
         year: "AY26/27",
         term: 2,
         host: "University of Vermont",
-        modules: [mod("CMPE 3220", { nusEquivalent: "CG3207", related: ["/#also-built-demo"] })],
+        modules: [mod("CMPE 3220", { nusEquivalent: "CG3207", related: ["/projects#also-built-demo"] })],
       },
     ],
   });
@@ -367,16 +367,16 @@ describe("validateKnowledge", () => {
     "rejects related link %j",
     (link) => {
       expect(() => k(withSem(0, { modules: [mod("CS1010", { related: [link] })] }))).toThrow(
-        'must be "/projects/<slug>" or "/#also-built-<slug>"',
+        'must be "/projects/<slug>" or "/projects#also-built-<slug>"',
       );
     },
   );
 
   it("rejects related links that do not resolve", () => {
     const fm = k(valid());
-    expect(() => validateKnowledgeLinks(KFILE, fm, new Set(["/projects/demo", "/#also-built-demo"]))).not.toThrow();
+    expect(() => validateKnowledgeLinks(KFILE, fm, new Set(["/projects/demo", "/projects#also-built-demo"]))).not.toThrow();
     expect(() => validateKnowledgeLinks(KFILE, fm, new Set(["/projects/demo"]))).toThrow(
-      'module "CMPE 3220" links to "/#also-built-demo", which is not an existing project or also-built entry',
+      'module "CMPE 3220" links to "/projects#also-built-demo", which is not an existing project or also-built entry',
     );
   });
 });

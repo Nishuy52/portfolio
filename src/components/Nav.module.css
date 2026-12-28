@@ -98,6 +98,11 @@
 
 /* On a phone: a panel from the left edge, over the page. */
 @media (max-width: 48rem) {
+  .header[data-away]:not(:focus-within):not(:has([data-open])) {
+    opacity: 0;
+    pointer-events: none;
+  }
+
   .toggle {
     position: relative;
     z-index: 2;
@@ -137,6 +142,10 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
+  .header {
+    transition: opacity 160ms ease-out;
+  }
+
   .list {
     transition:
       max-width 260ms ease-out,

@@ -25,7 +25,7 @@ content/                 MDX content with frontmatter (validated strictly at bui
   about.mdx              Base: about + skills summary
   projects/*.mdx         case studies, one per pitch (P1–P5)
   detours.mdx            heading of the glacier crossing ("Detours")
-  also-built/*.mdx       its one-liners (their anchors stay /#also-built-<slug>)
+  also-built/*.mdx       its one-liners (their anchors stay /projects#also-built-<slug>)
   lead.mdx               On lead
   still-climbing.mdx     closing line
   contact.mdx            email, LinkedIn, GitHub (no phone number)
@@ -69,7 +69,7 @@ route has the fixed day look.
 
 `content/knowledge.mdx` lists semesters oldest first. Each module has `code`, `title`,
 `takeaway` (one line; `TODO(jason): ...` until written) and optional `related` links,
-which must be `/projects/<slug>` or `/#also-built-<slug>` (the glacier-crossing anchor)
+which must be `/projects/<slug>` or `/projects#also-built-<slug>` (the glacier-crossing anchor)
 and must resolve to a real entry. A module that runs over two semesters (UREx) is listed
 once with `continues: true`; the next semester shows it as "Continuing". Never add
 grades, units or the student number.
@@ -96,7 +96,7 @@ The Vermont semester (AY26/27 Semester 2) is added only once it begins.
 sketch: a pale wash under pen strokes. Everything is generated from fixed seeds; the peak
 is not a real mountain. The logic is in `lib/scene/` and has no React in it.
 
-**Views.** The switch in the header (`viewMode.ts`, `viewStore.ts`) turns *POV* on (first person)
+**Views.** The switch in the header (`viewMode.ts`, `viewStore.ts`) turns *Quick view* off (first person)
 or off (the wide mountain); it is kept in localStorage and restored before first paint as
 `<html data-journey>`:
 
@@ -104,7 +104,7 @@ or off (the wide mountain); it is kept in localStorage and restored before first
 |---|---|---|
 | `walk` | first person, capable desktop (the default there) | cards spaced out along the route; the camera follows scroll |
 | `steps` | first person chosen on a phone, tablet or slow device | cards scroll normally; one still view per section |
-| `wide` | POV off (the default everywhere else) | the whole mountain, the climber moving up it |
+| `wide` | Quick view on (the default everywhere else, and the only one on phones) | the whole mountain, the climber moving up it |
 
 **Ground.** In "stage" metres: x right, y up, -z into the mountain.
 
