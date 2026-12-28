@@ -306,6 +306,9 @@ export function paced({ pace }: Pick<Stay, "pace">, t: number): number {
 /** Metres of way over which each hand goes to the gear before a stop, and
  *  back after it: one, then the other. */
 const TO_GEAR: Record<Side, readonly [number, number]> = { right: [0.12, 0.004], left: [0.24, 0.124] };
+/** ... and on the rock, where one hand goes alone, it takes all of it. On the ice the other tool is swung next. */
+const ALONE = [0.24, 0.004] as const;
+export const ONE_HAND: ReadonlySet<StopId> = new Set(["p1-protection", "p1-protection-2", "p2-protection", "p3-protection", "p3-protection-2", "simul-glacier"]);
 /** The plan keeps both hands still this far either side of a stop. */
 export const STOP_REACH = 0.24;
 /** Where the hands go to from the belay while a card is read there: down
@@ -319,6 +322,8 @@ const QUICKER: Partial<Record<StopId, number>> = { "p2-belay": 0.45, "last-belay
  *  it, its fist no more than loosened. */
 const DROPS: ReadonlySet<StopId> = new Set(["last-belay"]);
 const DROPS_OPEN = 0.3;
+/** ... in this share of the time others take. */
+const FALLS = 0.6;
 /** With less than this between two things a hand goes from one to the other. */
 const STRAIGHT_ON = 0.12;
 /** On its way to gear and back a hand comes this much nearer the body, at
@@ -614,7 +619,7 @@ function atGear(m: Moment, plan: HandsPlan, s: number, now: Now): { grip: Grippe
   const spans = spansOf(m.rig, stop.id)?.[side];
   if (!spans?.length) return null;
   const p = clamp01(m.progress(stop.id, stop.at));
-  const [far, near] = TO_GEAR[side];
+  const [far, near] = ONE_HAND.has(stop.id) ? ALONE : TO_GEAR[side];
   // Before, during and after, by the way and by the stop.
   const before = p <= 0 ? ease(stop.at - s, far, near) : 1;
   const after = p >= 1 ? ease(s - stop.free, far, near) : 1;
@@ -636,8 +641,9 @@ function atGear(m: Moment, plan: HandsPlan, s: number, now: Now): { grip: Grippe
   } else {
     // Out of the picture in between, and there for a while.
     const over = Math.min(HAND_OVER[side] * (QUICKER[stop.id] ?? 1), done && next ? 0.42 * (next[0] - done[1]) : 1);
+    const falls = over * (DROPS.has(stop.id) ? FALLS : 1);
     if (next && p > next[0] - over) [from, share] = [next[0], ease(p, next[0] - over, next[0])];
-    else if (done && p < done[1] + over) [from, share, leaves] = [done[1], ease(p, done[1] + over, done[1]), true];
+    else if (done && p < done[1] + falls) [from, share, leaves] = [done[1], ease(p, done[1] + falls, done[1]), true];
   }
   const grip = gripAt(m.rig, plan, stop.id, side, from, now);
   // Reading a card at a belay, the hands go down the rope, out of its way.

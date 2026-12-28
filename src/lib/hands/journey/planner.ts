@@ -25,7 +25,7 @@ import type { Side } from "../skeleton";
 import { handOnTool } from "../tool";
 import type { HandsPlan, Stay } from "./plan";
 import { ON_RIDGE, routeAt, upperRoute } from "./route";
-import { JOURNEY_ARM, LIFT, STOP_REACH, armFor, armNearEye, facingOf, moving, paced, staying, shiftOf } from "./sample";
+import { JOURNEY_ARM, LIFT, ONE_HAND, STOP_REACH, armFor, armNearEye, facingOf, moving, paced, staying, shiftOf } from "./sample";
 import { sleeveEndSeen } from "./sight";
 import { crestAt, face, forearmDepth, gloveDepth, groundAt, shaftDepth, tipsOff } from "./surface";
 
@@ -276,7 +276,7 @@ const BESIDE_CRACK = 0.14;
  *  it to the side, thumb and all, or this far over it. */
 const BESIDE_BOLT = { across: 0.24, over: 0.2, hangs: 0.7 } as const;
 /** No tool is in beside the place for an ice screw, nor in the way of the crank, nor over it, where its shaft would hang before it: metres. */
-const BY_SCREW = { across: 0.24, under: 0.34, over: 0.7 } as const;
+const BY_SCREW = { across: 0.17, under: 0.23, over: 0.7 } as const;
 const SCREWS = Object.values(WALL_SITES).filter((q) => (q.suits as readonly string[]).includes("ice-screw")).map(({ u, v }) => V(...onStage([u, v, 0])));
 const byScrew = ({ position: { x, y } }: Hold) => SCREWS.some((q) => Math.abs(x - q.x) < BY_SCREW.across && y > q.y - BY_SCREW.under && y < q.y + BY_SCREW.over);
 /** The hands that go to the gear at a stop on the ice pitches. */
@@ -408,10 +408,11 @@ export function planHands(): Omit<HandsPlan, "empty" | "round"> {
     }
   }
   /** From a belay both hands come back, one after the other. */
-  const after = (q: { id: StopId }, side: Side) => (q.id.endsWith("-belay") ? CLEAR.left : CLEAR[side]);
+  const before = (q: { id: StopId }, side: Side) => (ONE_HAND.has(q.id) ? CLEAR.left : CLEAR[side]);
+  const after = (q: { id: StopId }, side: Side) => (q.id.endsWith("-belay") ? CLEAR.left : before(q, side));
   /** Where a hand leaves its tool for the gear: that has to be in ice. */
   const leaves = stops.flatMap((q) => (LEAVES[q.id] ?? []).map((side) => ({ side, from: q.at - CLEAR[side], to: q.free + after(q, side) })));
-  const atStops = (side: Side) => stops.map((q) => [q.at - CLEAR[side], q.free + after(q, side)] as const);
+  const atStops = (side: Side) => stops.map((q) => [q.at - before(q, side), q.free + after(q, side)] as const);
   const stay = (kind: Stay["kind"], from: number): Stay => ({ kind, from, to: from, position: V(0, 0, 0), quaternion: new Quaternion(), normal: V(0, 0, 1), lean: 0, pose: "rest", arc: 0 });
 
   /** Where the view is turned out to a card. */
@@ -493,7 +494,7 @@ export function planHands(): Omit<HandsPlan, "empty" | "round"> {
     if (last.kind !== "ready" && last.to < start) {
       // Before the other one sets off.
       const off = plan[other(side)].map((q) => q.to).find((to) => to > last.to + 0.05) ?? Infinity;
-      letGo("ready", side, last.to, Math.min(last.to + 0.3, last.to + (start - last.to) / 2, off));
+      letGo("ready", side, last.to, Math.min(last.to + 0.5, last.to + (start - last.to) / 2, off));
     }
     const before = list[list.length - 1];
     before.to = start;
@@ -662,8 +663,8 @@ export function planHands(): Omit<HandsPlan, "empty" | "round"> {
   drop(plan.left, "left", 19.2, 20);
   swap(plan.right, 76.6, 78.6, "free");
   climb(79, 85.35, plan, (side, j) => topHolds(side, V(...j.eye), j.heading, "ground"));
-  swap(plan.right, 85.4, 86.15, "ready");
-  swap(plan.left, 85.95, 86.7, "ready");
+  swap(plan.right, 85.4, 86.9, "ready");
+  swap(plan.left, 86.1, 87.6, "ready");
   // Still standing on the snow one tool may follow the other before it is in.
   const pieces = stops.filter((q) => LEAVES[q.id]).map(({ at }) => [at - CLEAR.right, at + CLEAR.right] as const);
   const [first] = pieces;
@@ -686,7 +687,7 @@ export function planHands(): Omit<HandsPlan, "empty" | "round"> {
   const ends = (side: Side) => plan[side][plan[side].length - 1].to;
   const order = (["left", "right"] as const).toSorted((p, q) => ends(p) - ends(q));
   const [from, then] = order.map(ends);
-  swap(plan[order[0]], from, Math.min(from + 0.75, Math.max(from + 0.35, then)), "free");
+  swap(plan[order[0]], from, Math.min(from + 0.75, Math.max(from + 0.7, then)), "free");
   swap(plan[order[1]], then, then + 0.75, "free");
   climb(ON_RIDGE + 0.7, ON_RIDGE + 23, plan, (side, j) => topHolds(side, V(...j.eye), j.heading + j.aside, "crest"));
   for (const side of ["left", "right"] as const) plan[side][plan[side].length - 1].to = 999;

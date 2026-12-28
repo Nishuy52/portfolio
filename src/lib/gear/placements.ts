@@ -178,8 +178,8 @@ function steadily(t: number): number {
 const ON_HANGER = [0.022, 0.03] as const;
 /** The share of each twist by hand in which the screw turns: then the hand lets go and rolls back for the next. */
 const TWIST = 0.55;
-/** The first twist is shorter: this share of the others. */
-const FIRST = 0.6;
+/** The first twist is from the middle, half as far as the others and as quick: this share of one is left of it. */
+const FIRST = 1 - TWIST / 2;
 /** How far the forearm rolls to either side in a twist: the rest of the half turn is in the fingers. */
 const ROLL = 50 * DEG;
 

@@ -31,8 +31,9 @@ const TURNS = 0.12, JERK = 0.15;
 const UNDER = 0.03, PASSING = 0.04;
 
 /** Where both are off what they hold at once, shares of the stop. At the last
- *  belay he stands, and the cord lies over the spike by itself. */
-const TOGETHER: Partial<Record<StopId, readonly (readonly [number, number])[]>> = {};
+ *  belay he stands, and as he comes back to the cord to tie it, it hangs over
+ *  the spike by itself: both hands come up for its two legs together. */
+const TOGETHER: Partial<Record<StopId, readonly (readonly [number, number])[]>> = { "last-belay": [[0.37, 0.41]] };
 
 const Y = new Vector3(0, 1, 0);
 const view = { width: 1440, height: 900 };
