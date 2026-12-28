@@ -153,7 +153,6 @@ const PROJECT_KEYS = [
   "pitch",
   "period",
   "role",
-  "team",
   "stack",
   "repos",
   "summary",
@@ -170,7 +169,6 @@ export function validateProject(file: string, data: Data, expectedSlug: string):
     pitch: c.integer("pitch", 1, PITCH_COUNT),
     period: c.string("period"),
     role: c.string("role"),
-    team: c.string("team"),
     stack: c.stringArray("stack"),
     repos: c.has("repos")
       ? c.objectArray("repos").map((r, i) => {

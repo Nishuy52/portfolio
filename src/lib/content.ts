@@ -48,7 +48,6 @@ export interface ProjectFrontmatter {
   pitch: number;
   period: string;
   role: string;
-  team: string;
   stack: string[];
   repos: ProjectRepo[];
   media?: ProjectMedia[];

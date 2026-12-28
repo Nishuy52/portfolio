@@ -49,12 +49,6 @@ export default async function ProjectPage({ params }: PageProps<"/projects/[slug
                 <MaybeTodo text={fm.role} />
               </dd>
             </div>
-            <div>
-              <dt>Team</dt>
-              <dd>
-                <MaybeTodo text={fm.team} />
-              </dd>
-            </div>
             <div className={styles.metaWide}>
               <dt>Stack</dt>
               <dd>{fm.stack.join(" · ")}</dd>

@@ -72,12 +72,6 @@ function Pitch({ project }: { project: ContentEntry<ProjectFrontmatter> }) {
                 <MaybeTodo text={fm.role} />
               </dd>
             </div>
-            <div>
-              <dt>Team</dt>
-              <dd>
-                <MaybeTodo text={fm.team} />
-              </dd>
-            </div>
           </dl>
           <ul className={styles.stack} aria-label="Stack">
             {fm.stack.map((s) => (

@@ -22,7 +22,6 @@ const validProject = () => ({
   pitch: 2,
   period: "2025–26",
   role: "Lead",
-  team: "3",
   stack: ["ROS 2", "C++"],
   repos: [{ name: "Code", url: "https://github.com/example/demo" }],
   summary: "A demo project.",
@@ -86,7 +85,7 @@ describe("validateProject", () => {
 
   it("rejects unknown keys with the allowed list", () => {
     expect(() => project({ repo: "https://github.com/x/y" })).toThrow(
-      'unknown field "repo" (allowed: slug, title, pitch, period, role, team, stack, repos, summary, media)',
+      'unknown field "repo" (allowed: slug, title, pitch, period, role, stack, repos, summary, media)',
     );
     expect(() => project({ repos: [{ name: "a", url: "https://a.example", stars: 3 }] })).toThrow(
       'unknown field "repos[0].stars"',
