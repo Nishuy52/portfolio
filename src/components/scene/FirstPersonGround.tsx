@@ -9,7 +9,7 @@ import { wallRise, wallSetback } from "@/lib/scene/face";
 import { drawRopeTeam } from "@/lib/scene/landmarks";
 import { snowHeightAt } from "@/lib/scene/glacier";
 import { groundInView, shows } from "@/lib/scene/inView";
-import { type Job, PARTS, fileOf, jobOf, middleOfChunk, openingJobs, partName } from "@/lib/scene/jobs";
+import { type Job, PARTS, type Part, fileOf, jobOf, laterJobs, middleOfChunk, nameOf, openingJobs, partName } from "@/lib/scene/jobs";
 import type { Journey } from "@/lib/scene/journey";
 import type { Surface } from "@/lib/scene/mountain";
 import { DETAIL, type SceneDetail } from "@/lib/scene/sceneMode";
@@ -33,7 +33,6 @@ export const SCENERY_SCALE = 0.15;
  *  and ridge, then the wall. */
 const ORDER = { scenery: 7, ground: 11, wall: 14 } as const;
 
-
 /** The drawings that go in here. */
 const GROUND_KINDS: ReadonlySet<string> = new Set(PARTS.map((part) => jobOf(part, DETAIL.full).kind));
 type GroundJob = Extract<Job, { kind: "chunk" | "landmark" | "foot" | "flanks" | "scenery" | "glacier" | "massif" | "ridge" }>;
@@ -56,7 +55,6 @@ function tiled(whole: BufferGeometry, made: { dispose(): void }[]): BufferGeomet
     return tile;
   });
 }
-
 
 /**
  * Everything the first-person climber stands on or looks at, drawn piece by
@@ -96,6 +94,15 @@ export function FirstPersonGround({
     return { wall: kit("wall", outlinePx), ground: kit("ground", outlinePx), scenery: kit("scenery", outlinePx * 0.75) };
   }, [uniforms, outlinePx]);
   useEffect(() => () => Object.values(materials).forEach((k) => Object.values(k).forEach((m) => m.dispose())), [materials]);
+
+  // Another view asks for other parts next; it does not undo what is there.
+  const want = useRef(wanted);
+  /** Goes on with the parts, or with others if the reader is elsewhere. */
+  const resume = useRef<() => void>(() => {});
+  useEffect(() => {
+    want.current = wanted;
+    resume.current();
+  }, [wanted]);
 
   useEffect(() => {
     const wallRoot = wall.current!;
@@ -140,14 +147,22 @@ export function FirstPersonGround({
       return live;
     };
 
-    const drawNext = async (): Promise<void> => {
-      if (!live || !left.length) return;
-      const j = wanted();
-      const needed = left.findIndex(shows(j, (name) => parts.has(name)));
-      // Nothing is missing here: go on from here, and round to the start.
+    const later = new Set(laterJobs(detail).map(nameOf));
+    const missing = () => {
+      const wantedHere = shows(want.current(), (name) => parts.has(name));
+      return left.filter(wantedHere);
+    };
+    /** Next, where nothing is missing: on from here, and round to the start.
+     *  Nobody downloads the glacier who has not set off. */
+    const ahead = (): Part | undefined => {
+      if (missing().length) return;
+      const j = want.current();
+      const may = left.filter((part) => j.firstPerson > 0 || !later.has(nameOf(jobOf(part, detail))));
       const here = PARTS.findIndex(shows(j, () => true));
-      const ahead = left.findIndex((part) => PARTS.indexOf(part) > here);
-      const [part] = left.splice(needed >= 0 ? needed : Math.max(0, ahead), 1);
+      return may.find((part) => PARTS.indexOf(part) > here) ?? may[0];
+    };
+    const put = async (part: Part): Promise<void> => {
+      left.splice(left.indexOf(part), 1);
       const { kind, ask } = jobOf(part, detail) as GroundJob;
       const isScenery = kind === "scenery";
       const group = await build(await draftsman.request(kind, ask), "chunk" in part ? "wall" : isScenery ? "scenery" : "ground");
@@ -161,23 +176,45 @@ export function FirstPersonGround({
       parts.set(group.name, group);
       performance.mark(`journey:${group.name}`);
       invalidate();
-      return drawNext();
+    };
+    /** One part after another, for as long as there is a next. */
+    const inTurn = (next: () => Part | undefined) => {
+      let busy = false;
+      return async () => {
+        if (busy) return;
+        busy = true;
+        for (let part = next(); live && part; part = next()) await put(part);
+        busy = false;
+      };
+    };
+    // What is missing does not wait for what is drawn ahead.
+    const [drawMissing, drawAhead] = [inTurn(() => missing()[0]), inTurn(ahead)];
+    resume.current = () => {
+      if (!left.length) return;
+      // All of it is asked for at once, the downloads first.
+      const jobs = missing().map((part) => jobOf(part, detail));
+      for (const job of jobs) if (fileOf(job)) draftsman.prepare(job);
+      for (const job of jobs) if (!fileOf(job)) draftsman.prepare(job);
+      void drawMissing();
+      void drawAhead();
     };
     // Whatever can be downloaded, all at once.
     for (const job of openingJobs(detail)) if (GROUND_KINDS.has(job.kind) && fileOf(job)) draftsman.prepare(job);
     // Once the scene around this knows where the reader is.
-    void Promise.resolve().then(drawNext);
+    void Promise.resolve().then(() => resume.current());
     return () => {
       live = false;
+      resume.current = () => {};
       wallRoot.clear();
       groundRoot.clear();
       sceneryRoot.clear();
       parts.clear();
       made.forEach((g) => g.dispose());
     };
-  }, [detail, draftsman, materials, invalidate, get, sceneryRef, parts, wanted]);
+  }, [detail, draftsman, materials, invalidate, get, sceneryRef, parts]);
 
   useFrame(() => {
+    resume.current();
     const shown = shows(getJourney(), (name) => parts.has(name));
     for (const part of PARTS) {
       const there = parts.get(partName(part));

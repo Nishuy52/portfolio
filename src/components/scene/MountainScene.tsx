@@ -217,11 +217,10 @@ function Journey({
   const state = useRef({
     layout: DEFAULT_LAYOUT,
     cardRight: undefined as number | undefined,
-    /** In first person now. Until its ground is drawn, the wide mountain
-     *  stands in. */
-    firstPerson: false,
     itemCards: null as ItemCards | null,
     progress: -1,
+    /** The last picture was drawn in first person; null before the first. */
+    drawnInside: null as boolean | null,
     moving: false,
     target: 0,
     readySent: false,
@@ -269,12 +268,6 @@ function Journey({
   useEffect(() => {
     const s = state.current;
     const view = (): Viewport => ({ width: window.innerWidth, height: window.innerHeight, cardRight: s.cardRight });
-    // A change of view is a cut, softened: the new picture fades in. At the
-    // top of the page both views are the same one.
-    if (s.progress >= 0 && (mode !== "wide") !== s.firstPerson && getPageProgress() > 0.01) {
-      get().gl.domElement.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 450, easing: "ease-out" });
-    }
-    s.firstPerson = mode !== "wide";
     s.progress = -1;
     s.itemCards = mode === "walk" ? createItemCards() : null;
     const retarget = (progress: number) => {
@@ -297,7 +290,9 @@ function Journey({
     const remeasure = () => {
       ({ layout: s.layout, cardRight: s.cardRight } = measurePage(pageLayout === "walk"));
       s.itemCards?.measure(view());
-      retarget(getPageProgress());
+      const { innerHeight, scrollY } = window;
+      const max = document.documentElement.scrollHeight - innerHeight;
+      retarget(max > 0 ? Math.min(1, scrollY / max) : 0);
       invalidate();
     };
 
@@ -363,11 +358,20 @@ function Journey({
     }
     s.moving = busy;
 
-    const journey = mode === "wide" ? progressionAt(s.progress, plan) : journeyAt(s.progress, plan);
-    if (wantsFirstPerson) {
-      const ready = isCovered(mode === "wide" ? wanted() : journey, PARTS, has);
-      if (ready !== groundReady) setGroundReady(ready);
+    // After a jump the ground there may not be drawn yet: the wide mountain
+    // stands in from this very frame on.
+    const asked = mode === "wide" ? wanted() : journeyAt(s.progress, plan);
+    const ready = !wantsFirstPerson || isCovered(asked, PARTS, has);
+    if (wantsFirstPerson && ready !== groundReady) setGroundReady(ready);
+    const firstPerson = mode !== "wide" && ready;
+    const journey = firstPerson ? asked : progressionAt(mode === "wide" ? s.progress : getPageProgress(), s.layout);
+    // A change of view is a cut, softened: the new picture fades in. At the
+    // top of the page both views are the same one. What only stands in is there
+    // at once: fading in, it would leave the sky empty.
+    if (ready && s.drawnInside !== null && s.drawnInside !== firstPerson && getPageProgress() > 0.01) {
+      three.gl.domElement.animate([{ opacity: 0.4 }, { opacity: 1 }], { duration: 450, easing: "ease-out" });
     }
+    s.drawnInside = firstPerson;
     const view: Viewport = { width, height, cardRight: s.cardRight };
     const pose = cameraPoseAt(journey, trail, view);
     camera.position.set(...pose.position);
@@ -376,12 +380,12 @@ function Journey({
     camera.near = pose.near;
     camera.setViewOffset(width, height, (-pose.shift * width) / 2, 0, width, height);
     camera.updateMatrixWorld();
-    s.itemCards?.place(journey, view);
+    if (firstPerson) s.itemCards?.place(journey, view);
 
     // Gear stays at the belay while the view pulls back, and goes with it.
-    const inside = mode !== "wide" && !pose.wide;
+    const inside = firstPerson && !pose.wide;
     const gear = inside || (journey.frame === "end" && pose.stageAlpha > 0.35);
-    const stops = mode === "wide" ? NO_STOPS : stopsAt(s.progress, plannedOf(plan), plan.screen, journey);
+    const stops = !firstPerson ? NO_STOPS : stopsAt(s.progress, plannedOf(plan), plan.screen, journey);
     setScene({ journey, stops, inside, gear, clearLeftOf: s.itemCards?.clearLeftOf(journey, stops.current, view) });
 
     // The two drawings. They change over behind the helmet.
@@ -413,7 +417,7 @@ function Journey({
     closeUpRef.current?.show(pose, journey.frame === "end" ? "belay" : "reach");
     const tod = getTimeOfDay();
     light.current = leaderLightAt(journey, pose, trail, height, tod);
-    applyPalette(uniforms, scenePaletteAt(tod), skyColorAt(tod), sunFor(tod, s.firstPerson, width, height));
+    applyPalette(uniforms, scenePaletteAt(tod), skyColorAt(tod), sunFor(tod, firstPerson, width, height));
     // The dome travels with the camera so it never parallaxes.
     skyRef.current?.position.copy(camera.position);
 

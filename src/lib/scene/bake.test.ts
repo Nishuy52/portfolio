@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { MANIFEST, OUT, fingerprint, readManifest } from "../../../scripts/fingerprint.mjs";
 import { type DrawRequest, draw } from "./drawing";
 import { groundInView, isCovered } from "./inView";
-import { PARTS, jobOf, nameOf, openingJobs, partName } from "./jobs";
+import { PARTS, jobOf, laterJobs, nameOf, openingJobs, partName } from "./jobs";
 import { journeyAt } from "./journey";
 import { pack, unpack } from "./pack";
 import { DETAIL } from "./sceneMode";
@@ -62,17 +62,20 @@ describe.skipIf(!manifest)(`the drawings in ${MANIFEST}`, () => {
     expect(fingerprint(root, manifest!.sources)).toBe(manifest!.version);
   });
 
-  it("are the opening of the climb, at both qualities", () => {
-    const wanted = Object.values(DETAIL).flatMap(openingJobs).map(nameOf);
+  it("are the opening of the climb and what is slow to draw, at both qualities", () => {
+    const wanted = Object.values(DETAIL).flatMap((detail) => [...openingJobs(detail), ...laterJobs(detail)]).map(nameOf);
     expect(new Set(Object.keys(manifest!.files))).toEqual(new Set(wanted));
     expect(manifest!.bytes.full).toBeLessThan(2.1e6);
     expect(manifest!.bytes.lite).toBeLessThan(1.05e6);
+    // Of these a reader has one quality, and only on the way there.
+    const later = new Set(Object.values(DETAIL).flatMap(laterJobs).map(nameOf));
+    expect([...later].reduce((sum, name) => sum + manifest!.files[name], 0)).toBeLessThan(3e6);
   });
 
   it("are what is drawn today", () => {
-    for (const job of openingJobs(DETAIL.lite)) {
+    for (const job of [...openingJobs(DETAIL.lite), ...laterJobs(DETAIL.lite)]) {
       const off = worst(drawn(job as ReturnType<typeof jobOf>), read(nameOf(job)));
-      expect(off.position, nameOf(job)).toBeLessThan(job.kind === "mountain" || job.kind === "scenery" ? 0.02 : 0.0011);
+      expect(off.position, nameOf(job)).toBeLessThan(job.kind === "mountain" || job.kind === "scenery" ? 0.02 : job.kind === "chunk" ? 0.0011 : 0.002);
       expect(off.normal, nameOf(job)).toBeLessThan(0.001);
     }
   });

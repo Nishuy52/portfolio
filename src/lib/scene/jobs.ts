@@ -1,6 +1,7 @@
 /**
- * What the home page asks the draftsman for. The opening of the climb is
- * drawn when the site is built (scripts/bake.mjs).
+ * What the home page asks the draftsman for. The opening of the climb, and
+ * what takes longest to draw, are drawn when the site is built
+ * (scripts/bake.mjs).
  */
 
 import type { DrawJobs, DrawKind } from "./drawing";
@@ -74,6 +75,18 @@ export function openingJobs(detail: SceneDetail): Job[] {
     ...(detail === DETAIL.full ? [groundJob("scenery", detail)] : []),
   ];
 }
+/** Of the rest, what takes longest to draw for its size: also drawn when the
+ *  site is built, and downloaded when it is wanted. The upper wall from afar
+ *  is the same at either quality. A phone draws its own ridge and wall, which
+ *  are coarser, on the way there. */
+export const laterJobs = (detail: SceneDetail): Job[] => {
+  const full = detail === DETAIL.full;
+  const sets: GroundSet[] = full ? ["glacier", "massif", "ridge"] : ["glacier", "massif"];
+  const isSlow = (part: Part) => ("set" in part ? sets.includes(part.set) : part.far || (full && SLOW_CHUNKS.includes(part.chunk)));
+  return PARTS.filter(isSlow).map((part) => jobOf(part, detail));
+};
+/** The third pitch, near to. */
+const SLOW_CHUNKS = [5, 6];
 export const mountainJob = (detail: SceneDetail): Extract<Job, { kind: "mountain" }> => ({ kind: "mountain", ask: { terrainStep: detail.terrainStep, ink: detail.mountain } });
 
 /** Its file, without the ending: what was asked, spelt out. */
@@ -83,7 +96,7 @@ export function nameOf({ kind, ask }: { kind: DrawKind; ask: object }): string {
 }
 
 /** The files there are, at either quality. */
-const baked = new Set(Object.values(DETAIL).flatMap(openingJobs).map(nameOf));
+const baked = new Set(Object.values(DETAIL).flatMap((detail) => [...openingJobs(detail), ...laterJobs(detail)]).map(nameOf));
 /** Where a drawing can be downloaded; undefined if it has to be drawn here,
  *  or if this build has none. */
 export function fileOf(job: { kind: DrawKind; ask: object }): string | undefined {
