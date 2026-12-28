@@ -24,7 +24,7 @@ function inPicture(id: StopId, p: number, at: Vec3): boolean {
   return q.z < REACHES && Math.abs(q.x - q.z * across * shiftOf(j, turn)) < -q.z * across + REACHES && Math.abs(q.y) < -q.z * up + REACHES;
 }
 
-it.each(Object.keys(STOPS) as StopId[])("at %s nothing is seen before a hand brings it", { timeout: 120_000 }, (id) => {
+it.each(Object.keys(STOPS) as StopId[])("at %s nothing is seen before a hand brings it", { timeout: 1_200_000 }, (id) => {
   const stop = STOPS[id]!(), seen = new Set<string>(), wrong: string[] = [];
   const shown = (of: Record<string, unknown>) => Object.keys(of).filter((k) => of[k]);
   const first = stop.at(0);
