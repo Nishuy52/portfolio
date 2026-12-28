@@ -38,7 +38,7 @@ export const metadata: Metadata = {
     template: "%s · Jason Chen",
   },
   description:
-    "Jason Chen — robotics engineer. Computer Engineering at NUS College. Projects in ROS 2, autonomous robots, embedded systems and FPGA.",
+    "Jason Chen — robotics engineer. Computer Engineering at NUS College. Projects in ROS 2, autonomous robots and embedded systems.",
   // OG image arrives in phase 8.
 };
 

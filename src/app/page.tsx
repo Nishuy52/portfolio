@@ -143,15 +143,9 @@ export default function Home() {
               <Mdx source={about.body} />
               <dl className={styles.skills}>
                 <div>
-                  <dt className="mono">Hard skills</dt>
-                  <dd>{about.frontmatter.hardSkills.join(" · ")}</dd>
+                  <dt className="mono">Skills</dt>
+                  <dd>{about.frontmatter.skills.join(" · ")}</dd>
                 </div>
-                {about.frontmatter.softSkills && (
-                  <div>
-                    <dt className="mono">Soft skills</dt>
-                    <dd>{about.frontmatter.softSkills.join(" · ")}</dd>
-                  </div>
-                )}
                 <div>
                   <dt className="mono">Languages</dt>
                   <dd>{about.frontmatter.languages.join(" · ")}</dd>

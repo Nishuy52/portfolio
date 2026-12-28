@@ -197,9 +197,9 @@ describe("validateTrip", () => {
 describe("single-file sections", () => {
   it("validates approach, about, lead, still-climbing and contact", () => {
     expect(validateApproach("a", { name: "N", headline: "H", sub: "S" })).toEqual({ name: "N", headline: "H", sub: "S" });
-    expect(validateAbout("a", { title: "T", hardSkills: ["C"], languages: ["English"] })).toEqual({
+    expect(validateAbout("a", { title: "T", skills: ["C"], languages: ["English"] })).toEqual({
       title: "T",
-      hardSkills: ["C"],
+      skills: ["C"],
       languages: ["English"],
     });
     expect(

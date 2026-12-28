@@ -90,8 +90,7 @@ export interface ApproachFrontmatter {
 
 export interface AboutFrontmatter {
   title: string;
-  hardSkills: string[];
-  softSkills?: string[];
+  skills: string[];
   languages: string[];
 }
 

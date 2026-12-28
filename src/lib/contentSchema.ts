@@ -246,13 +246,12 @@ export function validateApproach(file: string, data: Data): ApproachFrontmatter 
 
 export function validateAbout(file: string, data: Data): AboutFrontmatter {
   const c = checker(file, data);
-  c.only(["title", "hardSkills", "softSkills", "languages"]);
+  c.only(["title", "skills", "languages"]);
   const fm: AboutFrontmatter = {
     title: c.string("title"),
-    hardSkills: c.stringArray("hardSkills"),
+    skills: c.stringArray("skills"),
     languages: c.stringArray("languages"),
   };
-  if (c.has("softSkills")) fm.softSkills = c.stringArray("softSkills");
   return fm;
 }
 
