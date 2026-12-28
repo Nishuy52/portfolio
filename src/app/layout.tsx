@@ -28,7 +28,7 @@ const plexMono = IBM_Plex_Mono({
   display: "swap",
 });
 
-const SITE_TITLE = "Jason Chen — Robotics & embedded engineer";
+const SITE_TITLE = "Jason Chen — Robotics engineer";
 
 export const metadata: Metadata = {
   // Production URL. Update if a custom domain is added later.
@@ -38,7 +38,7 @@ export const metadata: Metadata = {
     template: "%s · Jason Chen",
   },
   description:
-    "Jason Chen — robotics and embedded engineer. Computer Engineering at NUS College. Projects in ROS 2, autonomous robots, embedded systems and FPGA.",
+    "Jason Chen — robotics engineer. Computer Engineering at NUS College. Projects in ROS 2, autonomous robots, embedded systems and FPGA.",
   // OG image arrives in phase 8.
 };
 

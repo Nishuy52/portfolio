@@ -1,6 +1,6 @@
 # Portfolio
 
-Personal site for Jason Chen, robotics and embedded engineer. The professional half is a
+Personal site for Jason Chen, robotics engineer. The professional half is a
 single climb up a generated mountain (`/`); the personal half is an isometric basecamp gear
 wall (`/basecamp`).
 
