@@ -17,7 +17,7 @@ export const LOADING_SCRIPT = `(function(){try{if(location.pathname!=="/"||locat
 
 /** How far along it is when each of these is done; about their share of the
  *  wait. */
-const STEPS = { page: 0.35, code: 0.5, drawing: 0.85 } as const;
+const STEPS = { page: 0.25, code: 0.35, drawing: 0.7 } as const;
 
 export function loaded(step: keyof typeof STEPS): void {
   const html = document.documentElement;

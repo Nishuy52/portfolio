@@ -3,35 +3,30 @@
 import { Component, type ReactNode, useEffect, useState, useSyncExternalStore } from "react";
 import dynamic from "next/dynamic";
 import { selectSceneConfig } from "@/lib/scene/sceneMode";
-import { setSceneAvailable, useJourneyView } from "@/lib/scene/viewStore";
+import { readEnvironment, setSceneAvailable, useJourneyView } from "@/lib/scene/viewStore";
 import { liftVeil, loaded } from "@/lib/loadingVeil";
 import { ViewToggle } from "./ViewToggle";
 import styles from "./SceneBackdrop.module.css";
 
-/** The 3D chunk (three, R3F, shaders) loads only on the client, after the
- *  static page has rendered; the CSS gradient is the backdrop until then. */
-const MountainScene = dynamic(
-  () =>
-    import("./MountainScene").then((scene) => {
-      loaded("code");
-      return scene;
-    }),
-  { ssr: false },
-);
+/** The 3D code (three, R3F, shaders); the CSS gradient, or the still over it
+ *  (LoadingVeil), is the backdrop until it is there. */
+const load = () =>
+  import("./MountainScene").then((scene) => {
+    loaded("code");
+    return scene;
+  });
+const MountainScene = dynamic(load, { ssr: false });
 
-let webglSupport: boolean | undefined;
-/** Can this browser create a WebGL2 context? Probed once, then released. */
-function probeWebGL(): boolean {
-  if (webglSupport === undefined) {
-    try {
-      const gl = document.createElement("canvas").getContext("webgl2");
-      webglSupport = !!gl;
-      gl?.getExtension("WEBGL_lose_context")?.loseContext();
-    } catch {
-      webglSupport = false;
-    }
-  }
-  return webglSupport;
+/** Can this browser do WebGL2 at all? Whether it then gives us a context shows
+ *  when the scene asks for one (SceneErrorBoundary): to try it out first would
+ *  hold up the page twice, for a second or more each on a cold start. */
+const hasWebGL = () => typeof WebGL2RenderingContext !== "undefined";
+
+// Opened on the home page: the code and the mountain are sent for before the
+// page is hydrated, and arrive while the context is being made.
+if (typeof window !== "undefined" && window.location.pathname === "/" && hasWebGL()) {
+  const config = selectSceneConfig({ webgl: true, ...readEnvironment() }, "wide");
+  if (config.kind === "webgl") load().then((scene) => scene.prepareMountain(config.detail), () => {});
 }
 
 const noSubscribe = () => () => {};
@@ -71,7 +66,7 @@ export function SceneBackdrop() {
   // Null on the server and while hydrating: the canvas and the control
   // appear only afterwards, so the static HTML paints without waiting.
   const view = useJourneyView();
-  const webgl = useSyncExternalStore(noSubscribe, probeWebGL, () => false);
+  const webgl = useSyncExternalStore(noSubscribe, hasWebGL, () => false);
   const dpr = useSyncExternalStore(noSubscribe, () => window.devicePixelRatio || 1, () => 1);
   const [failed, setFailed] = useState(false);
   const [ready, setReady] = useState(false);

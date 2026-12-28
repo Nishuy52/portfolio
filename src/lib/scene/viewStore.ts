@@ -28,7 +28,7 @@ let sceneAvailable = true;
 let state: ViewState | null = null;
 const listeners = new Set<() => void>();
 
-function readEnvironment(): ViewEnvironment {
+export function readEnvironment(): ViewEnvironment {
   const nav = navigator as Navigator & { deviceMemory?: number };
   const matches = (q: string) => window.matchMedia(q).matches;
   return {

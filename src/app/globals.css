@@ -258,3 +258,9 @@ section[id] {
 main:focus {
   outline: none;
 }
+
+/* Under the loading screen (lib/loadingVeil) nothing else is painted: the
+   graphics card is busy enough with the scene. */
+html[data-loading="on"] :is(main section, header) {
+  visibility: hidden;
+}

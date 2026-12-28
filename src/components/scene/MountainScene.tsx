@@ -32,7 +32,7 @@ import { SECOND_PATH, SECOND_WAY, getRidge } from "@/lib/scene/placements";
 import { NO_STOPS, stopsAt } from "@/lib/scene/stops";
 import { measurePage } from "@/lib/scene/measurePage";
 import { scenePaletteAt } from "@/lib/scene/scenePalette";
-import { type SceneConfig, createFrameMonitor, lowerDpr } from "@/lib/scene/sceneMode";
+import { type SceneConfig, type SceneDetail, createFrameMonitor, lowerDpr } from "@/lib/scene/sceneMode";
 import { RESTORE_TIMEOUT_MS, createContextLossTracker } from "@/lib/scene/contextLoss";
 import { type Draftsman, createDraftsman } from "@/lib/scene/draftsman";
 import type { MountainDrawing } from "@/lib/scene/mountain";
@@ -157,6 +157,18 @@ function useContextLossGuard(onContextLost: () => void) {
   }, [gl, invalidate]);
 }
 
+function drawMountain(detail: SceneDetail) {
+  const draftsman = createDraftsman();
+  const drawing = draftsman.request("mountain", mountainJob(detail).ask);
+  void drawing.then(() => loaded("drawing"));
+  return { detail, draftsman, drawing };
+}
+/** Begun before there was a scene to put it in; the first scene takes it. */
+let early: ReturnType<typeof drawMountain> | null = null;
+export function prepareMountain(detail: SceneDetail): void {
+  early ??= drawMountain(detail);
+}
+
 /** Waits for the worker to draw the mountain; the CSS backdrop is on screen
  *  until the first frame of it (onReady). */
 /** Everything here keeps to its `renderOrder`; within one, the nearest first,
@@ -168,13 +180,10 @@ function ClimbScene({ onContextLost, ...props }: SceneProps) {
   const { detail } = props.config;
   const [drawn, setDrawn] = useState<{ draftsman: Draftsman; drawing: MountainDrawing } | null>(null);
   useEffect(() => {
-    const draftsman = createDraftsman();
-    void draftsman
-      .request("mountain", mountainJob(detail).ask)
-      .then((drawing) => {
-        loaded("drawing");
-        setDrawn({ draftsman, drawing });
-      });
+    const { draftsman, drawing } = early?.detail === detail ? early : drawMountain(detail);
+    if (early && early.draftsman !== draftsman) early.draftsman.dispose();
+    early = null;
+    void drawing.then((drawing) => setDrawn({ draftsman, drawing }));
     return () => {
       draftsman.dispose();
       setDrawn(null);
@@ -490,6 +499,27 @@ function Journey({
   );
 }
 
+/** A ResizeObserver that also reports at once. The browser's own waits for the
+ *  next frame, which on a first visit can be most of a second away; R3F makes
+ *  no renderer before it knows the size. */
+class SizeAtOnce implements ResizeObserver {
+  private readonly later: ResizeObserver;
+  constructor(private readonly report: ResizeObserverCallback) {
+    this.later = new ResizeObserver(report);
+  }
+  observe(target: Element, options?: ResizeObserverOptions): void {
+    this.later.observe(target, options);
+    this.report([], this);
+  }
+  unobserve(target: Element): void {
+    this.later.unobserve(target);
+  }
+  disconnect(): void {
+    this.later.disconnect();
+  }
+}
+const RESIZE = { polyfill: SizeAtOnce };
+
 export default function MountainScene({
   config,
   layout,
@@ -505,6 +535,7 @@ export default function MountainScene({
   return (
     <Canvas
       dpr={dpr}
+      resize={RESIZE}
       frameloop="demand"
       flat
       gl={{ antialias: true, alpha: false, powerPreference: "default" }}
