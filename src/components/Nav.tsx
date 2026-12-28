@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useId, useReducer, useRef, useSyncExternalStore } from "react";
+import { useEffect, useId, useReducer, useRef } from "react";
 import styles from "./Nav.module.css";
 import { closesOnKey, closesOnPointer, menuReducer } from "./navMenu";
 
@@ -28,31 +28,17 @@ function current(href: string, within: (p: string) => boolean, pathname: string)
   return within(pathname) ? "true" : undefined;
 }
 
-/** Label of the section the current page belongs to, shown in the compact bar. */
-export function hereLabel(pathname: string): string {
-  for (const link of LINKS) {
-    if (!("external" in link) && current(link.href, link.within, pathname)) return link.label;
-  }
-  return LINKS[0].label;
-}
-
-const noop = () => () => {};
-
 /**
- * Main navigation. On wide screens it is one row of links. On narrow screens,
- * once hydrated, it collapses to the current section plus a "Menu" disclosure
- * button; without JS the full list stays visible and wraps instead.
+ * Main navigation: three lines in the top left corner. The links come
+ * out beside them when the mouse is over it, and on a tap or a key press (on a
+ * phone, in a panel from the left); they go when the mouse or the focus leaves. Without JS the links stay in a row.
  */
 export function Nav() {
   const pathname = usePathname() ?? "/";
   const listId = useId();
   const navRef = useRef<HTMLElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
-  const enhanced = useSyncExternalStore(
-    noop,
-    () => true,
-    () => false,
-  );
+  const hovered = useRef(false);
   const [menu, dispatch] = useReducer(menuReducer, { open: false, path: pathname });
 
   // A route change closes the menu (adjusted during render, not in an effect).
@@ -83,32 +69,37 @@ export function Nav() {
         ref={navRef}
         aria-label="Main"
         className={styles.nav}
-        data-enhanced={enhanced ? "" : undefined}
         data-open={open ? "" : undefined}
+        onPointerEnter={(e) => {
+          if (e.pointerType !== "mouse") return;
+          hovered.current = true;
+          dispatch({ type: "open" });
+        }}
+        onPointerLeave={() => {
+          if (!hovered.current) return;
+          hovered.current = false;
+          dispatch({ type: "close" });
+        }}
+        onBlur={(e) => e.relatedTarget && !e.currentTarget.contains(e.relatedTarget) && dispatch({ type: "close" })}
       >
-        {enhanced && (
-          <div className={styles.bar}>
-            <span className={styles.here}>{hereLabel(pathname)}</span>
-            <button
-              ref={buttonRef}
-              type="button"
-              className={styles.toggle}
-              aria-expanded={open}
-              aria-controls={listId}
-              onClick={() => dispatch({ type: "toggle" })}
-            >
-              Menu
-            </button>
-          </div>
-        )}
+        <div className={styles.scrim} onClick={() => dispatch({ type: "close" })} />
+        <button
+          ref={buttonRef}
+          type="button"
+          className={styles.toggle}
+          aria-label="Menu"
+          aria-expanded={open}
+          aria-controls={listId}
+          // Under a mouse it is open already: a click does not take it away.
+          onClick={() => dispatch({ type: hovered.current ? "open" : "toggle" })}
+        >
+          <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
+            <path d="M2.5 5h15M2.5 10h15M2.5 15h15" />
+          </svg>
+        </button>
         <ul id={listId} className={styles.list}>
-          {LINKS.map((link, i) => (
-            <li key={link.href} className={styles.item}>
-              {i > 0 && (
-                <span className={styles.sep} aria-hidden="true">
-                  ·
-                </span>
-              )}
+          {LINKS.map((link) => (
+            <li key={link.href}>
               {"external" in link ? (
                 <a href={link.href} className={styles.link}>
                   {link.label}

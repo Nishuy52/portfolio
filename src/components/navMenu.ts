@@ -1,5 +1,5 @@
 /**
- * State for the compact (narrow-screen) nav disclosure. Pure so it can be
+ * State for the menu. Pure so it can be
  * unit-tested without a DOM; Nav.tsx wires it to events.
  */
 export interface MenuState {
@@ -10,6 +10,7 @@ export interface MenuState {
 
 export type MenuAction =
   | { type: "toggle" }
+  | { type: "open" }
   | { type: "close" }
   | { type: "route"; path: string };
 
@@ -17,6 +18,8 @@ export function menuReducer(state: MenuState, action: MenuAction): MenuState {
   switch (action.type) {
     case "toggle":
       return { ...state, open: !state.open };
+    case "open":
+      return state.open ? state : { ...state, open: true };
     case "close":
       return state.open ? { ...state, open: false } : state;
     case "route":

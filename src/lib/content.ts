@@ -103,11 +103,13 @@ export interface LeadEntry {
 
 export interface LeadFrontmatter {
   title: string;
+  subtitle: string;
   entries: LeadEntry[];
 }
 
 export interface DetoursFrontmatter {
   title: string;
+  subtitle: string;
 }
 
 export interface StillClimbingFrontmatter {

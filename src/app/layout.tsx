@@ -4,6 +4,7 @@ import { Analytics } from "@vercel/analytics/next";
 import { Nav } from "@/components/Nav";
 import { SmoothScroll } from "@/components/SmoothScroll";
 import { TimeOfDayController } from "@/components/TimeOfDayController";
+import { LOADING_SCRIPT } from "@/lib/loadingVeil";
 import { VIEW_RESTORE_SCRIPT } from "@/lib/scene/viewMode";
 import { TOD_RESTORE_SCRIPT } from "@/lib/todRestore";
 import "lenis/dist/lenis.css";
@@ -53,7 +54,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       suppressHydrationWarning
     >
       <head>
-        <script dangerouslySetInnerHTML={{ __html: `${TOD_RESTORE_SCRIPT}${VIEW_RESTORE_SCRIPT};` }} />
+        <script dangerouslySetInnerHTML={{ __html: `${TOD_RESTORE_SCRIPT}${VIEW_RESTORE_SCRIPT};${LOADING_SCRIPT};` }} />
       </head>
       <body>
         <a href="#main" className="skip-link">

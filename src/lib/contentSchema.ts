@@ -257,9 +257,10 @@ export function validateAbout(file: string, data: Data): AboutFrontmatter {
 
 export function validateLead(file: string, data: Data): LeadFrontmatter {
   const c = checker(file, data);
-  c.only(["title", "entries"]);
+  c.only(["title", "subtitle", "entries"]);
   return {
     title: c.string("title"),
+    subtitle: c.string("subtitle"),
     entries: c.objectArray("entries").map((e, i) => {
       const ec = checker(file, e, `entries[${i}].`);
       ec.only(["role", "org", "period", "detail"]);
@@ -277,8 +278,8 @@ export function validateLead(file: string, data: Data): LeadFrontmatter {
 
 export function validateDetours(file: string, data: Data): DetoursFrontmatter {
   const c = checker(file, data);
-  c.only(["title"]);
-  return { title: c.string("title") };
+  c.only(["title", "subtitle"]);
+  return { title: c.string("title"), subtitle: c.string("subtitle") };
 }
 
 export function validateStillClimbing(file: string, data: Data): StillClimbingFrontmatter {

@@ -203,7 +203,7 @@ describe("single-file sections", () => {
       languages: ["English"],
     });
     expect(
-      validateLead("l", { title: "On lead", entries: [{ role: "R", org: "O", period: "2024", detail: "D" }] }).entries,
+      validateLead("l", { title: "On lead", subtitle: "S", entries: [{ role: "R", org: "O", period: "2024", detail: "D" }] }).entries,
     ).toEqual([{ role: "R", org: "O", period: "2024", detail: "D" }]);
     expect(validateStillClimbing("s", { title: "T", closing: "C" })).toEqual({ title: "T", closing: "C" });
     expect(
@@ -220,7 +220,7 @@ describe("single-file sections", () => {
     expect(() => validateApproach("a", { name: "N", headline: "H", sub: "S", altitude: 1 })).toThrow(
       'unknown field "altitude"',
     );
-    expect(() => validateLead("l", { title: "T", entries: [{ role: "R", org: "O" }] })).toThrow(
+    expect(() => validateLead("l", { title: "T", subtitle: "S", entries: [{ role: "R", org: "O" }] })).toThrow(
       'missing required field "entries[0].period"',
     );
     expect(() =>

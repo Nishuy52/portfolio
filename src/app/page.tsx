@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Email } from "@/components/Email";
 import { MaybeTodo, Mdx } from "@/components/Mdx";
 import { Topo } from "@/components/Topo";
+import { LoadingVeil } from "@/components/scene/LoadingVeil";
 import { SceneBackdrop } from "@/components/scene/SceneBackdrop";
 import {
   type ContentEntry,
@@ -114,6 +115,7 @@ export default function Home() {
   return (
     <div className={styles.climb} data-tod-home>
       <SceneBackdrop />
+      <LoadingVeil />
 
       <section id="approach" className={styles.hero} aria-labelledby="approach-title" data-segment="approach" data-theme="night">
         {/* Backplate behind the text, opacity --hero-scrim (lib/timeOfDay). */}
@@ -171,6 +173,7 @@ export default function Home() {
             <div className={styles.panelBody}>
               <div className={styles.wayHeading} data-way-heading="glacier">
                 <h2 id="glacier-title">{detours.title}</h2>
+                <p className={styles.waySub}>{detours.subtitle}</p>
               </div>
               <ul className={styles.alsoBuilt}>
                 {alsoBuilt.map((a) => (
@@ -207,8 +210,8 @@ export default function Home() {
             <Topo seed="on-lead" />
             <div className={styles.panelBody}>
               <div className={styles.wayHeading}>
-                <p className={`${styles.label} mono`}>Leadership</p>
                 <h2 id="on-lead-title">{lead.title}</h2>
+                <p className={styles.waySub}>{lead.subtitle}</p>
               </div>
               <ul className={styles.lead}>
                 {lead.entries.map((e, i) => (

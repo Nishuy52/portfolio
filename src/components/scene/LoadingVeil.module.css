@@ -1,0 +1,42 @@
+.veil {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: none;
+  place-items: center;
+  pointer-events: none;
+  color: var(--text);
+  background: color-mix(in srgb, var(--surface) 35%, transparent);
+  backdrop-filter: blur(16px);
+}
+
+:global(html[data-loading]) .veil {
+  display: grid;
+}
+
+:global(html[data-loading="off"]) .veil {
+  opacity: 0;
+}
+
+.mark {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-3);
+  letter-spacing: 0.08em;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .veil {
+    transition: opacity 600ms ease-out;
+  }
+
+  .mark {
+    animation: waiting 1.4s ease-in-out infinite alternate;
+  }
+}
+
+@keyframes waiting {
+  from {
+    opacity: 0.45;
+  }
+}

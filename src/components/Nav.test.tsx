@@ -4,7 +4,7 @@ import { closesOnKey, closesOnPointer, menuReducer, type MenuState } from "./nav
 
 vi.mock("next/navigation", () => ({ usePathname: () => "/knowledge" }));
 
-const { Nav, hereLabel } = await import("./Nav");
+const { Nav } = await import("./Nav");
 
 const closed: MenuState = { open: false, path: "/" };
 
@@ -13,6 +13,12 @@ describe("menuReducer", () => {
     const opened = menuReducer(closed, { type: "toggle" });
     expect(opened).toEqual({ open: true, path: "/" });
     expect(menuReducer(opened, { type: "toggle" })).toEqual(closed);
+  });
+
+  it("opens once, however often the mouse comes over it", () => {
+    const opened = menuReducer(closed, { type: "open" });
+    expect(opened.open).toBe(true);
+    expect(menuReducer(opened, { type: "open" })).toBe(opened);
   });
 
   it("close is a no-op when already closed", () => {
@@ -47,20 +53,11 @@ describe("close triggers", () => {
 });
 
 describe("<Nav>", () => {
-  it("names the current section for the compact bar", () => {
-    expect(hereLabel("/")).toBe("My journey");
-    expect(hereLabel("/projects/x")).toBe("My journey");
-    expect(hereLabel("/knowledge")).toBe("Knowledge");
-    expect(hereLabel("/basecamp/trip")).toBe("Basecamp");
-    expect(hereLabel("/basecamp/contact")).toBe("Contact");
-    expect(hereLabel("/nowhere")).toBe("My journey");
-  });
-
-  it("server-renders the full link list and no menu button (no-JS fallback)", () => {
+  it("server-renders the full link list (no-JS fallback) and a closed menu button", () => {
     const html = renderToString(<Nav />);
     for (const label of ["My journey", "Knowledge", "Basecamp", "CV", "Contact"]) expect(html).toContain(`>${label}</a>`);
-    expect(html).not.toContain("<button");
-    expect(html).not.toContain("data-enhanced");
+    expect(html).toMatch(/<button[^>]*aria-label="Menu"[^>]*aria-expanded="false"/);
+    expect(html).not.toContain("data-open");
     expect(html).toMatch(/aria-current="page" href="\/knowledge"/);
   });
 });

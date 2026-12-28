@@ -4,6 +4,7 @@ import { Component, type ReactNode, useEffect, useState, useSyncExternalStore } 
 import dynamic from "next/dynamic";
 import { selectSceneConfig } from "@/lib/scene/sceneMode";
 import { setSceneAvailable, useJourneyView } from "@/lib/scene/viewStore";
+import { liftVeil } from "@/lib/loadingVeil";
 import { ViewToggle } from "./ViewToggle";
 import styles from "./SceneBackdrop.module.css";
 
@@ -72,6 +73,9 @@ export function SceneBackdrop() {
   useEffect(() => {
     if (hydrated) setSceneAvailable(available);
   }, [hydrated, available]);
+  useEffect(() => {
+    if (hydrated && (ready || !available)) liftVeil();
+  }, [hydrated, ready, available]);
 
   const config = view && selectSceneConfig({ webgl: available, ...view.env }, view.layout, dpr);
 

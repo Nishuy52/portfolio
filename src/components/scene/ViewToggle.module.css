@@ -1,6 +1,5 @@
-/* Beside the nav, in the band at the top that cards already pass under.
-   Narrower windows have no room there, so it sits in the page itself, under
-   the nav on the first screen, and never covers a card. */
+/* In the corner across from the menu. In a narrow window the cards are as wide
+   as it is: there it stays on the first screen and never covers one. */
 .toggle {
   position: fixed;
   top: var(--space-3);
@@ -135,16 +134,9 @@
   visibility: visible;
 }
 
-@media (max-width: 1160px) {
+@media (max-width: 48rem) {
   .toggle {
     position: absolute;
-    top: 5.25rem;
-  }
-}
-
-@media (max-width: 40rem) {
-  .toggle {
-    right: var(--space-3);
   }
 }
 
