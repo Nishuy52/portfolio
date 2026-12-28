@@ -5,6 +5,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import type { SampleRig } from "@/lib/rigs/contract";
 import { loadRig, sampleRig } from "@/lib/rigs/sample";
 import { type Journey, cardRightOf, itemPlacementAt, lensOf, standOf, turnFor } from "@/lib/scene/journey";
+import { walkPage } from "@/lib/scene/testPage";
 import { SWING } from "../climb";
 import { wristForGrip } from "../ik";
 import { getPose } from "../poses";
@@ -23,12 +24,17 @@ const SIDES = ["left", "right"] as const;
 const START = 0.1;
 /** Pixels of the page between two looks. */
 const STEP = 6;
-/** A hand moves at most this far for a pixel of the page, metres, beside the
- *  climber: the page itself climbs up to 0.03 m a pixel. */
-const FASTEST = 0.3;
+/** A hand in the picture moves at most this far for a pixel of the page, metres,
+ *  beside the climber or past the rock, whichever is less: the page itself
+ *  climbs up to 0.03 m a pixel. A tool is swung, and put away, faster. */
+const FASTEST = 0.06, SWUNG = 0.12;
+/** On a hold it stays, for all the route rounds: metres. */
+const SLIDES = 0.03;
 
 interface Look {
   px: number;
+  /** Share of the page. */
+  p: number;
   s: number;
   j: Journey;
   stop: string | null;
@@ -47,7 +53,7 @@ function looks(view: { width: number; height: number }): Look[] {
     list = [];
     for (let px = START * w.px; px < w.px; px += STEP) {
       const { journey, stop, hands } = w.handsAt(px / w.px);
-      list.push({ px, s: routeAt(journey), j: journey, stop, hands });
+      list.push({ px, p: px / w.px, s: routeAt(journey), j: journey, stop, hands });
     }
     walked.set(key, list);
   }
@@ -79,26 +85,35 @@ function nearView({ j, hands }: Look, side: Side, view: { width: number; height:
   });
 }
 
-function cardsAt(j: Journey, view: { width: number; height: number }): { x0: number; x1: number; y0: number; y1: number }[] {
-  const out: { x0: number; x1: number; y0: number; y1: number }[] = [];
+/** Of a card beside the way (page.module.css), and the tallest of them. */
+const WAY_CARD = { width: 480, height: 420 } as const;
+/** A card on the wall is so wide; a sleeve may come up from the hip past its near edge, by this. */
+const CARD_WIDTH = 544, BY_THE_HIP = 0.18;
+function cardsAt(p: number, j: Journey, view: { width: number; height: number }): { x0: number; x1: number; y0: number; y1: number; sleeve?: number }[] {
+  const { layout } = walkPage(view.height);
+  const out: { x0: number; x1: number; y0: number; y1: number; sleeve?: number }[] = [];
   const add = (x: number, y: number, w: number, h: number) => out.push({ x0: (x - w / 2) / (view.width / 2), x1: (x + w / 2) / (view.width / 2), y0: (y - h / 2) / (view.height / 2), y1: (y + h / 2) / (view.height / 2) });
   if (Math.abs(j.turn) > 0.9 && j.ground !== "glacier") {
-    const right = (cardRightOf(view) - 0.5) * view.width;
-    add((j.turn > 0 ? 1 : -1) * (right - 272), 0, 544, 600);
+    // They go up with the page, each as high as it is.
+    const right = 2 * cardRightOf(view) - 1, wide = (2 * CARD_WIDTH) / view.width;
+    for (const id of ["p1", "p2", "p3", "p4", "p5"] as const) {
+      const [y0, y1] = [layout.cards[id].top, layout.cards[id].bottom].map((edge) => (2 * (edge - p)) / layout.screen);
+      if (y0 < 1 && y1 > -0.85) out.push({ ...(j.turn < 0 ? { x0: right - wide, x1: right } : { x0: -right, x1: wide - right }), y0, y1, sleeve: BY_THE_HIP });
+    }
   }
   // The heading "Detours", at the lower right: see itemCards.ts.
   const first = standOf("glacier", 0, 6);
   if (j.ground === "glacier" && j.along > 3 && (first.along - j.along) / first.reading > 0.6) out.push({ x0: 0.55, x1: 0.9, y0: 0.66, y1: 0.83 });
   for (const [group, n] of [["glacier", 6], ["ridge", 4]] as const)
     for (let i = 0; i < n; i++) {
-      const at = itemPlacementAt(j, group, standOf(group, i, n), view, 432);
+      const at = itemPlacementAt(j, group, standOf(group, i, n), view, WAY_CARD.width);
       // Once it is past reading it grows, and slides out by the edge.
-      if (at.opacity > 0.8 && at.scale < 1.25) add(at.x, at.y, 432 * at.scale, 420 * at.scale);
+      if (at.opacity > 0.8 && at.scale < 1.25) add(at.x, at.y, WAY_CARD.width * at.scale, WAY_CARD.height * at.scale);
     }
   return out;
 }
 
-describe.each([{ width: 1440, height: 900 }, { width: 1280, height: 800 }])("at $width x $height", (view) => {
+describe.each([{ width: 1440, height: 900 }, { width: 1280, height: 800 }, { width: 1254, height: 792 }])("at $width x $height", (view) => {
   it("nothing goes into the rock or the ice deeper than it touches", { timeout: 120_000 }, () => {
     const wrong: string[] = [];
     for (const [i, l] of looks(view).entries()) {
@@ -119,6 +134,7 @@ describe.each([{ width: 1440, height: 900 }, { width: 1280, height: 800 }])("at 
   });
 
   it("a hand on a hold stays where it is on the rock, within reach, one at a time", { timeout: 60_000 }, () => {
+    const slid: string[] = [];
     let last: Look | null = null;
     for (const l of looks(view)) {
       const eye = new Vector3(...l.j.eye);
@@ -128,13 +144,13 @@ describe.each([{ width: 1440, height: 900 }, { width: 1280, height: 800 }])("at 
         if (nearView(l, side, view)) expect(h.placement.arm.reached, where(l, side)).toBe(true);
         if (h.on !== "rock" || was?.on !== "rock") continue;
         const moved = h.placement.wrist.clone().add(eye).distanceTo(was.placement.wrist.clone().add(new Vector3(...last!.j.eye)));
-        // Where the page climbs fast another hold may follow within a step: that is no slide.
-        if (moved < 0.12) expect(moved, where(l, side)).toBeLessThan(0.03);
+        if (moved > SLIDES) slid.push(`${where(l, side)}: ${moved.toFixed(3)} m`);
       }
       // Over the top they let go together, and at the foot of the ice both tools go in from the snow.
       if (l.j.ground.endsWith("wall") && l.s < 101 && !(l.s > 18.5 && l.s < 20) && !(l.s > 85 && l.s < 89) && !l.stop) expect(SIDES.filter((q) => l.hands[q].on === "moving").length, `px ${l.px}`).toBeLessThan(2);
       last = l;
     }
+    expect(slid).toEqual([]);
   });
 
   it("moves without a jump, and a tool comes and goes only out of sight", { timeout: 60_000 }, () => {
@@ -145,8 +161,9 @@ describe.each([{ width: 1440, height: 900 }, { width: 1280, height: 800 }])("at 
         for (const side of SIDES) {
           const [h, was] = [l.hands[side], last.hands[side]];
           if (h.on === "gear" || was.on === "gear" || l.stop) continue;
-          const d = h.placement.wrist.distanceTo(was.placement.wrist) / STEP;
-          if (d > FASTEST) wrong.push(`${where(l, side)}: ${d.toFixed(3)} m a pixel`);
+          const [now, then] = [h.placement.wrist, was.placement.wrist], gone = new Vector3(...l.j.eye).sub(new Vector3(...last.j.eye));
+          const d = Math.min(now.distanceTo(then), now.clone().add(gone).distanceTo(then)) / STEP;
+          if (d > (h.tool || was.tool ? SWUNG : FASTEST) && nearView(l, side, view, 1) && nearView(last, side, view, 1)) wrong.push(`${where(l, side)}: ${d.toFixed(3)} m a pixel`);
           if (!h.tool !== !was.tool || (h.tool && h.thing !== was.thing)) {
             const t = (h.tool ?? was.tool)!.position.clone().applyQuaternion(facingOf(l.j, turnFor(view, l.j.ground).yaw).view.invert());
             if (Math.abs(t.y) < -t.z * lensOf(view).up) wrong.push(`${where(l, side)}: a tool comes or goes in view`);
@@ -161,7 +178,7 @@ describe.each([{ width: 1440, height: 900 }, { width: 1280, height: 800 }])("at 
     const wrong: string[] = [];
     const seen = { left: 0, right: 0, straight: 0 };
     for (const l of looks(view)) {
-      const cards = cardsAt(l.j, view);
+      const cards = cardsAt(l.p, l.j, view);
       if (!cards.length) continue;
       seen[l.j.turn > 0.5 ? "right" : l.j.turn < -0.5 ? "left" : "straight"]++;
       const turn = turnFor(view, l.j.ground), shift = shiftOf(l.j, turn);
@@ -173,7 +190,7 @@ describe.each([{ width: 1440, height: 900 }, { width: 1280, height: 800 }])("at 
           const p = new Vector3(0, d, 0).applyQuaternion(q).add(wrist).applyQuaternion(back);
           if (p.z > -0.02) continue;
           const [x, y] = [p.x / -p.z / across + shift, -p.y / -p.z / up];
-          if (Math.abs(x) < 1 && Math.abs(y) < 1 && cards.some((c) => x > c.x0 && x < c.x1 && y > c.y0 && y < c.y1)) wrong.push(`${where(l, side)}: ${x.toFixed(2)}, ${y.toFixed(2)}`);
+          if (Math.abs(x) < 1 && Math.abs(y) < 1 && cards.some((c) => x > c.x0 + (q === forearm ? (c.sleeve ?? 0) : 0) && x < c.x1 - (q === forearm ? (c.sleeve ?? 0) : 0) && y > c.y0 && y < c.y1)) wrong.push(`${where(l, side)}: ${x.toFixed(2)}, ${y.toFixed(2)}`);
         }
       }
     }
@@ -231,7 +248,7 @@ it("a tool takes its time from hold to hold, and is seen to", { timeout: 60_000 
       // room in the picture for more than the end of it.
       const eye = new Vector3(...w.handsAt(at(SWING[1]) / w.px).journey.eye), room = eye.sub(to.position).dot(to.normal);
       const [first, last] = [at(room > ROOM ? SWING[0] : SWING[1] - (SWING[1] - SWING[0]) / 4), at(SWING[1]) + 10];
-      clear[between] ||= Array.from({ length: last - first }, (_, k) => w.handsAt((first + k) / w.px)).every(({ journey: j, hands }) => nearView({ px: 0, s: 0, j, stop: null, hands }, side, view, 1));
+      clear[between] ||= Array.from({ length: last - first }, (_, k) => w.handsAt((first + k) / w.px)).every(({ journey: j, hands }) => nearView({ px: 0, p: 0, s: 0, j, stop: null, hands }, side, view, 1));
     });
   // One at least between any two pieces.
   expect(clear.map((c, k) => (c ? "" : `none seen before ${pieces[k + 1].id}`)).filter(Boolean)).toEqual([]);

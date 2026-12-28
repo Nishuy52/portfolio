@@ -30,6 +30,10 @@ const TURNS = 0.12, JERK = 0.15;
 /** So much of a hand may be in the rock, metres, and in passing: at one look, not at the next. */
 const UNDER = 0.03, PASSING = 0.04;
 
+/** Where both are off what they hold at once, shares of the stop. At the last
+ *  belay he stands, and the cord lies over the spike by itself. */
+const TOGETHER: Partial<Record<StopId, readonly (readonly [number, number])[]>> = {};
+
 const Y = new Vector3(0, 1, 0);
 const view = { width: 1440, height: 900 };
 const { placements } = plannedOf(walkPage(view.height).layout);
@@ -134,9 +138,8 @@ describe.each(placements.map((q) => q.id))("hands at %s", (id) => {
     expect(listed(wrong)).toEqual([]);
   });
 
-  // At the last belay he stands, and the cord lies over the spike by itself.
-  it.skipIf(id === "last-belay")("one at a time leave what they hold", () => {
-    const both = looks.filter(({ hands, shown }) => SIDES.every((side) => hands[side].on === "moving" && shown[side])).map(({ p }) => ({ p, side: "left" as const, by: 1, what: "both off" }));
+  it("one at a time leave what they hold", () => {
+    const both = looks.filter(({ p, hands, shown }) => !TOGETHER[id]?.some(([a, b]) => p > a && p < b) && SIDES.every((side) => hands[side].on === "moving" && shown[side])).map(({ p }) => ({ p, side: "left" as const, by: 1, what: "both off" }));
     expect(listed(both)).toEqual([]);
   });
 });
