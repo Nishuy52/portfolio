@@ -82,7 +82,7 @@ function Pitch({ project }: { project: ContentEntry<ProjectFrontmatter> }) {
           </ul>
           <p className={styles.actions}>
             <Link href={`/projects/${fm.slug}`} className={styles.caseLink}>
-              Read the case study<span aria-hidden="true"> →</span>
+              Read more<span aria-hidden="true"> →</span>
               <span className="visually-hidden">: {fm.title}</span>
             </Link>
             {fm.repos.map((r) => (
