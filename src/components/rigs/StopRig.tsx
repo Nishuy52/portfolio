@@ -82,11 +82,14 @@ function Loaded({ progress, quality, stop }: StopRigProps & { stop: Baked }) {
       poseRigid(rigid, materials, stop.head, player);
       writeSoft(soft, player);
     }
-    // Every frame: React hides it again when the stops change places, and
-    // then nothing may move here any more.
     all.current.visible = player.items.some((i) => i.shown) || player.strands.some((s) => s.shown);
   }, [built, progress, stop]);
   useFrame(seek);
+  // Not as a prop: React would set it again, and so hide what is done, each
+  // time the stops change places.
+  useLayoutEffect(() => {
+    if (built) all.current!.visible = false;
+  }, [built]);
 
   if (!built)
     return (
@@ -100,7 +103,7 @@ function Loaded({ progress, quality, stop }: StopRigProps & { stop: Baked }) {
     );
   const { rigid, soft, materials } = built;
   return (
-    <group ref={all} visible={false} userData={{ seek }} dispose={null}>
+    <group ref={all} userData={{ seek }} dispose={null}>
       <mesh geometry={rigid.geometry} material={materials.toon} />
       <mesh geometry={rigid.geometry} material={materials.outline} />
       {quality === "full" && <lineSegments geometry={rigid.creases} material={materials.crease} />}
