@@ -361,6 +361,9 @@ export interface Ridge {
   /** Top of the rock at (x, z), stage metres: ground, boulders and loose
    *  blocks, whatever a hand or foot would rest on. */
   topAt(x: number, z: number): number;
+  /** Measures the stones for `topAt` for about so many milliseconds; true once
+   *  all are done. All at once, on the first question, it would hold up a frame. */
+  survey(ms: number): boolean;
   /** The rock itself, in ridge axes. */
   readonly solids: readonly Solid[];
 }
@@ -606,7 +609,20 @@ export function createRidge(): Ridge {
   };
 
   const placed = { horns: horns.map(ontoStage), cracks: cracks.map(ontoStage), flake: ontoStage(flake) };
-  let rock: { rings: Vec3[][]; box: readonly [x0: number, x1: number, z0: number, z1: number] }[] | undefined;
+  const rock: { rings: Vec3[][]; box: readonly [x0: number, x1: number, z0: number, z1: number] }[] = [];
+  const stones = stonesOf(solids);
+  let whole = false;
+  const survey = (ms: number): boolean => {
+    for (const start = performance.now(); !whole && performance.now() - start < ms; ) {
+      const { value, done } = stones.next();
+      if (done) whole = true;
+      else {
+        const [xs, zs] = [0, 2].map((c) => value.rings.flatMap((ring) => ring.map((p) => p[c])));
+        rock.push({ rings: value.rings, box: [Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs)] });
+      }
+    }
+    return whole;
+  };
   const all: RidgeFeature[] = [...placed.horns, ...placed.cracks, placed.flake];
   return {
     heightAt: (x, z) => {
@@ -640,21 +656,21 @@ export function createRidge(): Ridge {
       const [rx, , rz] = toRidge([x, 0, z]);
       // Asked hundreds of times a frame by the ropes: only the stones whose
       // box the point is in are looked at closely.
-      rock ??= stonesOf(solids).map(({ rings }) => {
-        const [xs, zs] = [0, 2].map((c) => rings.flatMap((ring) => ring.map((p) => p[c])));
-        return { rings, box: [Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs)] };
-      });
+      survey(Infinity);
       let top = groundHeight(rx, -rz);
       for (const { rings, box } of rock) if (rx >= box[0] && rx <= box[1] && rz >= box[2] && rz <= box[3]) top = Math.max(top, topOf(rings, rx, rz));
       return top;
     },
+    survey,
     solids,
   };
 }
 
 /** Everything that stands on the ridge, as it is built. */
-function stonesOf(solids: readonly Solid[]): { id: string; rings: Vec3[][]; tip: Vec3; crisp?: boolean }[] {
-  return [...solids.map((s) => ({ id: s.id, rings: s.levels.map((t) => s.ring(t)), tip: s.tip, crisp: s.crisp })), ...dressing().map((s, i) => ({ id: `stone-${i}`, ...s }))];
+function* stonesOf(solids: readonly Solid[]): Generator<{ id: string; rings: Vec3[][]; tip: Vec3; crisp?: boolean }> {
+  for (const s of solids) yield { id: s.id, rings: s.levels.map((t) => s.ring(t)), tip: s.tip, crisp: s.crisp };
+  let i = 0;
+  for (const s of dressing()) yield { id: `stone-${i++}`, ...s };
 }
 
 /** Height of a stack of convex rings over a point, or nothing beside it. */
@@ -691,16 +707,15 @@ function ontoStage<F extends RidgeFeature>(f: F): F {
 /* ---------- drawing ---------- */
 
 /** Loose stones that only dress the crest. */
-function dressing(): Stone[] {
-  const out: Stone[] = [];
-  const add = (x: number, s: number, w: number, h: number, i: number) => {
+function* dressing(): Generator<Stone> {
+  function* add(x: number, s: number, w: number, h: number, i: number): Generator<Stone> {
     // Bedded in: its foot is below the ground all round.
     const low = Math.min(...[-0.4, 0, 0.4].flatMap((a) => [-0.4, 0, 0.4].map((c) => groundHeight(x + a * w, s + c * w))));
     const root = groundHeight(x, s) - low;
     // Too steep to stand on.
     if (root > 0.8 + 1.2 * w) return;
-    out.push(boulder([x, low - 0.1, -s], [w, h + 0.1 + root, w * (0.6 + 0.4 * hash01(i, 5, SEED))], 100 + i));
-  };
+    yield boulder([x, low - 0.1, -s], [w, h + 0.1 + root, w * (0.6 + 0.4 * hash01(i, 5, SEED))], 100 + i);
+  }
   // Broken blocks where the shoulder meets the top of the wall, with a gap
   // for the way up.
   for (let i = 0; i < 22; i++) {
@@ -708,7 +723,7 @@ function dressing(): Stone[] {
     const w = 0.4 + 0.65 * hash01(i, 2, SEED);
     const wide = fromRidge([x, 0, z])[0];
     if (wide + w / 2 > -0.45 && wide - w / 2 < 0.95) continue;
-    add(x, -z, w, 0.25 + 0.5 * hash01(i, 3, SEED), i);
+    yield* add(x, -z, w, 0.25 + 0.5 * hash01(i, 3, SEED), i);
   }
   // Gendarmes and tilted blocks standing on the edge itself: beside the
   // boots as far as the belay, anywhere on it further on.
@@ -724,9 +739,8 @@ function dressing(): Stone[] {
     // The belay stands on the right.
     if (Math.abs(s - BELAY_AT - 0.9) < 2.4 && side > 0) continue;
     if ([...SPIKES, ...CRACKED].some((q) => Math.abs(q.s - s) < 1.25 && q.x * side > 0)) continue;
-    add(crestX(s) + side * off, s, w, w * (0.7 + 1.3 * hash01(i, 15, SEED)), 30 + i);
+    yield* add(crestX(s) + side * off, s, w, w * (0.7 + 1.3 * hash01(i, 15, SEED)), 30 + i);
   }
-  return out;
 }
 
 /** The line where a stone comes out of the ground, broken here and there. */

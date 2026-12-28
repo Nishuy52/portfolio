@@ -3,6 +3,7 @@ import { createFace } from "./face";
 import { LEVEL, footHeightAt } from "./foot";
 import { type Vec3, turnBy } from "./math";
 import { BELAY_STAND, SECOND_PATH, SECOND_WAY, WALL_SITES, type WallSiteId, belayFlake, captureBoulder, getRidge, isStop, ridgePlan, ropePast, ropeToSecond, wallFeatures } from "./placements";
+import { createRidge } from "./ridge";
 
 /** What the gear, hands, rope and people builders take from the route. */
 
@@ -18,6 +19,16 @@ describe("stops on the walls", () => {
       expect(features.length, id).toBe(kind === "belay" ? suits.length : 1);
       for (const f of features) expect(Math.hypot(f.position[0] - u, f.position[1] - v), id).toBeLessThan(1.3);
     }
+  });
+});
+
+describe("the ground the ropes lie on", () => {
+  it("is measured a little at a time, and is the same as all at once", () => {
+    const [bit, once] = [createRidge(), createRidge()];
+    let steps = 0;
+    while (!bit.survey(0.001)) steps++;
+    expect(steps).toBeGreaterThan(50);
+    for (const { position: [x, , z] } of once.horns) expect(bit.topAt(x, z)).toBe(once.topAt(x, z));
   });
 });
 

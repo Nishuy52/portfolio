@@ -11,6 +11,7 @@ import { snowHeightAt } from "@/lib/scene/glacier";
 import { groundInView, shows } from "@/lib/scene/inView";
 import { type Job, PARTS, type Part, fileOf, jobOf, laterJobs, middleOfChunk, nameOf, openingJobs, partName } from "@/lib/scene/jobs";
 import type { Journey } from "@/lib/scene/journey";
+import { getRidge } from "@/lib/scene/placements";
 import type { Surface } from "@/lib/scene/mountain";
 import { DETAIL, type SceneDetail } from "@/lib/scene/sceneMode";
 import { type StrokeArrays, StrokeBuilder } from "@/lib/scene/strokes";
@@ -24,6 +25,7 @@ import {
   createSurfaceGeometry,
   createWashMaterial,
 } from "./materials";
+import { warmUp } from "./warmUp";
 
 /** The scenery is a ring kilometres across; it stays centred on the eye, so
  *  it can be drawn small. World units per metre. */
@@ -139,11 +141,12 @@ export function FirstPersonGround({
       await nextFrame();
       return group;
     };
-    // Not shown until its shaders are compiled, or the camera would stop
-    // dead while they are.
+    // Not shown until its shaders are compiled and it is on the graphics card,
+    // or the camera would stop dead meanwhile.
     const ready = async (group: Group) => {
       const { gl, scene, camera } = get();
       await gl.compileAsync(group, camera, scene);
+      if (live) await warmUp(group, invalidate);
       return live;
     };
 
@@ -215,7 +218,10 @@ export function FirstPersonGround({
 
   useFrame(() => {
     resume.current();
-    const shown = shows(getJourney(), (name) => parts.has(name));
+    const journey = getJourney();
+    // The ropes on the ridge will ask for it.
+    if (journey.firstPerson > 0) getRidge().survey(1);
+    const shown = shows(journey, (name) => parts.has(name));
     for (const part of PARTS) {
       const there = parts.get(partName(part));
       if (there) there.visible = shown(part);

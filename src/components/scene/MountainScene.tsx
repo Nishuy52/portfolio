@@ -46,6 +46,7 @@ import { HeadlampGlow } from "./HeadlampGlow";
 import { SecondClimber, type SecondView } from "./SecondClimber";
 import { sampleRig } from "@/lib/rigs/sample";
 import { WideMountain } from "./WideMountain";
+import { useWarmUp } from "./warmUp";
 import { type ItemCards, createItemCards } from "./itemCards";
 import { applyPalette, applyView, createSceneUniforms, createSkyMaterial } from "./materials";
 
@@ -329,6 +330,7 @@ function Journey({
     };
   }, [motion, mode, pageLayout, get, invalidate, setFrameloop]);
 
+  useWarmUp();
   // Priority -1: before every other useFrame, so they all see this frame's
   // journey (children subscribe first). Only priorities > 0 take over
   // rendering from R3F.
