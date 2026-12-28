@@ -78,9 +78,12 @@ function Loaded({ progress, quality, stop }: StopRigProps & { stop: Baked }) {
   const seek = useCallback(() => {
     if (!built || !all.current) return;
     const { player, rigid, soft, materials } = built;
-    if (!player.seek(progress())) return;
-    poseRigid(rigid, materials, stop.head, player);
-    writeSoft(soft, player);
+    if (player.seek(progress())) {
+      poseRigid(rigid, materials, stop.head, player);
+      writeSoft(soft, player);
+    }
+    // Every frame: React hides it again when the stops change places, and
+    // then nothing may move here any more.
     all.current.visible = player.items.some((i) => i.shown) || player.strands.some((s) => s.shown);
   }, [built, progress, stop]);
   useFrame(seek);
