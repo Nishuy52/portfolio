@@ -372,16 +372,15 @@
 }
 
 :global(html[data-journey="walk"]) .segment:global(#p4) {
-  margin-top: 236svh;
+  margin-top: 271svh;
 }
 
-/* Two ice screws, which take longer. */
 :global(html[data-journey="walk"]) .segment:global(#p5) {
-  margin-top: 234svh;
+  margin-top: 136svh;
 }
 
 :global(html[data-journey="walk"]) .segment:global(#on-lead) {
-  margin-top: 342svh;
+  margin-top: 246svh;
 }
 
 :global(html[data-journey="walk"]) .segment.glacier {

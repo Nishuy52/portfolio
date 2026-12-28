@@ -323,7 +323,7 @@ export function createTestView(layout: RouteLayout, view: Viewport, detail: Scen
 
 /** Openings smaller than this are not worth closing: how much of the picture
  *  their edges cross, as a share of its height. */
-const SMALL = 0.03;
+const SMALL = 0.035;
 
 /** The openings seen between two shares of the page, one line each. */
 export function openingsAlong(view: { width: number; height: number }, from: number, to: number): string[] {

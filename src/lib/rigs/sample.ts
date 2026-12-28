@@ -27,8 +27,6 @@ export const BAKED: Partial<Record<StopId, () => Promise<File>>> = {
   "p4-protection": () => import("./baked/p4-protection"),
   "p4-protection-2": () => import("./baked/p4-protection-2"),
   "p5-protection": () => import("./baked/p5-protection"),
-  "p5-protection-2": () => import("./baked/p5-protection-2"),
-  "p5-protection-3": () => import("./baked/p5-protection-3"),
 };
 
 async function inflate(text: string): Promise<Uint8Array> {

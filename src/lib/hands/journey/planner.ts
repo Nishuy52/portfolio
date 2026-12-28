@@ -10,7 +10,7 @@
  */
 
 import { Quaternion, Vector3 } from "three";
-import { WALL_BREAK, onStage } from "@/lib/scene/face";
+import { FACE_V, WALL_BREAK, onStage } from "@/lib/scene/face";
 import { type Journey, itemPlacementAt, journeyAt, lensOf, scheduleOf, standOf, turnFor } from "@/lib/scene/journey";
 import { clamp } from "@/lib/scene/math";
 import { rockAt } from "@/lib/scene/massif";
@@ -147,7 +147,7 @@ function wallHolds(side: Side, eye: Vector3): Hold[] {
     holds.push(...once(`${side} ${e.id}`, () => lip(...e.position, 0.5)));
   }
   const [u0, u1] = side === "right" ? [eye.x - 0.1, eye.x + NEAR.across] : [eye.x - NEAR.across, eye.x + 0.1];
-  for (const v of grid(v0 - NEAR.down, Math.min(v0 + NEAR.up, lower ? 17.35 : 32.9), 0.05))
+  for (const v of grid(v0 - NEAR.down, Math.min(v0 + NEAR.up, lower ? 17.35 : FACE_V.to - 0.1), 0.05))
     for (const u of grid(u0, u1, 0.06))
       holds.push(
         ...once(`${side} ${lower} ${u.toFixed(2)} ${v.toFixed(2)}`, () => {
@@ -227,7 +227,7 @@ function toolHolds(side: Side, eye: Vector3): Hold[] {
     if (e.kind === "hook" && Math.abs(e.position[0] - eye.x) < 0.7 && Math.abs(e.position[1] - v0) < 0.9)
       holds.push(...once(`${side} ${e.id}`, () => place("hook", e.position[0], e.position[1] + 0.006, e.position[2], V(0, 0, 1), 0.45)));
   const [u0, u1] = side === "right" ? [eye.x - 0.08, eye.x + 0.62] : [eye.x - 0.62, eye.x + 0.08];
-  for (const v of grid(v0 - 0.8, Math.min(v0 + 0.8, 32.75), 0.05))
+  for (const v of grid(v0 - 0.8, Math.min(v0 + 0.8, FACE_V.to - 0.25), 0.05))
     for (const u of grid(u0, u1, 0.06))
       holds.push(
         ...once(`${side} tool ${u.toFixed(2)} ${v.toFixed(2)}`, () => {
@@ -276,7 +276,7 @@ const BESIDE_CRACK = 0.14;
  *  it to the side, thumb and all, or this far over it. */
 const BESIDE_BOLT = { across: 0.24, over: 0.2, hangs: 0.7 } as const;
 /** The hands that go to the gear at a stop on the ice pitches. */
-const LEAVES: Partial<Record<StopId, readonly Side[]>> = { "p4-protection": ["right"], "p4-protection-2": ["right"], "p5-protection": ["right"], "p5-protection-2": ["right"], "p5-protection-3": ["right"] };
+const LEAVES: Partial<Record<StopId, readonly Side[]>> = { "p4-protection": ["right"], "p4-protection-2": ["right"], "p5-protection": ["right"] };
 /** The quickest a hand goes from hold to hold, beside the climber: metres for a pixel of the page. */
 const HASTE = 0.03;
 /** The share of a hold that may go for that, each time it is gone over. */

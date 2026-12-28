@@ -168,12 +168,14 @@ export interface IceSpot {
   /** How far the ice stands up round it, over the plane of the hanger. */
   proud: number;
 }
-/** The best place for a screw near (u, v): thick, sound, and flat enough for the hanger to turn down onto. */
+/** It is put in at the height of the chest, this much higher or lower at most. */
+const LEVEL = 0.04;
+/** The best place for a screw near (u, v), at about that height: thick, sound, and flat enough for the hanger to turn down onto. */
 export function iceNear(u0: number, v0: number, reach: number, away: readonly IceSpot[] = [], quiet = 0.6): IceSpot | null {
   const face = getFace();
   let best: (IceSpot & { worth: number }) | null = null;
   for (let u = u0 - reach; u <= u0 + reach + 1e-9; u += 0.03)
-    for (let v = v0 - reach; v <= v0 + reach + 1e-9; v += 0.03) {
+    for (let v = v0 - LEVEL; v <= v0 + LEVEL + 1e-9; v += 0.02) {
       const thickness = face.iceThicknessAt(u, v);
       if (thickness < 0.12 || face.ice.quietAt(u, v) < quiet) continue;
       if (away.some((a) => Math.hypot(a.u - u, a.v - v) < 0.3)) continue;

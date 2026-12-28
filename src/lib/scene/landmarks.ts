@@ -41,7 +41,7 @@ const raised = WALL_BREAK.rise;
 /** The roof juts out past the right edge of the upper wall. */
 const ROOF = { x: 3.75, y: raised + 26.78, z: back + 0.4 } as const;
 const DAGGER = { x: 3.5, z: back + 0.8, length: 2.1, radius: 0.19 } as const;
-const SERAC = { x: -30, z: back - 2.4, top: raised + 34, foot: raised + 23 } as const;
+const SERAC = { x: -30, z: back - 2.4, top: raised + 31.3, foot: raised + 20.3 } as const;
 
 export const LANDMARKS: readonly Landmark[] = [
   { id: "aiguille", side: "right", min: [NEEDLE.x - 4, 0, NEEDLE.z - 4], max: [NEEDLE.x + 4, NEEDLE.top, NEEDLE.z + 4] },

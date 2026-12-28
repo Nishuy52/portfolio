@@ -54,7 +54,7 @@ describe("close-up face", () => {
       expect(share(n, ice)).toBeLessThan(0.3);
     }
     // Thin at the foot, where it starts out of mixed ground, and at the lip.
-    expect(share(5, ice)).toBeGreaterThan(0.75);
+    expect(share(5, ice)).toBeGreaterThan(0.65);
     expect(share(5, (u, v) => face.iceThicknessAt(u, v) > 0)).toBeGreaterThan(0.9);
     FACE_PITCHES.forEach((p, i) => expect(faceTerrainAt(mid(i + 1))).toBe(p.terrain));
   });

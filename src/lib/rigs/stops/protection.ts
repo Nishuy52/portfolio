@@ -37,7 +37,7 @@ function tricamAt(id: WallSiteId, size: string): Placed {
 }
 function screwAt(id: WallSiteId, quiet?: number): Placed {
   const { u, v } = WALL_SITES[id];
-  return placeScrew("screw", iceNear(u + 0.08, v, 0.2, [], quiet)!);
+  return placeScrew("screw", iceNear(u, v, 0.06, [], quiet)!);
 }
 
 export const PIECES: Partial<Record<WallSiteId, { piece: () => Placed; draw: DrawKind }>> = {
@@ -67,8 +67,6 @@ export const PIECES: Partial<Record<WallSiteId, { piece: () => Placed; draw: Dra
   // In the thin smear a short one has to do.
   "p4-protection-2": { piece: () => screwAt("p4-protection-2", 0), draw: "twisted" },
   "p5-protection": { piece: () => screwAt("p5-protection"), draw: "twisted" },
-  "p5-protection-2": { piece: () => screwAt("p5-protection-2"), draw: "twisted" },
-  "p5-protection-3": { piece: () => screwAt("p5-protection-3"), draw: "twisted" },
 };
 
 const timed = (place: number) => phasesOf([["bring", 2.5], ["place", place], ["fetch", 2.3], ["hook", 2.2], ["rope", 7.6]]).at;

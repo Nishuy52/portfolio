@@ -80,6 +80,6 @@ export const ICE_PATCHES: readonly { u: number; v: number; halfWidth: number; ha
   { u: -0.32, v: 20.15, halfWidth: 0.2, halfHeight: 0.34 },
   { u: 0.36, v: 21.2, halfWidth: 0.19, halfHeight: 0.36 },
   { u: -0.34, v: 22.1, halfWidth: 0.22, halfHeight: 0.38 },
-  { u: 0.14, v: 23.3, halfWidth: 0.22, halfHeight: 0.42 },
+  { u: 0.14, v: 23.45, halfWidth: 0.5, halfHeight: 0.7 },
   { u: 0.16, v: 24.1, halfWidth: 0.2, halfHeight: 0.34 },
 ];

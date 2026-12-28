@@ -46,7 +46,8 @@ const upTo = <T extends readonly [number, ...number[]]>(share: number, steps: re
 /** At the belay plate: tilt, and turn to the left. (Where the card is on the
  *  right the head starts back a little before the end.) */
 const PLATE_LOOK = [-0.38, 0.54] as const;
-const SCREW: Glance = [[0, -0.06], [0.1, -0.03], [0.26, 0.06], [0.62, 0.06], [0.92, -0.4], [1, -0.4]];
+/** Down at a screw at the height of the chest, from before its teeth touch. */
+const SCREW: Glance = [[-0.15, -0.06], [0.1, -0.5], [0.84, -0.55], [1, -0.4]];
 const LOOKS: Readonly<Record<string, { glance?: Glance; lean?: Lean; feet?: Vec3 }>> = {
   "p1-protection": { glance: downTo(-0.6), lean: [[0.1, 0, 0, 0], [0.45, -0.02, -0.08, -0.17], [0.68, -0.02, -0.1, -0.17], [0.86, 0, -0.26, -0.16]] },
   // The sling goes over a ledge, and is clipped below it.
@@ -65,8 +66,6 @@ const LOOKS: Readonly<Record<string, { glance?: Glance; lean?: Lean; feet?: Vec3
   // Level while the crank goes round, high over the screw; then the draw.
   "p4-protection-2": { glance: SCREW },
   "p5-protection": { glance: SCREW },
-  "p5-protection-2": { glance: SCREW },
-  "p5-protection-3": { glance: SCREW },
   // Up to the block and upright as the sling goes over the top, then near
   // enough for both arms round it; back a little to
   // clip, down with the pulley as it is let down and tried; and back.
@@ -95,10 +94,8 @@ export const WALL_SITES = {
   "p3-protection-2": { kind: "protection", suits: ["hex"], u: 0, v: 15.55, eyeV: 15.6, back: 0.13 },
   "simul-glacier": { kind: "progress-capture", suits: ["bolt", "progress-capture"], ...BOLT_AT["simul-glacier"], eyeV: 16.95 },
   "p4-protection": { kind: "protection", suits: ["tricam"], u: 0, v: 21.35, eyeV: 21.4 },
-  "p4-protection-2": { kind: "protection", suits: ["ice-screw"], u: 0.08, v: 23.45, eyeV: 23.45, beside: 0.02 },
-  "p5-protection": { kind: "protection", suits: ["ice-screw"], u: 0.15, v: 26.6, eyeV: 26.57 },
-  "p5-protection-2": { kind: "protection", suits: ["ice-screw"], u: 0.15, v: 29.1, eyeV: 29.1, beside: 0.06 },
-  "p5-protection-3": { kind: "protection", suits: ["ice-screw"], u: 0, v: 31.4, eyeV: 31.33, beside: -0.06 },
+  "p4-protection-2": { kind: "protection", suits: ["ice-screw"], u: 0.18, v: 23.42, eyeV: 23.81, beside: 0.02 },
+  "p5-protection": { kind: "protection", suits: ["ice-screw"], u: 0.15, v: 26.45, eyeV: 26.84 },
 } as const satisfies Record<string, Omit<WallSite, "id">>;
 export type WallSiteId = keyof typeof WALL_SITES;
 export const wallSite = (id: WallSiteId): Omit<WallSite, "id"> => WALL_SITES[id];
