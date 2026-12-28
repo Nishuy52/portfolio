@@ -1,42 +1,76 @@
+/* Shown only while <html data-loading> is there, so that the stills are
+   downloaded by nobody else. */
 .veil {
   position: fixed;
   inset: 0;
   z-index: 20;
   display: none;
-  place-items: center;
+  overflow: hidden;
   pointer-events: none;
   color: var(--text);
-  background: color-mix(in srgb, var(--surface) 35%, transparent);
-  backdrop-filter: blur(16px);
+  background: var(--sky);
 }
 
 :global(html[data-loading]) .veil {
-  display: grid;
+  display: block;
 }
 
 :global(html[data-loading="off"]) .veil {
   opacity: 0;
 }
 
-.mark {
+/* The peak is this far across the still and across the scene, in a window of
+   any width: the one fades into the other in place. */
+.picture {
+  position: absolute;
+  inset: 0;
+  background: url("./loading-wide.webp") 73.2% 50% / cover no-repeat;
+}
+
+@media (max-width: 48rem) {
+  .picture {
+    background: url("./loading-tall.webp") 50% 50% / cover no-repeat;
+  }
+}
+
+.progress {
+  position: absolute;
+  left: 50%;
+  bottom: 14svh;
   display: grid;
   justify-items: center;
   gap: var(--space-3);
+  width: min(18rem, 60vw);
+  transform: translateX(-50%);
   letter-spacing: 0.08em;
+}
+
+.track {
+  width: 100%;
+  height: 3px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--text) 22%, transparent);
+}
+
+.bar {
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+  transform: scaleX(var(--loaded, 0.04));
+  transform-origin: left;
 }
 
 @media (prefers-reduced-motion: no-preference) {
   .veil {
-    transition: opacity 600ms ease-out;
+    transition: opacity 600ms ease-out 250ms;
   }
 
-  .mark {
-    animation: waiting 1.4s ease-in-out infinite alternate;
+  .bar {
+    transition: transform 1.2s cubic-bezier(0.2, 0.7, 0.3, 1);
   }
-}
 
-@keyframes waiting {
-  from {
-    opacity: 0.45;
+  :global(html[data-loading="off"]) .bar {
+    transition-duration: 250ms;
   }
 }

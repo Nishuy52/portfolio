@@ -2,6 +2,7 @@
 
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
+import { loaded } from "@/lib/loadingVeil";
 import { type Group, MathUtils, type Mesh, type Object3D, type PerspectiveCamera, type RenderItem, SphereGeometry, Vector3 } from "three";
 import { getPageProgress, getTimeOfDay, skyColorAt, subscribePageProgress } from "@/lib/timeOfDay";
 import { setClimbSegment } from "@/lib/scene/climbSegment";
@@ -170,7 +171,10 @@ function ClimbScene({ onContextLost, ...props }: SceneProps) {
     const draftsman = createDraftsman();
     void draftsman
       .request("mountain", mountainJob(detail).ask)
-      .then((drawing) => setDrawn({ draftsman, drawing }));
+      .then((drawing) => {
+        loaded("drawing");
+        setDrawn({ draftsman, drawing });
+      });
     return () => {
       draftsman.dispose();
       setDrawn(null);

@@ -4,13 +4,20 @@ import { Component, type ReactNode, useEffect, useState, useSyncExternalStore } 
 import dynamic from "next/dynamic";
 import { selectSceneConfig } from "@/lib/scene/sceneMode";
 import { setSceneAvailable, useJourneyView } from "@/lib/scene/viewStore";
-import { liftVeil } from "@/lib/loadingVeil";
+import { liftVeil, loaded } from "@/lib/loadingVeil";
 import { ViewToggle } from "./ViewToggle";
 import styles from "./SceneBackdrop.module.css";
 
 /** The 3D chunk (three, R3F, shaders) loads only on the client, after the
  *  static page has rendered; the CSS gradient is the backdrop until then. */
-const MountainScene = dynamic(() => import("./MountainScene"), { ssr: false });
+const MountainScene = dynamic(
+  () =>
+    import("./MountainScene").then((scene) => {
+      loaded("code");
+      return scene;
+    }),
+  { ssr: false },
+);
 
 let webglSupport: boolean | undefined;
 /** Can this browser create a WebGL2 context? Probed once, then released. */
@@ -71,7 +78,9 @@ export function SceneBackdrop() {
   const available = webgl && !failed;
   const hydrated = view !== null;
   useEffect(() => {
-    if (hydrated) setSceneAvailable(available);
+    if (!hydrated) return;
+    loaded("page");
+    setSceneAvailable(available);
   }, [hydrated, available]);
   useEffect(() => {
     if (hydrated && (ready || !available)) liftVeil();
