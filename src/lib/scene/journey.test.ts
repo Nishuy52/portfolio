@@ -7,7 +7,7 @@ import { CREVASSES, GLACIER_WAY, clearOf } from "./glacier";
 import { CHUNK_HEIGHT } from "./faceMesh";
 import { groundInView, shows } from "./inView";
 import { PARTS, middleOfChunk } from "./jobs";
-import { type CameraPose, LATE_CARD, STAGE_SCALE, STEPS_LAYOUT, cameraPoseAt, clearForWork, figureAlpha, iconScale, itemPlacementAt, journeyAt, lensShift, progressionAt, scheduleOf, standOf, stepOf } from "./journey";
+import { type CameraPose, LATE_CARD, STAGE_SCALE, STEPS_LAYOUT, cameraPoseAt, clearForWork, figureAlpha, iconScale, isReadable, itemPlacementAt, journeyAt, lensShift, progressionAt, scheduleOf, standOf, stepOf } from "./journey";
 import { SCRAMBLE, wayHeightAt } from "./massif";
 import { SECOND_PATH, SECOND_WAY, ridgePlan } from "./placements";
 import { SEGMENT_IDS } from "./route";
@@ -189,6 +189,11 @@ describe("the cards that are walked past", () => {
       }
       expect(Math.abs(spot.x) + width / 2).toBeLessThan(VIEW.width / 2);
     }
+  });
+
+  it("can be clicked and tabbed to only where they are in sight", () => {
+    for (let p = 0; p <= 1; p += 1 / 2000) for (const q of stands) if (at(p, q).opacity === 0) expect(isReadable(at(p, q)), `${q.group} ${q.i} at ${p}`).toBe(false);
+    for (const q of stands) expect(isReadable(at((q.time[0] + q.time[1]) / 2, q))).toBe(true);
   });
 
   it("never show two at once", () => {

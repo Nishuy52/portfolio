@@ -291,6 +291,14 @@ export function sharedCreases(key: string, geo: BufferGeometry): BufferGeometry 
   return g;
 }
 
+/** Everything shared here lets go of the renderer it was last drawn with,
+ *  which each of them keeps alive. It can go on being used: another renderer
+ *  takes it up again. */
+export function releaseSharedGear(): void {
+  for (const m of [...toonCache.values(), ...outlineCache.values(), creaseMaterial]) m.dispose();
+  for (const g of shapes.values()) g.dispose();
+}
+
 /** A swept tube whose buffers are rewritten in place as its centreline moves. */
 export interface LiveTube {
   geometry: BufferGeometry;

@@ -4,6 +4,7 @@ import { type ReactNode, type RefObject, useEffect, useRef, useState } from "rea
 import { createPortal, useFrame, useThree } from "@react-three/fiber";
 import { type Group, type Material, type Mesh, type Object3D, Scene } from "three";
 import type { StopId } from "@/lib/rigs/contract";
+import { releaseSharedGear } from "@/lib/gear/style";
 import { getScene } from "@/lib/scene/climbView";
 import { LeaderRope } from "./LeaderRope";
 import { JourneyHands, StopRig, loadRig } from "./mounts";
@@ -21,6 +22,7 @@ export function GearPass({ stageRef, quality, hands }: { stageRef: RefObject<Gro
   const eye = useRef<Group>(null);
   /** The stop the climber is at, and then the others, as they come. */
   const [near, setNear] = useState<readonly StopId[]>([]);
+  useEffect(() => releaseSharedGear, []);
   /** Whose gear is in the picture, or never will be. */
   const [done, setDone] = useState<ReadonlySet<StopId>>(new Set());
   const [drawn] = useState(() => new Set<StopId>());
