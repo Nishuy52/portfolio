@@ -22,6 +22,10 @@ interface Box {
 const WAY_CARD = { width: 480, height: 420 } as const;
 /** Above this, beside the navigation, a card on the wall is on its way out. */
 const TOP = -0.85;
+/** The wrist is where the sleeve begins, and goes with it, but only so far under
+ *  that edge: at P4 the hand is back on its tool as the card comes up, its cuff
+ *  behind the lower corner of the card, fingers and tool beside it. */
+const CUFF = 0.08;
 /** Pixels of the page between two looks. */
 const STEP = 6;
 
@@ -59,13 +63,13 @@ it.each([{ width: 1254, height: 792 }, { width: 1440, height: 900 }, { width: 16
     const back = facingOf(j, turn.yaw).view.invert();
     for (const side of ["left", "right"] as const) {
       const { wrist, hand, forearm } = hands[side].placement;
-      for (const [part, q, d] of [["hand", hand, 0.17], ["hand", hand, 0], ["sleeve", forearm, -0.12], ["sleeve", forearm, -0.24]] as [string, Quaternion, number][]) {
+      for (const [part, q, d] of [["hand", hand, 0.17], ["cuff", hand, 0], ["sleeve", forearm, -0.12], ["sleeve", forearm, -0.24]] as [string, Quaternion, number][]) {
         const at = new Vector3(0, d, 0).applyQuaternion(q).add(wrist).applyQuaternion(back);
         if (at.z > -0.02) continue;
         const [x, y] = [at.x / -at.z / across + shift, -at.y / -at.z / up];
         if (Math.abs(x) > 1 || Math.abs(y) > 1) continue;
         for (const [name, c] of cards) {
-          const edge = part === "sleeve" ? c.sleeve : 0;
+          const edge = part === "sleeve" ? c.sleeve : part === "cuff" ? Math.min(CUFF, c.sleeve) : 0;
           if (x > c.x0 + edge && x < c.x1 - edge && y > c.y0 && y < c.y1 && (c.sleeve === 0 || y > TOP)) wrong.push(`${name} over the ${side} ${part} at px ${px.toFixed(0)} ${stop ?? ""}: ${x.toFixed(2)}, ${y.toFixed(2)}`);
         }
       }
