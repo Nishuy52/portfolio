@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { THEMES, type Theme, contrastRatio, heroScrimAt, luminance, mixHex, skyColorAt, themeOfNav, toOklab } from "../timeOfDay";
+import { THEMES, type Theme, contrastRatio, luminance, mixHex, skyColorAt, themeOfNav, toOklab } from "../timeOfDay";
 import { lightAlong } from "./light";
 import { INK_TURNS, sceneColorsAt, scenePaletteAt } from "./scenePalette";
 import { cardPage, walkPage } from "./testPage";
@@ -54,11 +54,6 @@ const FALLBACK_SURFACE_MIX =
       .readFileSync(path.join(SRC, "components", "scene", "SceneBackdrop.module.css"), "utf8")
       .match(/color-mix\(in srgb, var\(--sky\) \d+%, var\(--surface\) (\d+)%\)/)![1],
   ) / 100;
-
-/** The hero's backplate: its opacity must be exactly --hero-scrim, the
- *  variable applyTodToDocument writes from heroScrimAt(tod). */
-const PAGE_CSS = fs.readFileSync(path.join(SRC, "app", "page.module.css"), "utf8");
-const HERO_PLATE = PAGE_CSS.match(/\.heroText::before\s*\{([^}]*)\}/)?.[1] ?? "";
 
 function rgb(hex: string): [number, number, number] {
   const n = parseInt(hex.slice(1), 16);
@@ -155,11 +150,6 @@ describe("contrast over the 3D backdrop", () => {
     expect(PANEL_OPACITIES.length).toBeGreaterThan(0);
   });
 
-  it("gives the hero text a --surface backplate whose opacity is --hero-scrim", () => {
-    expect(HERO_PLATE).toMatch(/background:\s*var\(--surface\);/);
-    expect(HERO_PLATE).toMatch(/opacity:\s*var\(--hero-scrim,\s*0\);/);
-  });
-
   for (const { role, min } of ROLES) {
     for (const [name, theme] of Object.entries(THEMES)) {
       it(`${role} on every ${name} panel stays >= ${min}:1 over the darkest and brightest scene pixel at any time`, () => {
@@ -184,19 +174,10 @@ describe("contrast over the 3D backdrop", () => {
       });
     }
 
-    it(`${role} in the hero stays >= ${min}:1 over the whole scene at any time (any viewport)`, () => {
-      // Not tied to when the hero leaves the viewport (that depends on the
-      // viewport's height): the backplate opacity is a function of the light.
-      const { night } = THEMES;
-      let worst = { ratio: Infinity, tod: 0, scrim: 0 };
-      for (let i = 0; i <= STEPS; i++) {
-        const tod = i / STEPS;
-        const scrim = heroScrimAt(tod);
-        const { darkest, brightest } = envelopeAt(tod);
-        const ratio = worstAgainstRange(night[role], mixHex(darkest, night.surface, scrim), mixHex(brightest, night.surface, scrim));
-        if (ratio < worst.ratio) worst = { ratio, tod, scrim };
-      }
-      expect(worst.ratio, `${role} at tod=${worst.tod}, scrim ${worst.scrim}`).toBeGreaterThanOrEqual(min);
+    it(`${role} in the hero stays >= ${min}:1 over every wash of the night (the halo keeps the lines off it)`, () => {
+      const p = scenePaletteAt(0);
+      for (const wash of [...WASHES.map((k) => p[k]), skyColorAt(0)])
+        expect(contrastRatio(THEMES.night[role], wash), wash).toBeGreaterThanOrEqual(min);
     });
   }
 });

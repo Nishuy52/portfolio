@@ -167,7 +167,7 @@ Until everything in view is there, the wide mountain stands in (`isCovered`).
 **Colour.** All of it is in `scenePalette.ts` and `sun.ts`, by the light. `scenePalette.test.ts`
 bounds every pixel the scene can have at each light and checks every text role of every
 card over the darkest and brightest of them, and that no colour changes faster than a set
-amount per 1 % of scroll. The hero has a feathered plate, `heroScrimAt()`, instead of a card.
+amount per 1 % of scroll. The hero has no card: its letters have a halo (`--halo`).
 
 **Tests that walk the page.** `cameraPath.test.ts` takes the camera down the whole page
 against the drawn triangles: never through anything, never too close, no jumps.

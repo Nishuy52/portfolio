@@ -29,7 +29,7 @@ const plexMono = IBM_Plex_Mono({
   display: "swap",
 });
 
-const SITE_TITLE = "Jason Chen — Robotics engineer";
+const SITE_TITLE = "Jason Chen — Robotics Engineer";
 
 export const metadata: Metadata = {
   // Production URL. Update if a custom domain is added later.

@@ -118,7 +118,6 @@ export default function Home() {
       <LoadingVeil />
 
       <section id="approach" className={styles.hero} aria-labelledby="approach-title" data-segment="approach" data-theme="night">
-        {/* Backplate behind the text, opacity --hero-scrim (lib/timeOfDay). */}
         <div className={styles.heroText}>
           <h1 id="approach-title">{approach.name}</h1>
           <p className={styles.headline}>{approach.headline}</p>

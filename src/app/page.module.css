@@ -1,6 +1,5 @@
 .climb {
   position: relative;
-  /* The hero plate's feather runs past the edge on small screens. */
   overflow-x: clip;
   --gutter: var(--space-5);
 }
@@ -17,37 +16,12 @@
   padding: var(--space-10) var(--gutter) var(--space-8);
 }
 
-/* The hero text has no panel. A --surface backplate fades in behind it only
-   when the scene behind could get too bright for it (very tall viewports,
-   where the hero is still in view past the night hold): its opacity is
-   heroScrimAt(tod) from lib/timeOfDay.ts, proven by scenePalette.test.ts.
-   Every glyph sits inside the text box, where the opacity is exactly
-   --hero-scrim; outside it a mask fades the plate to nothing over
-   --feather, so it has no edge. */
+/* The hero text stands on the drawing, with a halo that follows the letters. */
 .heroText {
-  position: relative;
-  isolation: isolate;
   display: flex;
   flex-direction: column;
-  /* Only as wide as the text, so the plate leaves the mountain alone. */
   max-width: 34rem;
-}
-
-.heroText::before {
-  --feather: 9rem;
-  /* Eased, or the ends of the ramp show as lines. */
-  --fade: transparent, rgb(0 0 0 / 0.1) calc(0.25 * var(--feather)), rgb(0 0 0 / 0.5) calc(0.55 * var(--feather)),
-    rgb(0 0 0 / 0.9) calc(0.82 * var(--feather)), #000 calc(var(--feather) - 0.5rem);
-  content: "";
-  position: absolute;
-  inset: calc(-1 * var(--feather));
-  z-index: -1;
-  background: var(--surface);
-  mask-image: linear-gradient(to right, var(--fade)), linear-gradient(to left, var(--fade)),
-    linear-gradient(to bottom, var(--fade)), linear-gradient(to top, var(--fade));
-  mask-composite: intersect;
-  opacity: var(--hero-scrim, 0);
-  pointer-events: none;
+  text-shadow: var(--halo);
 }
 
 .hero h1 {
@@ -62,7 +36,7 @@
 }
 
 .sub {
-  color: var(--text-muted);
+  color: color-mix(in srgb, var(--text) 60%, var(--text-muted));
   font-size: var(--step-1);
 }
 
@@ -86,6 +60,8 @@
   font-weight: 500;
   letter-spacing: 0.04em;
   text-decoration: none;
+  text-shadow: none;
+  box-shadow: 0 2px 14px rgb(0 0 0 / 0.45);
   transition: transform 160ms ease-out;
 }
 
@@ -96,6 +72,7 @@
 }
 
 .buttonSecondary {
+  background: var(--surface);
   color: var(--accent);
 }
 

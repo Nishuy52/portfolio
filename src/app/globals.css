@@ -44,6 +44,8 @@
   /* Topographic contour texture (src/components/Topo.tsx): drawn in
      --text-muted at this opacity. timeOfDay.test.ts reads this value and
      checks text contrast over panels with contours behind them. */
+  /* Around letters that stand on the drawing itself: keeps its lines off them. */
+  --halo: 0 0 3px var(--surface), 0 0 6px var(--surface), 0 0 12px var(--surface), 0 0 24px var(--surface);
   --contour-opacity: 0.08;
 
   /* Time-of-day variables. Default = fixed paper/day state used by every
