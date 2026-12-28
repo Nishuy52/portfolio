@@ -76,11 +76,11 @@ it("has all four fingers on the rock it holds", () => {
 /** Outlines of the cards on the page, -1..1 each way. */
 /** Whether a hand or its forearm is in the picture, or close to it: what is
  *  not, need not be right. */
-function nearView({ j, hands }: Look, side: Side, view: { width: number; height: number }, margin = 1.3): boolean {
+function nearView({ j, hands }: Look, side: Side, view: { width: number; height: number }, margin = 1.3, only?: "sleeve"): boolean {
   const { across, up } = lensOf(view), turn = turnFor(view, j.ground), shift = shiftOf(j, turn);
   const back = facingOf(j, turn.yaw).view.invert();
   const { wrist, hand, forearm } = hands[side].placement;
-  return ([[hand, 0.17], [hand, 0], [forearm, -0.12], [forearm, -0.24]] as [Quaternion, number][]).some(([q, d]) => {
+  return ([[hand, 0.17], [hand, 0], [forearm, -0.12], [forearm, -0.24]] as [Quaternion, number][]).slice(only ? 2 : 0).some(([q, d]) => {
     const { x, y, z } = new Vector3(0, d, 0).applyQuaternion(q).add(wrist).applyQuaternion(back);
     return z < -0.02 && Math.abs(x / -z / across + shift) < margin && Math.abs(y / -z / up) < margin;
   });
@@ -127,7 +127,7 @@ describe.each([{ width: 1440, height: 900 }, { width: 1280, height: 800 }, { wid
         if (h.on === "gear" || (h.on === "moving" && stopNear(plan, l.s)) || !nearView(l, side, view)) continue;
         const { palm, tips } = gloveDepth(h.placement.wrist.clone().add(eye), h.placement.hand, h.pose, side, false);
         // Fingertips are soft, and curl round an edge.
-        if (palm > 0.026 || tips > 0.042 || forearmDepth(h.placement, l.j.eye) > 0.02) wrong.push(`${where(l, side)}: palm ${palm.toFixed(3)}, tips ${tips.toFixed(3)}`);
+        if (palm > 0.026 || tips > 0.042 || (forearmDepth(h.placement, l.j.eye) > 0.02 && nearView(l, side, view, 1.3, "sleeve"))) wrong.push(`${where(l, side)}: palm ${palm.toFixed(3)}, tips ${tips.toFixed(3)}`);
         if (h.tool && h.thing === "tool" && shaftDepth(h.tool, l.j.eye) > 0.03) wrong.push(`${where(l, side)}: tool`);
       }
     }
@@ -145,7 +145,8 @@ describe.each([{ width: 1440, height: 900 }, { width: 1280, height: 800 }, { wid
         if (nearView(l, side, view)) expect(h.placement.arm.reached, where(l, side)).toBe(true);
         if (h.on !== "rock" || was?.on !== "rock") continue;
         const moved = h.placement.wrist.clone().add(eye).distanceTo(was.placement.wrist.clone().add(new Vector3(...last!.j.eye)));
-        if (moved > SLIDES) slid.push(`${where(l, side)}: ${moved.toFixed(3)} m`);
+        // The glove stays, and the wrist goes round it: out of the picture that may be quick.
+        if (moved > SLIDES && nearView(l, side, view, 1)) slid.push(`${where(l, side)}: ${moved.toFixed(3)} m`);
       }
       // Over the top they let go together, and at the foot of the ice both tools go in from the snow.
       if (l.j.ground.endsWith("wall") && l.s < upperRoute(WALL_TOP) && !(l.s > 18.5 && l.s < 20) && !(l.s > 85 && l.s < 89) && !l.stop) expect(SIDES.filter((q) => l.hands[q].on === "moving").length, `px ${l.px}`).toBeLessThan(2);

@@ -245,6 +245,8 @@ function toolHolds(side: Side, eye: Vector3): Hold[] {
 const MOVE = { long: 0.6, short: 0.06 } as const;
 /** A hand from hold to hold, pixels of the page: no fewer than it needs to go at an arm's pace. */
 const MOVE_PX = 64;
+/** ... and one that comes up from the side no more, where the climb is slow: it would hover over the rock. */
+const COMES_PX = 100;
 /** A tool from hold to hold, pixels of the page: long enough to be seen. */
 const SWING_PX = { long: 148 } as const;
 /** ... at the least, and the way up between one swing and the next, metres. */
@@ -572,6 +574,7 @@ export function planHands(): Omit<HandsPlan, "empty" | "round"> {
           continue;
         } else [start, end] = [Math.max(start, block[1]), Math.max(start, block[1]) + 0.18].map((v, i) => (i ? Math.max(v, further(Math.max(start, block[1]), MOVE_PX)) : v));
       }
+      if (last.kind === idle) start = Math.max(start, further(end, -COMES_PX));
       if (end >= to) break;
       const j = at(end);
       const theirs = away.kind === idle || away.kind === "pack" ? null : away.position;
@@ -659,7 +662,7 @@ export function planHands(): Omit<HandsPlan, "empty" | "round"> {
   // The first two pitches and the third, to the lip.
   climb(FOOT, 18.6, plan, gloves);
   /* the glacier: the axe in one hand; put away again at the scramble */
-  swap(plan.right, 19.2, 20.9, "axe");
+  swap(plan.right, 19.2, 21.8, "axe");
   drop(plan.left, "left", 19.2, 20);
   swap(plan.right, 76.6, 78.6, "free");
   climb(79, 85.35, plan, (side, j) => topHolds(side, V(...j.eye), j.heading, "ground"));

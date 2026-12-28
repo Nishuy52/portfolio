@@ -329,12 +329,14 @@ const STRAIGHT_ON = 0.12;
 /** On its way to gear and back a hand comes this much nearer the body, at
  *  most, metres: any nearer the eye it is a blur across the picture. */
 const BY_THE_BODY = 0.14;
+/** ... and on the rock, where one hand goes alone, less: it is near already, and the sleeve would swing past the eye. */
+const CLOSE_BY = 0.07;
 /** The fingers change over three times this, either side. */
 const FINGERS = 0.007;
 /** ... and the wrist turns over ten times this. */
 const WRIST = 0.003;
 /** ... and where the rig turns it right over in a short stop. */
-const SLOW_WRIST: Partial<Record<StopId, number>> = { "simul-ridge": 0.0046, "ridge-placement-1": 0.0046 };
+const SLOW_WRIST: Partial<Record<StopId, number>> = { "simul-ridge": 0.0046, "ridge-placement-1": 0.006 };
 /** How many of those either way. */
 const SPREAD = 11;
 /** A hand that is on the gear this near the start of the stop goes to it
@@ -612,7 +614,7 @@ export function progressAt(j: Moment["journey"], stop: StopId | null, stopProgre
 }
 
 /** The hand at the gear, with how much of the way there it is. */
-function atGear(m: Moment, plan: HandsPlan, s: number, now: Now): { grip: Gripped; share: number; leaves: boolean; drops: boolean } | null {
+function atGear(m: Moment, plan: HandsPlan, s: number, now: Now): { grip: Gripped; share: number; leaves: boolean; drops: boolean; alone: boolean } | null {
   const { side } = now;
   const stop = stopNear(plan, s);
   if (!stop) return null;
@@ -637,7 +639,7 @@ function atGear(m: Moment, plan: HandsPlan, s: number, now: Now): { grip: Grippe
     const [g, h] = [gripAt(m.rig, plan, stop.id, side, done[1], now), gripAt(m.rig, plan, stop.id, side, next[0], now)];
     if (!g || !h) return null;
     const u = ease(p, done[1], next[0]);
-    return { grip: { position: g.position.lerp(h.position, u), quaternion: g.quaternion.slerp(h.quaternion, u), pose: blendPoses(g.pose, h.pose, u), free: g.free + (h.free - g.free) * u, tucked: g.tucked + (h.tucked - g.tucked) * u, round: { swing: g.round.swing + (h.round.swing - g.round.swing) * u, flex: g.round.flex + (h.round.flex - g.round.flex) * u }, tips: { by: g.tips.by + (h.tips.by - g.tips.by) * u, roll: g.tips.roll + (h.tips.roll - g.tips.roll) * u } }, share: 1, leaves: false, drops: false };
+    return { grip: { position: g.position.lerp(h.position, u), quaternion: g.quaternion.slerp(h.quaternion, u), pose: blendPoses(g.pose, h.pose, u), free: g.free + (h.free - g.free) * u, tucked: g.tucked + (h.tucked - g.tucked) * u, round: { swing: g.round.swing + (h.round.swing - g.round.swing) * u, flex: g.round.flex + (h.round.flex - g.round.flex) * u }, tips: { by: g.tips.by + (h.tips.by - g.tips.by) * u, roll: g.tips.roll + (h.tips.roll - g.tips.roll) * u } }, share: 1, leaves: false, drops: false, alone: false };
   } else {
     // Out of the picture in between, and there for a while.
     const over = Math.min(HAND_OVER[side] * (QUICKER[stop.id] ?? 1), done && next ? 0.42 * (next[0] - done[1]) : 1);
@@ -648,7 +650,7 @@ function atGear(m: Moment, plan: HandsPlan, s: number, now: Now): { grip: Grippe
   const grip = gripAt(m.rig, plan, stop.id, side, from, now);
   // Reading a card at a belay, the hands go down the rope, out of its way.
   if (grip && p >= 1) grip.position.add(DOWN_THE_ROPE.clone().setX(Math.sign(now.j.turn) * DOWN_THE_ROPE.x).applyQuaternion(now.body).multiplyScalar(ease(Math.abs(now.j.turn), 0, 0.12)));
-  return grip && share > 0 ? { grip, share: share * before * after * easeInOut(m.ready?.(stop.id) ?? 1), leaves, drops: DROPS.has(stop.id) && p < 1 && leaves } : null;
+  return grip && share > 0 ? { grip, share: share * before * after * easeInOut(m.ready?.(stop.id) ?? 1), leaves, drops: DROPS.has(stop.id) && p < 1 && leaves, alone: ONE_HAND.has(stop.id) } : null;
 }
 
 /* ---------- both hands ---------- */
@@ -667,7 +669,7 @@ export function handsAt(m: Moment, plan: HandsPlan): Record<Side, JourneyHand> {
       // By way of the body, the more so the further it is: not straight through what stands between.
       // Nor past the shoulder, where the work is close.
       const towards = Z.clone().applyQuaternion(body), ahead = -0.5 * towards.dot(h.position.clone().add(gear.grip.position));
-      const back = gear.drops ? 0 : Math.min(BY_THE_BODY, 0.06 + 0.45 * h.position.distanceTo(gear.grip.position), Math.max(0.04, ahead - 0.1));
+      const back = gear.drops ? 0 : Math.min(gear.alone ? CLOSE_BY : BY_THE_BODY, 0.06 + 0.45 * h.position.distanceTo(gear.grip.position), Math.max(0.04, ahead - 0.1));
       const out = towards.multiplyScalar(back * Math.sin(Math.PI * u));
       h = {
         ...h,
