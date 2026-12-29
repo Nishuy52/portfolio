@@ -223,7 +223,7 @@ export function scheduleOf(layout: RouteLayout): Schedule {
   const [b0, b1, t0, l0, t1, l1, l2, l3] = steps(cards.p3.back, items[0][0], 0.18, PIECE, 0.05, 0.45, 0.07, 0.28, 0.55, 0.47, 0.17);
   place("simul-glacier", b0, b1);
 
-  const [atScramble, midScramble, atUpperWall] = upTo(items[items.length - 1][1], "p4", ["p4-protection"], [0.3, 0.26, 0.28, 0.1, PIECE, 0.4]);
+  const [atScramble, midScramble, atUpperWall] = upTo(items[items.length - 1][1], "p4", ["p4-protection"], [0.41, 0.15, 0.28, 0.1, PIECE, 0.4]);
   upTo(cards.p4.back, "p5", [], [0.3]);
 
   const leads = holds(layout.leads, (i) => (isStop(i) ? (i ? RIDGE_STOPS.piece : RIDGE_STOPS.sling) : null));

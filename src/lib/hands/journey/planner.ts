@@ -500,6 +500,11 @@ export function planHands(): Omit<HandsPlan, "empty" | "round"> {
       const off = plan[other(side)].map((q) => q.to).find((to) => to > last.to + 0.05) ?? Infinity;
       letGo("ready", side, last.to, Math.min(last.to + 0.5, last.to + (start - last.to) / 2, off));
     }
+    // Due before the tool is ready in the hand: it swings straight from the pack.
+    if (list[list.length - 1].kind === "ready" && start < list[list.length - 1].from && list[list.length - 2]?.kind === "pack") {
+      list.pop();
+      start = Math.max(start, list[list.length - 1].to);
+    }
     const before = list[list.length - 1];
     before.to = start;
     // A tool the hand leaves for the gear has to see that through, and one that
