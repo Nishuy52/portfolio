@@ -66,7 +66,7 @@ const SIDE_X = createTrack([[0, 0], [1.2, 0.35], [2.6, 1.45], [4.5, 3.2], [8, 6.
 const SIDE_D = createTrack([[0, 24.9], [1.2, 26], [2.6, 26.85], [4.5, 27.3], [8, 27.75], [13, 28.7], [19, 30.4]]);
 export const SIDE_TRAIL = { long: 19, at: (s: number): readonly [x: number, d: number] => [SIDE_X(s), SIDE_D(s)] } as const;
 /** Its marker wands stand this far along it. */
-const SIDE_WANDS = [1.9, 5.5] as const;
+export const SIDE_WANDS = [1.9, 5.5] as const;
 
 const onSideTrail = (x: number, d: number) => {
   for (let s = 0; s <= SIDE_TRAIL.long; s += 0.5) if (Math.hypot(x - SIDE_X(s), d - SIDE_D(s)) < 0.9) return true;

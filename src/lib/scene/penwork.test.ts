@@ -3,6 +3,7 @@ import { strokeVertex } from "@/components/scene/materials";
 import { type DrawJobs, type DrawKind, draw } from "./drawing";
 import { onStage } from "./face";
 import { CHUNK_COUNT } from "./faceMesh";
+import { SIDE_TRAIL, SIDE_WANDS } from "./glacier";
 import { journeyAt } from "./journey";
 import { LANDMARKS } from "./landmarks";
 import type { Vec3 } from "./math";
@@ -37,6 +38,12 @@ function distance(p: Vec3, [a, b, c]: Tri): number {
   };
   return Math.min(edge(a, b), edge(b, c), edge(c, a));
 }
+
+/** The marker flags on the glacier are ink alone: a pole and its pennant. */
+const onFlag = ([x, , z]: Vec3) => SIDE_WANDS.some((s) => {
+  const [fx, d] = SIDE_TRAIL.at(s);
+  return x > fx - 0.05 && x < fx + 0.45 && Math.abs(z + d) < 0.05;
+});
 
 const cells = new Map<string, Tri[]>();
 const cellOf = (v: number) => Math.floor(v / CELL);
@@ -122,6 +129,7 @@ describe("pen strokes", () => {
         const [a, b] = [index[i], index[i + 2]];
         if (Math.abs(info[a * 4 + 1]) + Math.abs(info[b * 4 + 1]) < 0.004) continue;
         const mid = mix(at(a), at(b), 0.5);
+        if (name === "glacier" && onFlag(mid)) continue;
         const far = away(mid);
         const landmark = LANDMARKS.some((l) => l.id === name);
         if (far > FAR && !landmark) continue;
