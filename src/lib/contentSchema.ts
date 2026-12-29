@@ -263,14 +263,17 @@ export function validateLead(file: string, data: Data): LeadFrontmatter {
     subtitle: c.string("subtitle"),
     entries: c.objectArray("entries").map((e, i) => {
       const ec = checker(file, e, `entries[${i}].`);
-      ec.only(["role", "org", "period", "detail"]);
-      const entry: LeadFrontmatter["entries"][number] = {
-        role: ec.string("role"),
-        org: ec.string("org"),
-        period: ec.string("period"),
-      };
+      ec.only(["role", "org", "period", "detail", "also"]);
+      const roleOf = (r: typeof ec) => ({ role: r.string("role"), org: r.string("org"), period: r.string("period") });
+      const entry: LeadFrontmatter["entries"][number] = roleOf(ec);
       const detail = ec.optString("detail");
       if (detail !== undefined) entry.detail = detail;
+      if (ec.has("also"))
+        entry.also = ec.objectArray("also").map((r, k) => {
+          const rc = checker(file, r, `entries[${i}].also[${k}].`);
+          rc.only(["role", "org", "period"]);
+          return roleOf(rc);
+        });
       return entry;
     }),
   };

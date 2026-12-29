@@ -94,11 +94,16 @@ export interface AboutFrontmatter {
   languages: string[];
 }
 
-export interface LeadEntry {
+export interface LeadRole {
   role: string;
   org: string;
   period: string;
+}
+
+export interface LeadEntry extends LeadRole {
   detail?: string;
+  /** More roles on the same card. */
+  also?: LeadRole[];
 }
 
 export interface LeadFrontmatter {

@@ -240,15 +240,18 @@ export default function Home() {
                     key={`${e.role}-${e.org}`}
                     className={styles.leadItem}
                     data-way-item="ridge"
-                    data-compact={e.detail ? undefined : ""}
                     data-stop={isStop(i) ? "" : undefined}
                   >
                     <div className={styles.wayCard}>
-                      <h3 className={styles.leadRole}>
-                        {e.role}
-                        <span className={styles.leadOrg}>, {e.org}</span>
-                      </h3>
-                      <p className={`${styles.alsoMeta} mono`}>{e.period}</p>
+                      {[e, ...(e.also ?? [])].map((r) => (
+                        <div key={r.org} className={styles.leadEntry}>
+                          <h3 className={styles.leadRole}>
+                            {r.role}
+                            <span className={styles.leadOrg}>, {r.org}</span>
+                          </h3>
+                          <p className={`${styles.alsoMeta} mono`}>{r.period}</p>
+                        </div>
+                      ))}
                       {e.detail && <p className={styles.alsoLine}>{e.detail}</p>}
                     </div>
                   </li>

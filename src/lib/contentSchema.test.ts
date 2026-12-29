@@ -205,6 +205,8 @@ describe("single-file sections", () => {
     expect(
       validateLead("l", { title: "On lead", subtitle: "S", entries: [{ role: "R", org: "O", period: "2024", detail: "D" }] }).entries,
     ).toEqual([{ role: "R", org: "O", period: "2024", detail: "D" }]);
+    const two = [{ role: "R", org: "O", period: "2024", also: [{ role: "Q", org: "P", period: "2023" }] }];
+    expect(validateLead("l", { title: "On lead", subtitle: "S", entries: two }).entries).toEqual(two);
     expect(validateStillClimbing("s", { title: "T", closing: "C" })).toEqual({ title: "T", closing: "C" });
     expect(
       validateContact("c", {
