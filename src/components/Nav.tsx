@@ -65,7 +65,7 @@ export function Nav() {
     };
   }, [open]);
 
-  // On a phone the button covers what is read beside it: it goes on the way
+  // In a narrow window the button covers what is read beside it: it goes on the way
   // down the page (Nav.module.css), and is back as soon as the page is moved up.
   useEffect(() => {
     let last = window.scrollY;

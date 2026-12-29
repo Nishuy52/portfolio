@@ -96,13 +96,17 @@
   visibility: visible;
 }
 
-/* On a phone: a panel from the left edge, over the page. */
-@media (max-width: 48rem) {
+/* Where there is no margin beside the cards the button would cover them: it
+   goes while the page moves down (Nav.tsx). */
+@media (max-width: 80rem) {
   .header[data-away]:not(:focus-within):not(:has([data-open])) {
     opacity: 0;
     pointer-events: none;
   }
+}
 
+/* On a phone: a panel from the left edge, over the page. */
+@media (max-width: 48rem) {
   .toggle {
     position: relative;
     z-index: 2;
