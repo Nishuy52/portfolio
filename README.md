@@ -97,7 +97,7 @@ sketch: a pale wash under pen strokes. Everything is generated from fixed seeds;
 is not a real mountain. The logic is in `lib/scene/` and has no React in it.
 
 **Views.** The switch in the header (`viewMode.ts`, `viewStore.ts`) turns *Quick view* off (first person)
-or off (the wide mountain); it is kept in localStorage and restored before first paint as
+or on (the wide mountain); it is kept in localStorage and restored before first paint as
 `<html data-journey>`:
 
 | `data-journey` | when | page and camera |
