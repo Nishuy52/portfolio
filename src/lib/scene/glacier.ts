@@ -65,8 +65,8 @@ export const GLACIER_WAY: Way = createWay({
 const SIDE_X = createTrack([[0, 0], [1.2, 0.35], [2.6, 1.45], [4.5, 3.2], [8, 6.6], [13, 11.4], [19, 17]]);
 const SIDE_D = createTrack([[0, 24.9], [1.2, 26], [2.6, 26.85], [4.5, 27.3], [8, 27.75], [13, 28.7], [19, 30.4]]);
 export const SIDE_TRAIL = { long: 19, at: (s: number): readonly [x: number, d: number] => [SIDE_X(s), SIDE_D(s)] } as const;
-/** Its marker wands stand this far along it, on the uphill side. */
-const SIDE_WANDS = [2.9, 5, 7.4, 10.2, 13.6, 17.4] as const;
+/** Its marker wands stand this far along it. */
+const SIDE_WANDS = [2, 3.5, 5.2, 7.2, 9.6, 12.6, 16.4] as const;
 
 const onSideTrail = (x: number, d: number) => {
   for (let s = 0; s <= SIDE_TRAIL.long; s += 0.5) if (Math.hypot(x - SIDE_X(s), d - SIDE_D(s)) < 0.9) return true;
@@ -449,51 +449,11 @@ export function drawGlacier(face: Face, detail: number): Drawing {
   }
 
   const isSnow = ([x, , z]: Vec3) => snowOver(x, -z) > 0.1 && rockAt(x, z) < 0.3 && !overHole(x, -z);
-  /* The trodden way, and the side trail that leaves it: boot prints
-     between two worn edges. `open`: 0 where an edge is broken, for a fork. */
-  const trodden = (at: (s: number) => readonly [number, number], from: number, to: number, seed: number, open: (s: number, right: number) => number = () => 1) => {
-    const ahead = (s: number) => {
-      const [[x0, d0], [x1, d1]] = [at(s - 0.05), at(s + 0.05)];
-      const long = Math.hypot(x1 - x0, d1 - d0) || 1;
-      return [(x1 - x0) / long, (d1 - d0) / long] as const;
-    };
-    /** `along` and `right` of the point at `s`. */
-    const spot = (s: number, along: number, right: number): [number, number] => {
-      const [[x, d], [fx, fd]] = [at(s), ahead(s)];
-      return [x + fx * along + fd * right, d + fd * along - fx * right];
-    };
-    const firm = (x: number, d: number) => isSnow([x, 0, -d]);
-    const groove = Array.from({ length: Math.ceil((to - from) / 0.25) + 1 }, (_, i) => Math.min(to, from + i * 0.25));
-    for (const [right, width, alpha] of [[-0.27, 0.014, 0.5], [0.27, 0.018, 0.6]] as const) {
-      b.add(
-        groove.map((s) => lay(...spot(s, 0, right + 0.04 * n1(s * 0.9, seed + right)), 0.014)),
-        [0, 1, 0],
-        { width: groove.map((s) => (firm(...spot(s, 0, right)) ? width : 0) * smoothstep(from, from + 1, s) * smoothstep(to, to - 1, s) * (0.3 + 0.9 * smoothstep(-0.3, 0.2, n1(s * 0.8, seed + 5 + right))) * open(s, right)), alpha },
-      );
-    }
-    for (let i = 0; from + i * 0.37 < to; i++) {
-      const r = (k: number) => hash01(i, k + 500, SEED + seed);
-      const s = from + i * 0.37 + 0.05 * (r(1) - 0.5);
-      const right = (i % 2 ? 1 : -1) * (0.105 + 0.03 * r(2));
-      const sole = Array.from({ length: 11 }, (_, k) => {
-        const turn = (k / 10) * 2 * Math.PI;
-        // Narrow at the instep, wider at the ball of the foot.
-        const along = 0.15 * Math.cos(turn);
-        return spot(s, along, right + Math.sin(turn) * (0.05 + 0.014 * Math.cos(turn) - 0.012 * Math.exp(-((along / 0.05) ** 2))));
-      });
-      if (!sole.every(([x, d]) => firm(x, d))) continue;
-      b.add(sole.map(([x, d]) => lay(x, d, 0.02)), [0, 1, 0], { width: sole.map((_, k) => (k > 5 ? 0.017 : 0.011)), alpha: 0.85 });
-      b.add([-0.11, 0.11].map((q) => lay(...spot(s, q, right), 0.018)), [0, 1, 0], { width: 0.062, alpha: 0.4 });
-    }
-  };
-  trodden((s) => [GLACIER_WAY.x(s), s], 4.2, SCRAMBLE.from - 0.4, 1, (s, right) => (right > 0 ? 1 - smoothstep(24.8, 25.1, s) * smoothstep(26.6, 26.3, s) : 1));
-  trodden(SIDE_TRAIL.at, 1.35, SIDE_TRAIL.long, 2);
+  /* Marker wands lead off along the side trail, and their flags fly that way. */
   for (const s of SIDE_WANDS) {
-    const [x, d] = SIDE_TRAIL.at(s);
-    const foot = lay(x - 0.1, d + 0.5, 0);
+    const foot = lay(...SIDE_TRAIL.at(s), 0);
     const on = (right: number, up: number): Vec3 => [foot[0] + right, foot[1] + up, foot[2]];
     b.add([on(0, -0.1), on(0.01, 0.7), on(0, 1.35)], [0, 0, 1], { width: [0.026, 0.022, 0.018], alpha: 1 });
-    // The flag points down the trail.
     for (let i = 0; i < 9; i++) {
       const y = 1.32 - i * 0.03;
       b.add([on(0.01, y), on(0.15, y - 0.01), on(0.4 * (1 - Math.abs(i - 4) / 5) + 0.03, y - 0.004)], [0, 0, 1], { width: 0.038, alpha: 0.95 });
