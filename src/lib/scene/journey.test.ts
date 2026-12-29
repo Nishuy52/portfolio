@@ -3,7 +3,7 @@ import { loadRig, sampleRig } from "@/lib/rigs/sample";
 import { FACE_PITCHES, WALL_BREAK, faceTerrainAt } from "./face";
 import { CLIMBER_HEIGHT } from "./climberModel";
 import { FIGURE_LIMBS, climbPose, walkPose } from "./figure";
-import { CREVASSES, GLACIER_WAY, clearOf } from "./glacier";
+import { CREVASSES, GLACIER_WAY, SIDE_TRAIL, clearOf } from "./glacier";
 import { CHUNK_HEIGHT } from "./faceMesh";
 import { groundInView, shows } from "./inView";
 import { PARTS, middleOfChunk } from "./jobs";
@@ -265,6 +265,12 @@ describe.each([{ width: 1254, height: 792 }, { width: 1614, height: 1030 }])("th
 
 describe("the way over the glacier", () => {
   const steps = Array.from({ length: 420 }, (_, i) => 3 + i * 0.1).filter((d) => d < SCRAMBLE.from);
+
+  it("has a side trail that leaves it and keeps clear of the crevasses", () => {
+    const [x, d] = SIDE_TRAIL.at(0);
+    expect(Math.abs(x - GLACIER_WAY.x(d))).toBeLessThan(0.15);
+    for (const c of CREVASSES) for (let s = 0; s <= SIDE_TRAIL.long; s += 0.25) expect(clearOf(c, ...SIDE_TRAIL.at(s)), `${s} m along, crevasse at ${c.x}, ${c.z}`).toBeGreaterThan(0.35);
+  });
 
   it("keeps clear of every open crevasse, but for the bridge", () => {
     for (const c of CREVASSES) {

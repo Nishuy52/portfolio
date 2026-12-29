@@ -601,14 +601,14 @@ export const STEPS_LAYOUT: RouteLayout = (() => {
   let y = 0;
   const boxes = SEGMENT_IDS.map((id) => {
     if (id !== "approach" && id !== "base") y += 1.9;
-    const height = id === "approach" ? 1 : id === "glacier" ? 3 * 0.85 : id === "on-lead" ? 3 * 1.4 : id === "still-climbing" ? 3 : 0.75;
+    const height = id === "approach" ? 1 : id === "glacier" ? 4 * 0.85 : id === "on-lead" ? 3 * 1.4 : id === "still-climbing" ? 3 : 0.75;
     const b = { id, top: y, height };
     y += height;
     return b;
   });
   const glacier = boxes.find((b) => b.id === "glacier")!;
   const lead = boxes.find((b) => b.id === "on-lead")!;
-  const items = Array.from({ length: 3 }, (_, i) => ({ top: glacier.top + i * 0.85, height: 0.85 }));
+  const items = Array.from({ length: 4 }, (_, i) => ({ top: glacier.top + i * 0.85, height: 0.85 }));
   const leads = Array.from({ length: 3 }, (_, i) => ({ top: lead.top + i * 1.4, height: 1.4 }));
   return layoutFromBoxes(boxes, 1, y - 1, items, leads);
 })();
@@ -890,7 +890,7 @@ const STOP_READING = 1.1;
  *  `from`, and is gone over `past`, before it is much larger than it was read
  *  at: nobody reads the half of a word a hand's width high. On the
  *  glacier the next one stays away until the one being read has gone. */
-const SIGHT = { glacier: { from: [2.4, 1.9] }, ridge: { from: [2.4, 1.75] }, past: [0.9, 0.985] } as const;
+const SIGHT = { glacier: { from: [2.2, 1.75] }, ridge: { from: [2.4, 1.75] }, past: [0.9, 0.985] } as const;
 /** Slinging the block takes both hands round it, and all of the view. Its
  *  card comes when the hitch is tight: over these shares of the stop, and it
  *  is left behind over these of the way on to the next card. */

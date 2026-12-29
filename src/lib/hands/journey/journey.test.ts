@@ -105,9 +105,9 @@ function cardsAt(p: number, j: Journey, view: { width: number; height: number })
     }
   }
   // The heading "Detours", at the lower right: see itemCards.ts.
-  const first = standOf("glacier", 0, 3);
+  const first = standOf("glacier", 0, 4);
   if (j.ground === "glacier" && j.along > 4.2 && (first.along - j.along) / first.reading > 0.6) out.push({ x0: 0.55, x1: 0.9, y0: 0.66, y1: 0.83 });
-  for (const [group, n] of [["glacier", 3], ["ridge", 3]] as const)
+  for (const [group, n] of [["glacier", 4], ["ridge", 3]] as const)
     for (let i = 0; i < n; i++) {
       const at = itemPlacementAt(j, group, standOf(group, i, n), view, WAY_CARD.width);
       // Once it is past reading it grows, and slides out by the edge.

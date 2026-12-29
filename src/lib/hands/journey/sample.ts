@@ -162,7 +162,7 @@ export const STRIDE = 1.5;
 /** The axe, held by its head, planted and passed in turn. */
 /** The heading "Detours" is up over the hand with the axe from after the look
  *  at the sunrise until its first card has gone by (itemCards.ts): 0..1. */
-const FIRST_CARD = standOf("glacier", 0, 3);
+const FIRST_CARD = standOf("glacier", 0, 4);
 /** Metres walked: on the glacier from the lip on, where `along` only counts from the first step. */
 const walked = (j: Moment["journey"]) => (j.ground === "glacier" ? j.leaning[2] - j.eye[2] : j.along);
 const underHeading = (j: Moment["journey"]) => (j.ground === "glacier" ? ease(walked(j), 3.3, 4.3) * ease((FIRST_CARD.along - walked(j)) / FIRST_CARD.reading, 0.2, 0.5) : 0);

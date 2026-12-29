@@ -86,6 +86,6 @@ describe.each([792, 900, 1030])("the pace, in a window %i px high", (vh) => {
   });
 
   it("keeps the page no longer than it was", () => {
-    if (vh === 1030) expect(scrollMax).toBeLessThan(37500);
+    if (vh === 1030) expect(scrollMax).toBeLessThan(37800);
   });
 });

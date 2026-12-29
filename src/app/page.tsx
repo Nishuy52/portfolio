@@ -190,7 +190,7 @@ export default function Home() {
                 <p className={styles.waySub}>{detours.subtitle}</p>
               </div>
               <ul className={styles.alsoBuilt}>
-                {alsoBuilt.map((a, i) => (
+                {alsoBuilt.map((a) => (
                   <li key={a.slug} id={`also-built-${a.slug}`} className={styles.alsoItem} data-way-item="glacier">
                     <div className={styles.wayCard}>
                       <h3 className={styles.alsoTitle}>
@@ -207,16 +207,18 @@ export default function Home() {
                         {[a.period, ...a.stack].filter(Boolean).join(" · ")}
                       </p>
                       <p className={styles.alsoLine}>{a.oneLiner}</p>
-                      {i === alsoBuilt.length - 1 && (
-                        <p className={styles.moreProjects}>
-                          <Link href="/projects#detours" className={styles.caseLink}>
-                            More projects<span aria-hidden="true"> →</span>
-                          </Link>
-                        </p>
-                      )}
                     </div>
                   </li>
                 ))}
+                {/* Where a side trail leaves the way across (lib/scene/glacier.ts);
+                    in the walk a signpost that points down it. */}
+                <li id="more-projects" className={styles.alsoItem} data-way-item="glacier">
+                  <div className={`${styles.wayCard} ${styles.fork}`}>
+                    <Link href="/projects#detours">
+                      More projects<span aria-hidden="true"> →</span>
+                    </Link>
+                  </div>
+                </li>
               </ul>
             </div>
           </div>

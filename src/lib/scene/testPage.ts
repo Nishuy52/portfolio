@@ -9,9 +9,9 @@ const CARDS: Record<SegmentId, number> = {
 /** Clear way before each section, in screens. */
 const BEFORE: Partial<Record<SegmentId, number>> = { p1: 3.74, p2: 2.62, p3: 2.14, glacier: 2.92, p4: 2.54, p5: 1.65, "on-lead": 2.32, "still-climbing": 2.67 };
 /** Above and below the card "About", and what each sign on the glacier has. */
-const PADDING = 0.12, SIGN = 1;
+const PADDING = 0.12, SIGN = 0.9;
 
-export function walkPage(vh: number, items = 3): { layout: RouteLayout; scrollMax: number; top: Record<SegmentId, number> } {
+export function walkPage(vh: number, items = 4): { layout: RouteLayout; scrollMax: number; top: Record<SegmentId, number> } {
   const tops = {} as Record<SegmentId, number>;
   let y = 0;
   const leadHeights = [2.14, 1.18, 0.54].map((h) => h * vh);
