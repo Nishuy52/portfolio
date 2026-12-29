@@ -365,7 +365,7 @@
 }
 
 :global(html[data-journey="walk"]) .segment:global(#p4) {
-  margin-top: 269svh;
+  margin-top: 271svh;
 }
 
 :global(html[data-journey="walk"]) .segment:global(#p5) {

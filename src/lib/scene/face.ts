@@ -570,7 +570,7 @@ export function createFace(seed: number = FACE_SEED): Face {
       const near = smoothstep(PLACEMENT_REACH, PLACEMENT_REACH * 0.6, Math.abs(up));
       const shaped = p.suits !== "tricam" ? p.width * (1 + 0.6 * smoothstep(0.01, 0.13, up) + 0.25 * smoothstep(-0.05, -0.2, up)) : p.width * (1 + 0.15 * smoothstep(0.05, 0.25, Math.abs(up)));
       width = lerp(width, shaped, near);
-      flare = lerp(flare, (p.suits === "tricam" ? 0.5 : 0.1) * shaped, near);
+      flare = lerp(flare, { nut: 0, hex: 0.1, tricam: 0.5 }[p.suits] * shaped, near);
     }
     return { u, width, depth: t.depth * smoothstep(0, 0.015, width), flare };
   };

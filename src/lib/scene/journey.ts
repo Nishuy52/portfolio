@@ -223,7 +223,7 @@ export function scheduleOf(layout: RouteLayout): Schedule {
   const [b0, b1, t0, l0, t1, l1, l2, l3] = steps(cards.p3.back, items[0][0], 0.18, PIECE, 0.05, 0.45, 0.07, 0.28, 0.55, 0.47, 0.17);
   place("simul-glacier", b0, b1);
 
-  const [atScramble, midScramble, atUpperWall] = upTo(items[items.length - 1][1], "p4", ["p4-protection"], [0.61, 0.24, 0.24, 0.1, PIECE, CLIMB]);
+  const [atScramble, midScramble, atUpperWall] = upTo(items[items.length - 1][1], "p4", ["p4-protection"], [0.61, 0.18, 0.2, 0.1, PIECE, 0.42]);
   upTo(cards.p4.back, "p5", [], [0.3]);
 
   const leads = holds(layout.leads, (i) => (isStop(i) ? (i ? RIDGE_STOPS.piece : RIDGE_STOPS.sling) : null));
@@ -240,7 +240,7 @@ export function scheduleOf(layout: RouteLayout): Schedule {
   // long way out, and a last look before the page ends.
   const lastRead = leads[leads.length - 1][1];
   const arrives = Math.max(layout.cards["still-climbing"].top + 0.12 * sc, lastRead + 0.1 * sc);
-  const [e0, e1, u0] = steps(lastRead, arrives, 0.62, 1.5, 0.05, 0.52);
+  const [e0, e1, u0] = steps(lastRead, arrives, 0.62, 1.53, 0.05, 0.49);
   place("last-belay", e0, e1);
   const lookUp = [u0, arrives] as const;
   const left = Math.max(1 - arrives, 1e-4);
