@@ -14,13 +14,15 @@ import { unpackPlan } from "./plan";
 import { PLAN } from "./planData";
 import { FINGER_OFF } from "./planner";
 import { routeAt, upperRoute } from "./route";
-import { WALL_TOP } from "@/lib/scene/face";
+import { WALL_BREAK, WALL_TOP } from "@/lib/scene/face";
 import { type JourneyHand, LIFT, STOP_REACH, armNearEye, facingOf, handsAt, stopNear, shiftOf } from "./sample";
 import { SHAFT, forearmDepth, gloveDepth, shaftDepth, tipsOff } from "./surface";
 import { walkOf } from "./walk";
 
 const plan = unpackPlan(PLAN);
 const SIDES = ["left", "right"] as const;
+/** The way to the height of the upper wall's foot. */
+const UPPER = upperRoute(WALL_BREAK.rise);
 /** From the foot of the wall on; before it the camera is outside the head. */
 const START = 0.1;
 /** Pixels of the page between two looks. */
@@ -103,9 +105,9 @@ function cardsAt(p: number, j: Journey, view: { width: number; height: number })
     }
   }
   // The heading "Detours", at the lower right: see itemCards.ts.
-  const first = standOf("glacier", 0, 6);
-  if (j.ground === "glacier" && j.along > 3 && (first.along - j.along) / first.reading > 0.6) out.push({ x0: 0.55, x1: 0.9, y0: 0.66, y1: 0.83 });
-  for (const [group, n] of [["glacier", 6], ["ridge", 4]] as const)
+  const first = standOf("glacier", 0, 2);
+  if (j.ground === "glacier" && j.along > 4.2 && (first.along - j.along) / first.reading > 0.6) out.push({ x0: 0.55, x1: 0.9, y0: 0.66, y1: 0.83 });
+  for (const [group, n] of [["glacier", 2], ["ridge", 3]] as const)
     for (let i = 0; i < n; i++) {
       const at = itemPlacementAt(j, group, standOf(group, i, n), view, WAY_CARD.width);
       // Once it is past reading it grows, and slides out by the edge.
@@ -149,7 +151,7 @@ describe.each([{ width: 1440, height: 900 }, { width: 1280, height: 800 }, { wid
         if (moved > SLIDES && nearView(l, side, view, 1)) slid.push(`${where(l, side)}: ${moved.toFixed(3)} m`);
       }
       // Over the top they let go together, and at the foot of the ice both tools go in from the snow.
-      if (l.j.ground.endsWith("wall") && l.s < upperRoute(WALL_TOP) && !(l.s > 18.5 && l.s < 20) && !(l.s > 85 && l.s < 89) && !l.stop) expect(SIDES.filter((q) => l.hands[q].on === "moving").length, `px ${l.px}`).toBeLessThan(2);
+      if (l.j.ground.endsWith("wall") && l.s < upperRoute(WALL_TOP) && !(l.s > 18.5 && l.s < 20) && !(l.s > UPPER + 17.35 && l.s < UPPER + 21.35) && !l.stop) expect(SIDES.filter((q) => l.hands[q].on === "moving").length, `px ${l.px}`).toBeLessThan(2);
       last = l;
     }
     expect(slid).toEqual([]);
@@ -269,7 +271,7 @@ describe("the hands as a function of the journey", () => {
 
   it("an idle hand stays put in the frame while the view turns", () => {
     // On the ridge with nothing in reach.
-    const l = looks(view).find((q) => q.s > 106 && q.hands.left.on === "nothing" && !q.stop)!;
+    const l = looks(view).find((q) => q.s > UPPER + 38.35 && q.hands.left.on === "nothing" && !q.stop)!;
     const inFrame = (j: Journey) => at(j).left.placement.wrist.applyQuaternion(facingOf(j, turnFor(view, j.ground).yaw).view.invert());
     const home = inFrame({ ...l.j, turn: 0, work: 0 });
     for (const [heading, pitch] of [[0, 0], [0.8, 0.1], [-1.2, -0.3], [2, 0.5]]) expect(inFrame({ ...l.j, turn: 0, work: 0, heading, pitch }).distanceTo(home)).toBeLessThan(1e-6);

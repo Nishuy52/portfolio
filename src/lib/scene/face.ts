@@ -30,7 +30,7 @@ export const FACE_V = { from: -2, to: 27.9 } as const;
  *  metres further on and `rise` metres higher, at the head of the slope that
  *  leads to it. Face coordinates (u, v, w) run on regardless; `onStage` gives
  *  the place in the scene. */
-export const WALL_BREAK = { v: 18, setback: 52, rise: 16.5 } as const;
+export const WALL_BREAK = { v: 18, setback: 35, rise: 11.6 } as const;
 /** The lower wall ends here; from there the ground above rounds back
  *  (glacier.ts). */
 export const TOP_OUT = 17.5;
@@ -233,6 +233,10 @@ const LEDGES: readonly { v: number; from: number; to: number; depth: number; bel
 ];
 
 /** Blank rock good enough for a bolt, clear of cracks and joints. */
+const BLANKS: readonly { u: number; v: number; clearance: number }[] = [
+  // Before the climber's face as the first nut goes in.
+  { u: 0.05, v: 4.82, clearance: 0.4 },
+];
 const BOLT_SITES: readonly { name?: BoltFeature["name"]; u: number; v: number; clearance: number }[] = [
   // Just below the top-out, right of the line: the rope runs up to the bolt
   // and on over the lip.
@@ -397,7 +401,7 @@ export function createFace(seed: number = FACE_SEED): Face {
 
   const blankAt = (u: number, v: number): number => {
     let m = 0;
-    for (const s of BOLT_SITES) {
+    for (const s of [...BOLT_SITES, ...BLANKS]) {
       if (Math.abs(v - s.v) >= s.clearance * 1.5) continue;
       m = Math.max(m, smoothstep(s.clearance * 1.5, s.clearance * 0.8, Math.hypot(u - s.u, v - s.v)));
     }
@@ -564,9 +568,9 @@ export function createFace(seed: number = FACE_SEED): Face {
       const up = v - p.v;
       if (p.track !== track || Math.abs(up) > PLACEMENT_REACH) continue;
       const near = smoothstep(PLACEMENT_REACH, PLACEMENT_REACH * 0.6, Math.abs(up));
-      const shaped = p.suits === "hex" ? p.width * (1 + 0.6 * smoothstep(0.01, 0.13, up) + 0.25 * smoothstep(-0.05, -0.2, up)) : p.width * (1 + 0.15 * smoothstep(0.05, 0.25, Math.abs(up)));
+      const shaped = p.suits !== "tricam" ? p.width * (1 + 0.6 * smoothstep(0.01, 0.13, up) + 0.25 * smoothstep(-0.05, -0.2, up)) : p.width * (1 + 0.15 * smoothstep(0.05, 0.25, Math.abs(up)));
       width = lerp(width, shaped, near);
-      flare = lerp(flare, (p.suits === "hex" ? 0.1 : 0.5) * shaped, near);
+      flare = lerp(flare, (p.suits === "tricam" ? 0.5 : 0.1) * shaped, near);
     }
     return { u, width, depth: t.depth * smoothstep(0, 0.015, width), flare };
   };
@@ -661,6 +665,7 @@ export function createFace(seed: number = FACE_SEED): Face {
   const placements = CRACK_PLACEMENTS.map((p): CrackFeature => {
     const crack = crackFeature(p.track, p.v)!;
     const c = crackAt(p.track, p.v);
+    if (p.suits === "nut") return crack;
     if (p.suits === "hex") {
       return { ...crack, constriction: { position: crack.position, width: c.width, above: crackAt(p.track, p.v + 0.14).width } };
     }

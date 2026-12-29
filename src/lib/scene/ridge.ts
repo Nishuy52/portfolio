@@ -86,7 +86,9 @@ function brow(x: number, t: number): Vec3 {
   const deep = Math.max(0.9, edge - crest.z);
   const z = edge + 0.05 - deep * t;
   const over = smoothstep(0, 0.12, t) * smoothstep(1, 0.8, t);
-  const block = 0.2 * n2(Math.round(x * 1.5 + z * 0.5) * 1.7, Math.round(z * 1.7 - x * 0.4) * 2.3) + 0.07 * n2(Math.round(x * 3.1 - z) * 1.3, Math.round(z * 2.9 + x) * 2.9);
+  // Its blocks go with the wall, wherever that stands.
+  const w = z + WALL_BREAK.setback - 52;
+  const block = 0.2 * n2(Math.round(x * 1.5 + w * 0.5) * 1.7, Math.round(w * 1.7 - x * 0.4) * 2.3) + 0.07 * n2(Math.round(x * 3.1 - w) * 1.3, Math.round(w * 2.9 + x) * 2.9);
   // Its ends and its back run in under the rock beside and behind.
   const under = 0.45 * smoothstep(0.75, 1, t) + 2.5 * smoothstep(BROW - 1.6, BROW, Math.abs(x)) * t;
   return [x, lerp(WALL_TOP - 0.01, crest.y, t ** 0.9) + block * over - under, z];

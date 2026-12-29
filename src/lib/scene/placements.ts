@@ -50,8 +50,6 @@ const PLATE_LOOK = [-0.38, 0.54] as const;
 const SCREW: Glance = [[-0.15, -0.06], [0.1, -0.5], [0.84, -0.55], [1, -0.4]];
 const LOOKS: Readonly<Record<string, { glance?: Glance; lean?: Lean; feet?: Vec3 }>> = {
   "p1-protection": { glance: downTo(-0.6), lean: [[0.1, 0, 0, 0], [0.45, -0.02, -0.08, -0.17], [0.68, -0.02, -0.1, -0.17], [0.86, 0, -0.26, -0.16]] },
-  // The sling goes over a ledge, and is clipped below it.
-  "p1-protection-2": { glance: [...downTo(-0.5).slice(0, 3), [0.6, -0.5], [0.85, -0.95], [1, -0.95]], lean: [[0.6, 0, 0, 0], [0.85, 0, -0.05, 0]] },
   // The long sling hangs low.
   "p2-protection": { glance: [...downTo(-0.5).slice(0, 3), [0.72, -0.5], [0.86, -0.72], [1, -0.72]] },
   // Up at the first piece, and down with the hands from one to the next.
@@ -84,11 +82,10 @@ export const leanOf = (id: string): Lean | undefined => LOOKS[id]?.lean;
 export const stepsOf = (id: string): Vec3 => LOOKS[id]?.feet ?? [0, 0, 0];
 
 export const WALL_SITES = {
-  "p1-protection": { kind: "protection", suits: ["nut"], u: 0, v: 2.0, eyeV: 2.05 },
-  "p1-protection-2": { kind: "protection", suits: ["cam"], u: 0, v: 5.2, eyeV: 5.2 },
+  "p1-protection": { kind: "protection", suits: ["nut"], u: 0, v: 4.52, eyeV: 4.82 },
   // The card of P1 is read here, that of P2 at the belay, of P3 at the hex,
   // of P4 at the short screw and of P5 at the second long one.
-  "p2-protection": { kind: "protection", suits: ["cam"], u: 0, v: 8.3, eyeV: 8.3, beside: -0.1 },
+  "p2-protection": { kind: "protection", suits: ["cam"], u: 0, v: 8.0, eyeV: 8.0, beside: -0.1 },
   "p2-belay": { kind: "belay", suits: ["cam", "nut", "nut"], u: 0, v: 11.4, eyeV: 11.3 },
   "p3-protection": { kind: "protection", suits: ["tricam"], u: 0, v: 13.35, eyeV: 13.4 },
   "p3-protection-2": { kind: "protection", suits: ["hex"], u: 0, v: 15.55, eyeV: 15.6, back: 0.13 },
@@ -159,7 +156,7 @@ export interface RidgePlan {
 
 /** Along the ridge, the first and last card are read about here, and the
  *  belay is there. */
-const CARDS = { from: 5.7, to: 19 } as const;
+const CARDS = { from: 5.7, to: 14.56 } as const;
 export const BELAY_STAND = BELAY_AT;
 /** The eye is this far short of what it works on, and this high over the
  *  crest, leaning out to within `side` of it: crouching, within arm's

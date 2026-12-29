@@ -79,8 +79,8 @@ export interface RouteLayout {
 }
 
 /** Items to assume while the list is one card. */
-const DEFAULT_ITEMS = 6;
-const DEFAULT_LEADS = 4;
+const DEFAULT_ITEMS = 2;
+const DEFAULT_LEADS = 3;
 
 function spread(from: number, to: number, n: number): number[] {
   return Array.from({ length: n }, (_, i) => from + ((to - from) * (i + 0.5)) / n);

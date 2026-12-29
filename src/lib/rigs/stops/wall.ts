@@ -233,8 +233,7 @@ export function intoBasket(t: number, radius: number): { strand: Vec3; gate: num
   return { strand, gate: gateOpen };
 }
 
-/** `draped`: a 60 cm sling let out to its full length, over an edge under the piece. */
-export type DrawKind = "sport" | "alpine" | "twisted" | "draped";
+export type DrawKind = "sport" | "alpine" | "twisted";
 
 export interface Runner {
   items: Record<string, ItemSpec>;
@@ -246,8 +245,6 @@ export interface Runner {
   /** The rope-end carabiner once it hangs. */
   biner: Frame;
   seat: Vec3;
-  /** Which way it draws the piece's own sling as it goes on, where that is not down. */
-  pull?(t: number): Vec3;
 }
 export interface Low {
   biner: Frame;
@@ -350,112 +347,6 @@ export function hangDraw(name: string, kind: DrawKind, piece: Pick<Placed, "clip
         items: { [`${name}Top`]: { pose: { position: about(topAt.position, at, held), orientation: quatMul(held, topAt.orientation) }, params: [open, 0] }, [`${name}Bottom`]: { pose: b.pose, params: [ropeGate, 0] } },
         strands: { [`${name}Sling`]: flat(points, twisted), ...(keeper.length && { [`${name}Keeper`]: flat(keeper.map((p) => vAdd(p, up))) }) },
         grips: t >= 1 ? {} : { right: { ...grip(vAdd(f.point(vAdd(top.position, [0, -0.02, 0])), vScale(out, 0.012)), vScale(out, -1), [0, 1, 0], "clip"), phase: "clip the draw" } },
-        low: { biner: b, seat: b.point(intoBasket(1, ROPE_RADIUS).strand) },
-      };
-    },
-    biner,
-    seat: biner.point(intoBasket(1, ROPE_RADIUS).strand),
-  };
-}
-
-/** Kept off the rock by a sling that lies on it, and how short a bend it makes over an edge. */
-const LIES = 0.004, EDGE = 5;
-/** The way a string `long` goes that hangs from `from` with the rock in its way: straight to the edge that stands out the furthest, and on from there. Points a centimetre apart. */
-function draped(from: Vec3, long: number, out: Vec3, room: (p: Vec3) => number): Vec3[] {
-  const corners = [from];
-  for (let left = long; left > 1e-6; ) {
-    const a = corners[corners.length - 1];
-    let slope = 0, drop = left;
-    for (let y = 0.012; y < left; y += 0.004) {
-      const stands = Math.max(...[-0.01, 0, 0.01].map((x) => LIES - room(vAdd(a, [x, -y, 0]))));
-      if (stands / y > slope) [slope, drop] = [stands / y, y];
-    }
-    const way = vAdd([0, -drop, 0], vScale(out, slope * drop)), l = Math.hypot(...way);
-    corners.push(vAdd(a, vScale(way, Math.min(1, left / l))));
-    left -= l;
-  }
-  const line = resample(corners, Math.round(long / 0.01) + 1);
-  return line.map((_, i) => {
-    const r = Math.min(EDGE, i, line.length - 1 - i);
-    let sum: Vec3 = [0, 0, 0];
-    for (let k = -r; k <= r; k++) sum = vAdd(sum, line[i + k]);
-    const p = vScale(sum, 1 / (2 * r + 1));
-    return vAdd(p, vScale(out, Math.max(0, LIES - room(p))));
-  });
-}
-
-/** A 60 cm sling at its full length on a piece over a ledge: across that and down over its edge, the lower carabiner hanging free under it. */
-export function drapedDraw(name: string, piece: Placed, gate: 1 | -1, room: (p: Vec3) => number): Runner {
-  const d = alpineDraw(1), out: Vec3 = [0, 0, 1], down: Vec3 = [0, -1, 0], x: Vec3 = [gate, 0, 0];
-  const long = d.upperRod[1] - d.lowerRod[1], head = -d.upperRod[1];
-  // The piece's own sling lies along the same line.
-  const clipOf = (pull: Vec3) => piece.clipWhen?.(pull) ?? piece.clip;
-  const thumb = vLerp(clipOf(down), clipOf([0, 1, 0]), 0.5);
-  const first = (from: Vec3) => {
-    const line = draped(from, head + long, out, room);
-    return vNorm(vSub(line[6], line[0]));
-  };
-  const drawn = first(thumb), away = Math.atan2(drawn[2], -drawn[1]);
-  const pull = (t: number): Vec3 => {
-    const a = away * smoothstep(0.6, 1, t);
-    return [0, -Math.cos(a), Math.sin(a)];
-  };
-  const loop = resample([...d.sling, d.sling[0]], 193).slice(0, -1);
-  const web: Webbing = { ...LIMP, bow: [LIMP.bow[0], [0.9, -0.95, -0.3]] };
-  const seated = intoBasket(1, piece.radius).strand;
-  const hang = { side: vCross([0, 1, 0], out), out };
-  const lay = (t: number, off: Vec3, slack: number) => {
-    const bears = clipOf(pull(t)), bent = Math.atan2(pull(t)[2], -pull(t)[1]);
-    // The top carabiner in the hand, its spine up the line of the pull.
-    const y: Vec3 = [0, Math.cos(bent), -Math.sin(bent)], f = frameAt([0, 0, 0], quatFromBasis(x, y, vCross(x, y)));
-    const flip = d.top.orientation, into = vSub(quatRotate(flip, seated), quatRotate(flip, intoBasket(t, piece.radius).strand));
-    let at = vAdd(vAdd(vAdd(bears, vScale(y, piece.radius)), off), f.turn(into));
-    if (t < 1) {
-      const deep = Math.max(0, ...[0.012, -0.03, -0.06, -0.1].flatMap((h) => [-0.024, 0, 0.024].map((w) => 0.009 - room(vAdd(at, f.turn([w, h, 0]))))));
-      at = vAdd(at, vScale(out, deep * (1 - smoothstep(0.7, 1, t))));
-    }
-    const top = frameAt(at, f.pose.orientation), rod = top.point(d.upperRod);
-    const line = draped(rod, long, out, room), last = line.length - 1;
-    const place = (p: Vec3): { at: Vec3; along: Vec3; z: Vec3 } => {
-      const s = clamp((d.upperRod[1] - p[1]) / long) * last, i = Math.min(last - 1, Math.floor(s)), on = vLerp(line[i], line[i + 1], s - i);
-      const tangent = (k: number) => vNorm(vSub(line[Math.min(last, k + 1)], line[Math.max(0, k - 1)]));
-      const along = vNorm(vLerp(tangent(i), tangent(i + 1), s - i)), z = vCross(along, x);
-      const past = p[1] > d.upperRod[1] ? d.upperRod[1] - p[1] : p[1] < d.lowerRod[1] ? d.lowerRod[1] - p[1] : 0;
-      return { at: vAdd(on, vAdd(vScale(along, past), vAdd(vScale(x, p[0] - d.upperRod[0]), vScale(z, p[2])))), along, z };
-    };
-    const { points, turned } = limp(loop, d.upperRod[1], d.lowerRod[1], web, slack);
-    const laid = points.map((p, i) => {
-      const { at: q, along, z } = place(p);
-      const clear = Math.max(0, 0.0012 - room(q));
-      // Flat on the edge it lies over.
-      return { p: vAdd(q, vScale(out, clear)), across: vNorm(vAdd(vScale(x, Math.cos(turned[i])), vScale(vCross(along, x), -Math.sin(turned[i])))), z };
-    });
-    return { top, bar: vAdd(line[last], [0, web.give * slack, 0]), laid };
-  };
-  const plumb = quatFromBasis(x, [0, 1, 0], vCross(x, [0, 1, 0]));
-  const lowAt = (bar: Vec3, tip: Quat): Frame => {
-    const turn = quatMul(tip, plumb);
-    return frameAt(vAdd(bar, quatRotate(turn, vSub(d.bottom.position, d.lowerRod))), quatMul(turn, d.bottom.orientation));
-  };
-  const biner = lowAt(lay(1, [0, 0, 0], 0).bar, [0, 0, 0, 1]);
-  return {
-    items: Object.fromEntries(["Top", "Bottom"].map((k) => [name + k, { kind: "carabiner", biner: "offset-d", gate: "wire", color: "#D8A52E" } as const])),
-    strands: { [`${name}Sling`]: { look: "alpine", closed: true } },
-    pull,
-    hangs: (drive) =>
-      hangs((p) => {
-        const { t, off, push, slack } = drive(p);
-        return { from: lay(t, off, 0).top.pose.position, push: [push, 0], slack };
-      }, { length: long, ...hang }),
-    at(t, ropeGate, off, { swing, tip, slack }) {
-      const { top, bar, laid } = lay(t, off, slack);
-      // Only what hangs below the edge swings.
-      const b = lowAt(bar, swung([swing[0] + tip[0], Math.max(0, swing[1] + tip[1])], hang.side, out));
-      const hand = top.place(d.top);
-      return {
-        items: { [`${name}Top`]: { pose: hand, params: [intoBasket(t, piece.radius).gate, 0] }, [`${name}Bottom`]: { pose: b.pose, params: [ropeGate, 0] } },
-        strands: { [`${name}Sling`]: { points: laid.map((q) => q.p), across: laid.map((q) => q.across) } },
-        grips: t >= 1 ? {} : { right: { ...grip(vAdd(top.point(vAdd(d.top.position, [0, -0.02, 0])), vScale(out, 0.012)), vScale(out, -1), [0, 1, 0], "clip"), phase: "clip the draw" } },
         low: { biner: b, seat: b.point(intoBasket(1, ROPE_RADIUS).strand) },
       };
     },

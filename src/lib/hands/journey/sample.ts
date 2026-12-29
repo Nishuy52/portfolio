@@ -160,12 +160,12 @@ function readyTool(side: Side, j: Moment["journey"], view: Quaternion, back: num
 export const STRIDE = 1.5;
 
 /** The axe, held by its head, planted and passed in turn. */
-/** The heading "Detours" is up over the hand with the axe from the edge of the
- *  glacier until its first card has gone by (itemCards.ts): 0..1. */
-const FIRST_CARD = standOf("glacier", 0, 6);
+/** The heading "Detours" is up over the hand with the axe from after the look
+ *  at the sunrise until its first card has gone by (itemCards.ts): 0..1. */
+const FIRST_CARD = standOf("glacier", 0, 2);
 /** Metres walked: on the glacier from the lip on, where `along` only counts from the first step. */
 const walked = (j: Moment["journey"]) => (j.ground === "glacier" ? j.leaning[2] - j.eye[2] : j.along);
-const underHeading = (j: Moment["journey"]) => (j.ground === "glacier" ? ease(walked(j), 2, 2.9) * ease((FIRST_CARD.along - walked(j)) / FIRST_CARD.reading, 0.2, 0.5) : 0);
+const underHeading = (j: Moment["journey"]) => (j.ground === "glacier" ? ease(walked(j), 3.3, 4.3) * ease((FIRST_CARD.along - walked(j)) / FIRST_CARD.reading, 0.2, 0.5) : 0);
 const UNDER_HEADING = 0.24;
 
 function walking(side: Side, j: Moment["journey"], view: Quaternion): Held {
@@ -308,7 +308,7 @@ export function paced({ pace }: Pick<Stay, "pace">, t: number): number {
 const TO_GEAR: Record<Side, readonly [number, number]> = { right: [0.12, 0.004], left: [0.24, 0.124] };
 /** ... and on the rock, where one hand goes alone, it takes all of it. On the ice the other tool is swung next. */
 const ALONE = [0.24, 0.004] as const;
-export const ONE_HAND: ReadonlySet<StopId> = new Set(["p1-protection", "p1-protection-2", "p2-protection", "p3-protection", "p3-protection-2", "simul-glacier"]);
+export const ONE_HAND: ReadonlySet<StopId> = new Set(["p1-protection", "p2-protection", "p3-protection", "p3-protection-2", "simul-glacier"]);
 /** The plan keeps both hands still this far either side of a stop. */
 export const STOP_REACH = 0.24;
 /** Where the hands go to from the belay while a card is read there: down

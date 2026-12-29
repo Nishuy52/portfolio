@@ -45,18 +45,15 @@ export interface Crevasse {
 /** The crevasses in the way: each lies across the straight line up, and the
  *  way goes round its open `end`. `side`: where the rest of it lies. */
 const ACROSS: readonly { d: number; end: number; side: 1 | -1; half: number; gape: number; turn: number; bridge?: "last-bridge" }[] = [
-  { d: 8.2, end: -0.75, side: 1, half: 2.4, gape: 0.27, turn: -0.12 },
-  { d: 14.8, end: 0.95, side: -1, half: 5.4, gape: 0.5, turn: 0.15 },
-  { d: 21.4, end: -0.95, side: 1, half: 4.1, gape: 0.36, turn: 0.2 },
-  { d: 28, end: 1.05, side: -1, half: 6.6, gape: 0.72, turn: -0.08 },
-  { d: 34.6, end: -0.85, side: 1, half: 5.2, gape: 0.46, turn: -0.17 },
-  { d: 41.2, end: -0.9, side: -1, half: 4.6, gape: 0.42, turn: 0.05, bridge: "last-bridge" },
-  { d: 41.2, end: 0.9, side: 1, half: 3.4, gape: 0.34, turn: -0.1, bridge: "last-bridge" },
+  { d: 9.8, end: -0.85, side: 1, half: 3.6, gape: 0.34, turn: -0.12 },
+  { d: 17.8, end: 0.95, side: -1, half: 6.2, gape: 0.66, turn: 0.12 },
+  { d: 24.2, end: -0.9, side: -1, half: 4.6, gape: 0.42, turn: 0.05, bridge: "last-bridge" },
+  { d: 24.2, end: 0.9, side: 1, half: 3.4, gape: 0.34, turn: -0.1, bridge: "last-bridge" },
 ];
 
 /** The way across the glacier. */
 export const GLACIER_WAY: Way = createWay({
-  x: createTrack([[3.2, 0], ...ACROSS.filter((c) => !c.bridge).map((c) => [c.d, c.end - c.side * 0.95] as const), [41.2, 0], [45.5, 0]]),
+  x: createTrack([[3.2, 0], ...ACROSS.filter((c) => !c.bridge).map((c) => [c.d, c.end - c.side * 0.95] as const), [24.2, 0], [28.5, 0]]),
   ahead: 3.6,
   gain: 0.75,
   from: 2.6,
@@ -168,7 +165,7 @@ export const CREVASSES: readonly Crevasse[] = [
 const SAGGING: readonly Crevasse[] = [
   { x: 9.6, z: -12.2, half: 2.6, gape: 0.4, turn: 0.2 },
   { x: -9.4, z: -18, half: 3, gape: 0.45, turn: -0.12 },
-  { x: 0, z: -41.2, half: 1.3, gape: 0.34, turn: 0 },
+  { x: 0, z: -24.2, half: 1.3, gape: 0.34, turn: 0 },
 ];
 
 /** Rows of the cliff under the edge, from its foot up. */
@@ -496,8 +493,8 @@ export function drawGlacier(face: Face, detail: number): Drawing {
 export const EYE_HEIGHT = 1.62;
 /** Distance to a card while it is being read. */
 export const READING_DISTANCE = 3;
-const FIRST_CARD = 12;
-const CARD_SPACING = 6.6;
+const FIRST_CARD = 15;
+const CARD_SPACING = 6.8;
 
 /** Where card `i` of `n` stands: how far on it is and its side of the way. It
  *  is at the bend before each crevasse, on the side the way turns from. */

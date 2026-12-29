@@ -40,7 +40,7 @@ export function createItemCards(): ItemCards {
     })),
   );
   const written = new Map<HTMLElement, string>();
-  /** Up from the edge of the glacier until its first card has gone by. */
+  /** Up once the sunrise has been looked at, until the first card has gone by. */
   const heading = document.querySelector<HTMLElement>('[data-way-heading="glacier"]');
 
   // Tabbing to a link on a card that is still far off goes to it. At once: a
@@ -70,7 +70,7 @@ export function createItemCards(): ItemCards {
     },
     place(j, view) {
       if (heading && cards[0]?.group === "glacier") {
-        const shown = j.ground === "glacier" ? smoothstep(2.6, 3.3, j.along) * smoothstep(0.45, 0.8, (cards[0].stand.along - j.along) / cards[0].stand.reading) : 0;
+        const shown = j.ground === "glacier" ? smoothstep(3.7, 4.7, j.along) * smoothstep(0.45, 0.8, (cards[0].stand.along - j.along) / cards[0].stand.reading) : 0;
         heading.dataset.placed = "";
         heading.style.opacity = shown.toFixed(3);
       }

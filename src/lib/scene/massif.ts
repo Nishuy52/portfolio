@@ -113,14 +113,14 @@ export const RIDGE_WAY: Way = createWay({ x: crestX, ahead: 3.4, gain: 0.72, fro
  *  more and more, to the first rock; the scramble goes on from there,
  *  steeper and steeper, to a small stance under the wall. */
 const approach = createTrack([
-  [2.4, 18.35], [10, 19.5], [20, 21.7], [30, 24.6], [38, 27.7], [44, 30.6], [47, 32.4], [49, 34.2], [50.4, 35.95], [51.4, 36.3], [54, 36.9],
+  [2.4, 18.35], [10, 19.6], [16, 21.05], [21, 22.8], [27, 25.7], [30, 27.5], [32, 29.3], [33.4, 31.05], [34.4, 31.4], [37, 32],
 ]);
 /** Height of the ground on the way up the middle, without its unevenness. */
 export function wayHeightAt(z: number): number {
   return approach(-z) + 0.1;
 }
 /** Where rock starts to show, and where the wall proper begins. */
-export const SCRAMBLE = { from: 46, to: 50.4 } as const;
+export const SCRAMBLE = { from: 29, to: 33.4 } as const;
 
 /** To either side the mountain stands further back. */
 export function recede(x: number): number {

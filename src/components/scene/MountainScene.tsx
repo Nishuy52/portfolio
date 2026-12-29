@@ -63,7 +63,7 @@ const DAMPING = { walk: 5, steps: 2.4, wide: 2.8 } as const;
 const CUT_SCREENS = { walk: 2.2, steps: 7, wide: Infinity, zoom: 5 } as const;
 /** While the camera comes and goes, it covers no more than this many screens
  *  of scroll a second. */
-const MAX_ZOOM_SPEED = 1.7;
+const MAX_ZOOM_SPEED = 1.3;
 const CUT_LEAD_SCREENS = 0.3;
 const offset = new Vector3();
 
@@ -428,7 +428,7 @@ function Journey({
     const scenery = sceneryRef.current!;
     scenery.visible = !wide;
     scenery.position.copy(camera.position);
-    scenery.position.y -= viewerHeight(journey.eye[1] / 52) * SCENERY_SCALE;
+    scenery.position.y -= viewerHeight(journey.eye[1] / 47) * SCENERY_SCALE;
     wideRef.current!.visible = wide;
     stageBreakRef.current!.visible = wide && stageGroup.visible;
     groundBreakRef.current!.visible = !wide && seen.scenery;

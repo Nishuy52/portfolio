@@ -85,11 +85,14 @@ function standingOff(x: number, y: number, z: number): number {
   return near;
 }
 
+/** The upper wall starts here, and what is this far in is behind it. */
+const UPPER = { foot: WALL_BREAK.rise + 20.1, back: -WALL_BREAK.setback - 4 } as const;
+
 /** How far a point is outside whatever is there, metres; negative inside.
  *  `hull` ignores cracks. */
 export function clearanceAt(x: number, y: number, z: number, hull = true): number {
-  const upper = y > 36.6;
-  if (z < -8 && !(upper && z > -56)) return groundClearance(x, y, z, hull);
+  const upper = y > UPPER.foot;
+  if (z < -8 && !(upper && z > UPPER.back)) return groundClearance(x, y, z, hull);
   return Math.min(groundClearance(x, y, z, hull), upper ? standingOff(x, y - WALL_BREAK.rise, z + WALL_BREAK.setback) : standingOff(x, y, z));
 }
 
@@ -97,11 +100,11 @@ function groundClearance(x: number, y: number, z: number, hull: boolean): number
   const out = (u: number, v: number, w: number) => w - (hull ? face.hullHeightAt(u, v) : face.heightAt(u, v));
   // At the top of a wall it is out of the rock that is over the edge or in front of it.
   if (z > -8 && y < TOP_OUT + 0.3) return y < TOP_OUT - 0.4 ? out(x, y, z) : Math.max(out(x, Math.min(y, TOP_OUT - 0.02), z), over(groundAt, x, y, z));
-  if (y > 36.6 && z > -56) {
+  if (y > UPPER.foot && z > UPPER.back) {
     const wall = out(x, Math.min(y, WALL_TOP - 0.02) - WALL_BREAK.rise, z + WALL_BREAK.setback);
     if (y > WALL_TOP - 0.4) return Math.max(wall, over(crestAt, x, y, z));
     // At its foot it is the wall or the ground, whichever is nearer.
-    return y < 39 && z > -WALL_BREAK.setback - 1 ? Math.min(over(groundAt, x, y, z), wall) : wall;
+    return y < UPPER.foot + 2.4 && z > -WALL_BREAK.setback - 1 ? Math.min(over(groundAt, x, y, z), wall) : wall;
   }
   if (y <= WALL_TOP - 4.5) return over(groundAt, x, y, z);
   const clear = over(crestAt, x, y, z);

@@ -14,7 +14,7 @@ describe("the wall on the way in", () => {
     const open: string[] = [];
     let seen = 0;
     let lastWithout = Infinity;
-    for (let px = flyIn[0] * scrollMax; px < flyIn[1] * scrollMax; px += 30) {
+    for (let px = flyIn[0] * scrollMax; px < flyIn[1] * scrollMax; px += 15) {
       if (journeyAt(px / scrollMax, layout).firstPerson > 0.62) break;
       const { pose, part } = picture(px / scrollMax);
       const metres = pose.distance / STAGE_SCALE;

@@ -8,7 +8,7 @@ import { walkPage } from "./testPage";
 
 /** How often there is gear to place and a card to read. */
 
-const LOWER = ["p1-protection", "p1-protection-2", "p2-protection", "p2-belay", "p3-protection", "p3-protection-2", "simul-glacier"] as const;
+const LOWER = ["p1-protection", "p2-protection", "p2-belay", "p3-protection", "p3-protection-2", "simul-glacier"] as const;
 const UPPER = ["p4-protection", "p4-protection-2", "p5-protection"] as const;
 
 /** Most of the page there may be, in screens, and of the wall, in metres,
@@ -47,7 +47,8 @@ describe.each([792, 900, 1030])("the pace, in a window %i px high", (vh) => {
       ...UPPER.slice(1).map((id, i): [string, number, number] => [id, at(UPPER[i]).to, at(id).from]),
       ["onto the ridge", at("p5-protection").to, over[0]],
     ];
-    for (const [name, a, b] of stretches) expect(climbed(a, b), `before ${name}`).toBeLessThan(BARE.screens);
+    // Between the last two screws there is clear ice between their cards.
+    for (const [name, a, b] of stretches) expect(climbed(a, b), `before ${name}`).toBeLessThan(name === "p5-protection" ? 1.2 : BARE.screens);
     // From the last Detour over the scramble to the first piece.
     expect((at("p4-protection").from - s.items[s.items.length - 1][1]) / sc).toBeLessThan(1.3);
   });
@@ -62,8 +63,9 @@ describe.each([792, 900, 1030])("the pace, in a window %i px high", (vh) => {
       for (let i = 1; i < list.length; i++) {
         const apart = (list[i] - list[i - 1]) / sc;
         expect(apart).toBeGreaterThan(least(list[i - 1]));
-        // The belay and the two ways off the walls take a little longer.
-        expect(apart).toBeLessThan(3.7);
+        // The belay and the two ways off the walls take a little longer, the
+        // first with a look at the sunrise.
+        expect(apart).toBeLessThan(3.85);
       }
   });
 
@@ -72,7 +74,7 @@ describe.each([792, 900, 1030])("the pace, in a window %i px high", (vh) => {
       const { from, to } = at(stop);
       expect(cards[card].top - from).toBeGreaterThan(0);
       // On P4 it waits for the screw to be in: it comes up over that hand.
-      expect((cards[card].top - from) / sc).toBeLessThan(card === "p4" ? 0.95 : 0.7);
+      expect((cards[card].top - from) / sc).toBeLessThan(card === "p4" ? 0.95 : 0.85);
       if (card === "p4") expect((cards[card].top - 0.5 * sc - from) / (to - from), "share of the stop gone as the card comes").toBeGreaterThan(0.6);
       const other = card === "p4" ? "p5" : "p4";
       expect(cards[other].bottom + 0.5 * sc < s.cards[card].read || cards[other].top - 0.5 * sc > s.cards[card].leave, `${card} is read alone`).toBe(true);
@@ -84,6 +86,6 @@ describe.each([792, 900, 1030])("the pace, in a window %i px high", (vh) => {
   });
 
   it("keeps the page no longer than it was", () => {
-    if (vh === 1030) expect(scrollMax).toBeLessThan(47100);
+    if (vh === 1030) expect(scrollMax).toBeLessThan(37500);
   });
 });

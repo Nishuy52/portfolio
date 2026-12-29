@@ -9,8 +9,8 @@ export interface CrackPlacement {
   /** Which crack (index into the tracks in face.ts). */
   track: number;
   v: number;
-  /** A constriction for a hex, or a flare with a pocket for a tricam. */
-  suits: "hex" | "tricam";
+  /** A constriction for a hex or a nut, or a flare with a pocket for a tricam. */
+  suits: "nut" | "hex" | "tricam";
   /** Width of the crack where the piece sits, metres. */
   width: number;
   /** Which wall has the pocket for the point of a tricam: -1 left, 1 right. */
@@ -18,6 +18,7 @@ export interface CrackPlacement {
 }
 
 export const CRACK_PLACEMENTS: readonly CrackPlacement[] = [
+  { track: 1, v: 4.52, suits: "nut", width: 0.0288 },
   { track: 1, v: 12.15, suits: "hex", width: 0.044 },
   { track: 1, v: 13.35, suits: "tricam", width: 0.034, pocket: -1 },
   { track: 0, v: 14.6, suits: "tricam", width: 0.04, pocket: 1 },

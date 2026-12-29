@@ -17,7 +17,6 @@ export const STOPS: Partial<Record<StopId, () => Stop>> = {
   "ridge-placement-2": ridgeCam,
   "p2-belay": () => belayRig("p2-belay").stop,
   "p1-protection": () => protection("p1-protection"),
-  "p1-protection-2": () => protection("p1-protection-2"),
   "p2-protection": () => protection("p2-protection"),
   "p3-protection": () => protection("p3-protection"),
   "p3-protection-2": () => protection("p3-protection-2"),

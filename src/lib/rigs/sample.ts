@@ -20,7 +20,6 @@ export const BAKED: Partial<Record<StopId, () => Promise<File>>> = {
   "ridge-placement-2": () => import("./baked/ridge-placement-2"),
   "p2-belay": () => import("./baked/p2-belay"),
   "p1-protection": () => import("./baked/p1-protection"),
-  "p1-protection-2": () => import("./baked/p1-protection-2"),
   "p2-protection": () => import("./baked/p2-protection"),
   "p3-protection": () => import("./baked/p3-protection"),
   "p3-protection-2": () => import("./baked/p3-protection-2"),

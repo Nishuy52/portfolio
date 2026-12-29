@@ -14,7 +14,7 @@ import { loadRig, sampleRig } from "./sample";
 
 vi.setConfig({ testTimeout: 300_000, hookTimeout: 120_000 });
 
-const LOWER = ["p1-protection", "p1-protection-2", "p2-protection", "p2-belay", "p3-protection", "p3-protection-2", "simul-glacier"] as const;
+const LOWER = ["p1-protection", "p2-protection", "p2-belay", "p3-protection", "p3-protection-2", "simul-glacier"] as const;
 const UPPER = ["p4-protection", "p4-protection-2", "p5-protection"] as const;
 const RIDGE = ["simul-ridge", "ridge-placement-1", "ridge-placement-2", "last-belay"] as const;
 

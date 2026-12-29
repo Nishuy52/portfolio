@@ -36,7 +36,7 @@ const other = (side: Side): Side => (side === "right" ? "left" : "right");
 /** The page it is planned on. The way of the eye hardly hangs on it. */
 const VIEW = { width: 1440, height: 900 };
 /** Cards along the ridge. */
-const LEADS = [0, 1, 2, 3];
+const LEADS = [0, 1, 2];
 const LAYOUT = walkPage(VIEW.height).layout;
 /** Step of the walk through the journey, route metres. */
 const STEP = 0.02;
@@ -303,6 +303,8 @@ export function planHands(): Omit<HandsPlan, "empty" | "round"> {
     const j = at(s);
     // A tool stays in the ice: it is not swung about beside a card.
     if (h.kind === "hand" && j.turn * signOf(side) < -TURNED) return "card";
+    // The sign "Projects" goes up the left of the page between the first two pieces.
+    if (h.kind === "hand" && side === "left" && s > stops[0].at + STOP_REACH && s < stops[1].at) return "card";
     // Nor beside a card that hangs on its side of the way.
     if (j.ground === "ridge" && LEADS.some((i) => { const at = itemPlacementAt(j, "ridge", standOf("ridge", i, LEADS.length), VIEW, 432); return at.opacity > 0.3 && at.x * signOf(side) > 0; })) return "card";
     const eye = V(...j.eye);
@@ -369,7 +371,7 @@ export function planHands(): Omit<HandsPlan, "empty" | "round"> {
   const overCrack = (side: Side, h: Hold, s: number, end: number): number => {
     if (side === "right" || h.kind !== "hand") return 0;
     const v = h.position.y;
-    return Math.max(0, ...stops.filter((q) => ["p1-protection", "p1-protection-2", "p2-protection", "p3-protection", "p3-protection-2"].includes(q.id) && q.at > s && q.at < end).map(() => h.position.x + BESIDE_CRACK - face.crackAt(1, v - 0.2).u));
+    return Math.max(0, ...stops.filter((q) => ["p1-protection", "p2-protection", "p3-protection", "p3-protection-2"].includes(q.id) && q.at > s && q.at < end).map(() => h.position.x + BESIDE_CRACK - face.crackAt(1, v - 0.2).u));
   };
 
   /** How far a hand on the rock is over the bolt at the lip and what hangs in it, metres. */
@@ -664,14 +666,15 @@ export function planHands(): Omit<HandsPlan, "empty" | "round"> {
   /* the glacier: the axe in one hand; put away again at the scramble */
   swap(plan.right, 19.2, 21.8, "axe");
   drop(plan.left, "left", 19.2, 20);
-  swap(plan.right, 76.6, 78.6, "free");
-  climb(79, 85.35, plan, (side, j) => topHolds(side, V(...j.eye), j.heading, "ground"));
-  swap(plan.right, 85.4, 86.9, "ready");
-  swap(plan.left, 86.1, 87.6, "ready");
+  const upper = upperRoute(WALL_BREAK.rise);
+  swap(plan.right, upper + 8.95, upper + 10.95, "free");
+  climb(upper + 11.35, upper + 17.7, plan, (side, j) => topHolds(side, V(...j.eye), j.heading, "ground"));
+  swap(plan.right, upper + 17.75, upper + 19.25, "ready");
+  swap(plan.left, upper + 18.45, upper + 19.95, "ready");
   // Still standing on the snow one tool may follow the other before it is in.
   const pieces = stops.filter((q) => LEAVES[q.id]).map(({ at }) => [at - CLEAR.right, at + CLEAR.right] as const);
   const [first] = pieces;
-  ice(further(88.5, -SWING_PX.long), 88.5, "right", 1);
+  ice(further(upper + 20.85, -SWING_PX.long), upper + 20.85, "right", 1);
   ice(further(first[0] - 0.02, -SWING_PX.long), first[0] - 0.02, "left", 1);
   // From piece to piece, but beside a card what is in stays in, or comes along
   // out of the picture. The right goes in last, as its tool has to hold at the next

@@ -292,6 +292,11 @@
   font-weight: 400;
 }
 
+/* Two roles on one card. */
+.leadEntry + .leadEntry {
+  margin-top: var(--space-4);
+}
+
 .alsoMeta {
   color: var(--text-muted);
   font-size: var(--step--2);
@@ -345,7 +350,7 @@
 }
 
 :global(html[data-journey="walk"]) .segment:global(#p1) {
-  margin-top: 539svh;
+  margin-top: 374svh;
 }
 
 /* Between two cards there is a piece to place, before P2 the belay; each card
@@ -360,19 +365,19 @@
 }
 
 :global(html[data-journey="walk"]) .segment:global(#p4) {
-  margin-top: 271svh;
+  margin-top: 269svh;
 }
 
 :global(html[data-journey="walk"]) .segment:global(#p5) {
-  margin-top: 136svh;
+  margin-top: 165svh;
 }
 
 :global(html[data-journey="walk"]) .segment:global(#on-lead) {
-  margin-top: 246svh;
+  margin-top: 232svh;
 }
 
 :global(html[data-journey="walk"]) .segment.glacier {
-  margin-top: 272svh;
+  margin-top: 292svh;
 }
 
 /* A link to the section lands where its heading and first card are read. */
@@ -463,7 +468,7 @@
 /* Passed on the way to the first project. */
 :global(html[data-journey="walk"]) .signpost {
   position: absolute;
-  bottom: calc(100% + 45svh);
+  bottom: calc(100% + 76svh);
   margin: 0;
   text-shadow: none;
 }
@@ -474,34 +479,29 @@
   margin: 0;
 }
 
-/* The climber goes on from the first runner before the first stop. */
-:global(html[data-journey="walk"]) .lead {
-  margin-top: 15svh;
-}
-
 :global(html[data-journey="walk"]) .alsoBuilt .alsoItem,
 :global(html[data-journey="walk"]) .lead .leadItem {
   display: flex;
   align-items: center;
-  height: 86svh;
+  height: 100svh;
   padding: 0;
   border: 0;
   /* A link to an item centres it: where its card is read. */
-  scroll-margin-top: 7svh;
+  scroll-margin-top: 0;
 }
 
-:global(html[data-journey="walk"]) .lead .leadItem[data-compact] {
-  height: 70svh;
+:global(html[data-journey="walk"]) .lead .leadItem {
+  height: 118svh;
 }
 
-/* Read at a stop, while a piece is placed beside it: longer. */
+/* Read at a stop, while a piece is placed beside it. */
 :global(html[data-journey="walk"]) .lead .leadItem[data-stop] {
-  height: 150svh;
+  height: 54svh;
 }
 
 /* The first has a block to sling, and its card is read after that. */
 :global(html[data-journey="walk"]) .lead .leadItem[data-stop]:first-child {
-  height: 244svh;
+  height: 214svh;
 }
 
 :global(html[data-journey="walk"]) .wayCard {
@@ -522,8 +522,13 @@
 :global(html[data-journey="walk"]) .segment:global(#still-climbing) {
   /* The last belay, and up at the summit. Then the card stays while the
      view pulls out, which takes most of the height. */
-  margin-top: 320svh;
-  height: 660svh;
+  margin-top: 264svh;
+  height: 455svh;
+}
+
+/* The card stays to the very end of the page. */
+:global(html[data-journey="walk"]) .route {
+  padding-bottom: 0;
 }
 
 :global(html[data-journey="walk"]) .stay {

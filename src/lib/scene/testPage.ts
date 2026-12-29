@@ -4,28 +4,27 @@
 import { type RouteLayout, SEGMENT_IDS, type SegmentId, layoutFromBoxes } from "./route";
 
 const CARDS: Record<SegmentId, number> = {
-  approach: 0, base: 915, p1: 780, p2: 648, p3: 596, glacier: 0, p4: 514, p5: 598, "on-lead": 0, "still-climbing": 0,
+  approach: 0, base: 878, p1: 694, p2: 610, p3: 560, glacier: 0, p4: 560, p5: 510, "on-lead": 0, "still-climbing": 0,
 };
 /** Clear way before each section, in screens. */
-const BEFORE: Partial<Record<SegmentId, number>> = { p1: 5.39, p2: 2.62, p3: 2.14, glacier: 2.72, p4: 2.71, p5: 1.36, "on-lead": 2.46, "still-climbing": 3.2 };
+const BEFORE: Partial<Record<SegmentId, number>> = { p1: 3.74, p2: 2.62, p3: 2.14, glacier: 2.92, p4: 2.69, p5: 1.65, "on-lead": 2.32, "still-climbing": 2.64 };
+/** Above and below the card "About", and what each sign on the glacier has. */
+const PADDING = 0.12, SIGN = 1;
 
-/** From the heading "On lead" to its first card. */
-const LEAD_IN = 0.15;
-
-export function walkPage(vh: number, items = 6): { layout: RouteLayout; scrollMax: number; top: Record<SegmentId, number> } {
+export function walkPage(vh: number, items = 2): { layout: RouteLayout; scrollMax: number; top: Record<SegmentId, number> } {
   const tops = {} as Record<SegmentId, number>;
   let y = 0;
-  const leadHeights = [2.44, 0.86, 1.5, 0.7].map((h) => h * vh);
+  const leadHeights = [2.14, 1.18, 0.54].map((h) => h * vh);
   const boxes = SEGMENT_IDS.map((id) => {
     y += (BEFORE[id] ?? 0) * vh;
-    const height = id === "approach" ? vh : id === "glacier" ? items * 0.86 * vh : id === "on-lead" ? 108 + LEAD_IN * vh + leadHeights.reduce((a, b) => a + b) : id === "still-climbing" ? 6.6 * vh : CARDS[id];
+    const height = id === "approach" ? vh : id === "base" ? CARDS.base + 2 * PADDING * vh : id === "glacier" ? items * SIGN * vh : id === "on-lead" ? 109 + leadHeights.reduce((a, b) => a + b) : id === "still-climbing" ? 4.55 * vh : CARDS[id];
     tops[id] = y;
     y += height;
-    return { id, top: tops[id], height };
+    return { id, top: tops[id], height, ...(id === "base" && { card: { top: tops[id] + PADDING * vh, height: CARDS.base } }) };
   });
-  let at = tops["on-lead"] + 108 + LEAD_IN * vh;
+  let at = tops["on-lead"] + 109;
   const leads = leadHeights.map((height) => ({ top: (at += height) - height, height }));
-  const list = Array.from({ length: items }, (_, i) => ({ top: tops.glacier + i * 0.86 * vh, height: 0.86 * vh }));
+  const list = Array.from({ length: items }, (_, i) => ({ top: tops.glacier + i * SIGN * vh, height: SIGN * vh }));
   return { layout: layoutFromBoxes(boxes, vh, y - vh, list, leads), scrollMax: y - vh, top: tops };
 }
 

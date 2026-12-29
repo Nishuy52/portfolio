@@ -33,7 +33,7 @@ describe("the ground the ropes lie on", () => {
 });
 
 describe("stops on the ridge", () => {
-  const { sites, stands } = ridgePlan(4);
+  const { sites, stands } = ridgePlan(3);
   it("are at every other card, a horn and a crack in turn, in order", () => {
     expect(sites.map((s) => s.card!.index)).toEqual([0, 1, 2, 3].filter(isStop));
     expect(sites.map((s) => s.feature.kind)).toEqual(["horn", "crack"]);
@@ -61,7 +61,7 @@ describe("the slung rocks", () => {
       const [x, y, z] = onStage(rock, p);
       expect(y - getRidge().topAt(x, z)).toBeGreaterThan(0.2);
     }
-    for (const p of ropePast("ridge-placement-1", 4)!.to) expect(p.every(Number.isFinite)).toBe(true);
+    for (const p of ropePast("ridge-placement-1", 3)!.to) expect(p.every(Number.isFinite)).toBe(true);
   });
 
   it("end with a flake whose master point hangs within reach of the stance", () => {
