@@ -223,7 +223,7 @@ export function scheduleOf(layout: RouteLayout): Schedule {
   const [b0, b1, t0, l0, t1, l1, l2, l3] = steps(cards.p3.back, items[0][0], 0.18, PIECE, 0.05, 0.45, 0.07, 0.28, 0.55, 0.47, 0.17);
   place("simul-glacier", b0, b1);
 
-  const [atScramble, midScramble, atUpperWall] = upTo(items[items.length - 1][1], "p4", ["p4-protection"], [0.61, 0.18, 0.2, 0.1, PIECE, 0.42]);
+  const [atScramble, midScramble, atUpperWall] = upTo(items[items.length - 1][1], "p4", ["p4-protection"], [0.3, 0.26, 0.28, 0.1, PIECE, 0.4]);
   upTo(cards.p4.back, "p5", [], [0.3]);
 
   const leads = holds(layout.leads, (i) => (isStop(i) ? (i ? RIDGE_STOPS.piece : RIDGE_STOPS.sling) : null));
@@ -240,7 +240,7 @@ export function scheduleOf(layout: RouteLayout): Schedule {
   // long way out, and a last look before the page ends.
   const lastRead = leads[leads.length - 1][1];
   const arrives = Math.max(layout.cards["still-climbing"].top + 0.12 * sc, lastRead + 0.1 * sc);
-  const [e0, e1, u0] = steps(lastRead, arrives, 0.62, 1.53, 0.05, 0.49);
+  const [e0, e1, u0] = steps(lastRead, arrives, 0.62, 1.6, 0.05, 0.45);
   place("last-belay", e0, e1);
   const lookUp = [u0, arrives] as const;
   const left = Math.max(1 - arrives, 1e-4);
@@ -601,14 +601,14 @@ export const STEPS_LAYOUT: RouteLayout = (() => {
   let y = 0;
   const boxes = SEGMENT_IDS.map((id) => {
     if (id !== "approach" && id !== "base") y += 1.9;
-    const height = id === "approach" ? 1 : id === "glacier" ? 2 * 0.85 : id === "on-lead" ? 3 * 1.4 : id === "still-climbing" ? 3 : 0.75;
+    const height = id === "approach" ? 1 : id === "glacier" ? 3 * 0.85 : id === "on-lead" ? 3 * 1.4 : id === "still-climbing" ? 3 : 0.75;
     const b = { id, top: y, height };
     y += height;
     return b;
   });
   const glacier = boxes.find((b) => b.id === "glacier")!;
   const lead = boxes.find((b) => b.id === "on-lead")!;
-  const items = Array.from({ length: 2 }, (_, i) => ({ top: glacier.top + i * 0.85, height: 0.85 }));
+  const items = Array.from({ length: 3 }, (_, i) => ({ top: glacier.top + i * 0.85, height: 0.85 }));
   const leads = Array.from({ length: 3 }, (_, i) => ({ top: lead.top + i * 1.4, height: 1.4 }));
   return layoutFromBoxes(boxes, 1, y - 1, items, leads);
 })();
@@ -616,7 +616,7 @@ export const STEPS_LAYOUT: RouteLayout = (() => {
 /** Where in STEPS_LAYOUT each section stands still. */
 export function stepOf(id: SegmentId): number {
   if (id === "base") return scheduleOf(STEPS_LAYOUT).flyIn[0];
-  if (id === "glacier") return STEPS_LAYOUT.items[0];
+  if (id === "glacier") return STEPS_LAYOUT.items[1];
   if (id === "on-lead") return STEPS_LAYOUT.leads[1];
   if (id === "approach" || id === "still-climbing") return STEPS_LAYOUT.stops.find((s) => s.id === id)!.at;
   const { top, bottom } = STEPS_LAYOUT.cards[id];

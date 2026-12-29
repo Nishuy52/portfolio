@@ -668,9 +668,9 @@ export function planHands(): Omit<HandsPlan, "empty" | "round"> {
   drop(plan.left, "left", 19.2, 20);
   const upper = upperRoute(WALL_BREAK.rise);
   swap(plan.right, upper + 8.95, upper + 10.95, "free");
-  climb(upper + 11.35, upper + 16.9, plan, (side, j) => topHolds(side, V(...j.eye), j.heading, "ground"));
-  swap(plan.right, upper + 16.95, upper + 18.45, "ready");
-  swap(plan.left, upper + 17.65, upper + 19.1, "ready");
+  climb(upper + 11.35, upper + 17.7, plan, (side, j) => topHolds(side, V(...j.eye), j.heading, "ground"));
+  swap(plan.right, upper + 17.75, upper + 19.25, "ready");
+  swap(plan.left, upper + 17.8, upper + 19.35, "ready");
   // Still standing on the snow one tool may follow the other before it is in.
   const pieces = stops.filter((q) => LEAVES[q.id]).map(({ at }) => [at - CLEAR.right, at + CLEAR.right] as const);
   const [first] = pieces;

@@ -38,7 +38,7 @@ const PITCH_GEAR: Record<number, { terrain: string; protection: string }> = {
 const PITCHES_BEFORE_GLACIER = 3;
 
 /** Smaller projects with a sign on the glacier; all of them are on /projects. */
-const GLACIER_SIGNS = 2;
+const GLACIER_SIGNS = 3;
 
 function Pitch({ project }: { project: ContentEntry<ProjectFrontmatter> }) {
   const fm = project.frontmatter;

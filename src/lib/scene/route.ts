@@ -79,7 +79,7 @@ export interface RouteLayout {
 }
 
 /** Items to assume while the list is one card. */
-const DEFAULT_ITEMS = 2;
+const DEFAULT_ITEMS = 3;
 const DEFAULT_LEADS = 3;
 
 function spread(from: number, to: number, n: number): number[] {

@@ -105,9 +105,9 @@ function cardsAt(p: number, j: Journey, view: { width: number; height: number })
     }
   }
   // The heading "Detours", at the lower right: see itemCards.ts.
-  const first = standOf("glacier", 0, 2);
+  const first = standOf("glacier", 0, 3);
   if (j.ground === "glacier" && j.along > 4.2 && (first.along - j.along) / first.reading > 0.6) out.push({ x0: 0.55, x1: 0.9, y0: 0.66, y1: 0.83 });
-  for (const [group, n] of [["glacier", 2], ["ridge", 3]] as const)
+  for (const [group, n] of [["glacier", 3], ["ridge", 3]] as const)
     for (let i = 0; i < n; i++) {
       const at = itemPlacementAt(j, group, standOf(group, i, n), view, WAY_CARD.width);
       // Once it is past reading it grows, and slides out by the edge.
@@ -151,7 +151,7 @@ describe.each([{ width: 1440, height: 900 }, { width: 1280, height: 800 }, { wid
         if (moved > SLIDES && nearView(l, side, view, 1)) slid.push(`${where(l, side)}: ${moved.toFixed(3)} m`);
       }
       // Over the top they let go together, and at the foot of the ice both tools go in from the snow.
-      if (l.j.ground.endsWith("wall") && l.s < upperRoute(WALL_TOP) && !(l.s > 18.5 && l.s < 20) && !(l.s > UPPER + 16.55 && l.s < UPPER + 21.35) && !l.stop) expect(SIDES.filter((q) => l.hands[q].on === "moving").length, `px ${l.px}`).toBeLessThan(2);
+      if (l.j.ground.endsWith("wall") && l.s < upperRoute(WALL_TOP) && !(l.s > 18.5 && l.s < 20) && !(l.s > UPPER + 17.35 && l.s < UPPER + 21.35) && !l.stop) expect(SIDES.filter((q) => l.hands[q].on === "moving").length, `px ${l.px}`).toBeLessThan(2);
       last = l;
     }
     expect(slid).toEqual([]);

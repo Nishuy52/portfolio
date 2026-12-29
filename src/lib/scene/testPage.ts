@@ -7,11 +7,11 @@ const CARDS: Record<SegmentId, number> = {
   approach: 0, base: 878, p1: 694, p2: 610, p3: 560, glacier: 0, p4: 560, p5: 510, "on-lead": 0, "still-climbing": 0,
 };
 /** Clear way before each section, in screens. */
-const BEFORE: Partial<Record<SegmentId, number>> = { p1: 3.74, p2: 2.62, p3: 2.14, glacier: 2.92, p4: 2.71, p5: 1.65, "on-lead": 2.32, "still-climbing": 2.64 };
+const BEFORE: Partial<Record<SegmentId, number>> = { p1: 3.74, p2: 2.62, p3: 2.14, glacier: 2.92, p4: 2.54, p5: 1.65, "on-lead": 2.32, "still-climbing": 2.67 };
 /** Above and below the card "About", and what each sign on the glacier has. */
 const PADDING = 0.12, SIGN = 1;
 
-export function walkPage(vh: number, items = 2): { layout: RouteLayout; scrollMax: number; top: Record<SegmentId, number> } {
+export function walkPage(vh: number, items = 3): { layout: RouteLayout; scrollMax: number; top: Record<SegmentId, number> } {
   const tops = {} as Record<SegmentId, number>;
   let y = 0;
   const leadHeights = [2.14, 1.18, 0.54].map((h) => h * vh);
